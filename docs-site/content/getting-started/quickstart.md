@@ -8,7 +8,7 @@ next:
   label: Connect your preferred provider
   url: /getting-started/providers-and-setup/
 ---
-Install term-llm and [connect a provider](/getting-started/providers-and-setup/) for your first question. For Terminal commands, an interactive first-run setup wizard helps you choose one.
+Install term-llm and [connect a provider](/getting-started/providers-and-setup/) for your first question. In an interactive terminal on macOS or Linux, a first-run setup wizard helps you choose one.
 
 ## 1. Install term-llm
 
@@ -81,11 +81,24 @@ for credential and configuration options.
 
 **Using Terminal?** Choose a [provider API key, supported subscription, or local model](/getting-started/providers-and-setup/) before asking your first question. The default getting-started option is OpenRouter’s free model router. Create an [OpenRouter API key](https://openrouter.ai/keys) and set it in your shell:
 
+On macOS and Linux:
+
 ```bash
 export OPENROUTER_API_KEY=your-key
 ```
 
-Replace `your-key` with your own key. Then run the command below in an interactive terminal. If you have no saved configuration, the setup wizard asks you to choose a provider and saves it as your default. Select OpenRouter to use `openrouter/free` for both the main and fast models, or follow the setup instructions for another provider. Saved provider and model choices are preserved.
+On native Windows, in PowerShell:
+
+```powershell
+$env:OPENROUTER_API_KEY = 'your-key'
+```
+
+Replace `your-key` with your own key, then run the command below in the same shell. If you have no saved configuration:
+
+- On macOS and Linux, run it in an interactive terminal. The setup wizard asks you to choose a provider and saves it as your default. Select OpenRouter to use `openrouter/free` for both the main and fast models, or follow the setup instructions for another provider.
+- On native Windows, term-llm skips the wizard and automatically saves an available provider as your default. If OpenRouter is the only available provider, it uses `openrouter/free` for both models.
+
+Saved provider and model choices are preserved.
 
 ```bash
 term-llm ask "Explain git rebase in three sentences"
