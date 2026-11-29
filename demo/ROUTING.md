@@ -26,17 +26,14 @@ by the local integration tests. For the demo HTTPS server block:
    cause a model download; the demo does not reference it.
 3. The separate HTTP-to-HTTPS redirect and ACME locations remain unchanged.
 
-These are proposed operator actions only: this PR does not install the snippet,
-change nginx, reload, upload, deploy, change DNS/TLS, or publish anything. Asset
-publication **alone** will not enable extensionless GETs or nested reloads under
-an older configuration using only `try_files $uri $uri/ =404`.
+This PR does not deploy. Publish the rebuilt assets and install the matching
+snippet, then validate with `nginx -t` and reload production nginx. Publishing
+the assets alone leaves extensionless routes unavailable on the older config.
 
-The snippet explicitly maps each extensionless endpoint to its `.json` file
-with `application/json`. Exact locations also accept query strings (such as
-`/api/attention?limit=30`). Only published chat routes fall back to `index.html`;
-missing API/asset/node routes remain 404. All HTTP methods except GET/HEAD return
-405, including mutations to known GET routes. The browser-only `/demo-api` stays
-404 on the network. No successful server-side write is simulated.
+Exact locations serve `.json` as `application/json` and accept query strings.
+Only published chat routes fall back to `index.html`. Missing API/asset/node
+routes and browser-only `/demo-api` return 404. Methods other than GET/HEAD
+return 405, even on known GET routes. No writes are simulated.
 
 ## Endpoint and navigation manifest
 
@@ -49,6 +46,9 @@ missing API/asset/node routes remain 404. All HTTP methods except GET/HEAD retur
 | `/api/registration-info` | `api/registration-info.json`: disabled, no node persistence |
 | `/` | `index.html`: existing interactive demo, plus `data-hub-config` discovery |
 | `/node/demo/` | same shell, welcome seed selected |
+| `/node/demo/v1/sessions` | `node/demo/v1/sessions.json`: two scripted sessions, no next page |
+| `/node/demo/v1/sessions/search` | `node/demo/v1/sessions/search.json`: empty results; no query filtering |
+| `/node/demo/v1/sessions/status` | `node/demo/v1/sessions/status.json`: fixed idle status for both sessions |
 | `/node/demo/?new=1` | same shell, fresh browser-local conversation |
 | `/node/demo/chat/1`, `/node/demo/chat/demo-1` | same shell, welcome/device-tool seed |
 | `/node/demo/chat/2`, `/node/demo/chat/demo-2` | same shell, static Hub tour seed |
@@ -92,7 +92,7 @@ necessary; contract and Chromium checks are not iOS proof.
 
 ## Reproduce locally
 
-Requires Node, nginx on PATH, and the normal frontend build dependencies:
+Requires Node, nginx on PATH, and frontend build dependencies:
 
 ```sh
 make frontend && node demo/build.mjs

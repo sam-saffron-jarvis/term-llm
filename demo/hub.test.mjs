@@ -40,3 +40,18 @@ test('route selection is explicit and cannot select an arbitrary backend/session
     assert.equal(sessionForRoute(path), undefined);
   }
 });
+
+test('node session list and status agree with the fixed Hub inventory', () => {
+  const { recent } = hubAssets['/api/nodes'].nodes[0].sessions;
+  assert.deepEqual(hubAssets[NODE_PATH + 'v1/sessions'], { sessions: recent.map(entry => ({
+    id: entry.id, number: entry.number, short_title: entry.short_title, long_title: '',
+    archived: false, pinned: false, created_at: entry.last_message_at,
+    last_message_at: entry.last_message_at, message_count: entry.message_count,
+  })) });
+  assert.deepEqual(hubAssets[NODE_PATH + 'v1/sessions/status'], { sessions: recent.map(entry => ({
+    id: entry.id, number: entry.number, short_title: entry.short_title, pinned: false,
+    active_run: false, message_count: entry.message_count, last_message_at: entry.last_message_at,
+    interaction_required: false, pending_interaction_count: 0, pending_interaction_kinds: [],
+  })) });
+  assert.deepEqual(hubAssets[NODE_PATH + 'v1/sessions/search'], { sessions: [] });
+});

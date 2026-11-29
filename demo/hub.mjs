@@ -26,6 +26,16 @@ const recent = scriptedSessions.map(s => ({
   pending_interaction_kinds: [], last_message_at: Date.parse(SEED_TIME), message_count: 1,
   resume_path: `${NODE_PATH}chat/${s.number}`,
 }));
+const seedMs = Date.parse(SEED_TIME); // milliseconds, same as `recent`
+const nodeSessionPage = { sessions: scriptedSessions.map(s => ({
+  id: s.id, number: s.number, short_title: s.title, long_title: '', archived: false,
+  pinned: false, created_at: seedMs, last_message_at: seedMs, message_count: 1,
+})) };
+const nodeSessionStatus = { sessions: scriptedSessions.map(s => ({
+  id: s.id, number: s.number, short_title: s.title, pinned: false, active_run: false,
+  message_count: 1, last_message_at: seedMs, interaction_required: false,
+  pending_interaction_count: 0, pending_interaction_kinds: [],
+})) };
 export const hubAssets = {
   '/healthz': { status: 'ok', role: 'hub' },
   '/api/nodes': { nodes: [{
@@ -42,4 +52,7 @@ export const hubAssets = {
     nodes: [], input_required: [], inbox: [], has_more: false },
   '/api/delegations': { delegations: [] },
   '/api/registration-info': { enabled: false, token_configured: false, can_persist_nodes: false },
+  [NODE_PATH + 'v1/sessions']: nodeSessionPage,
+  [NODE_PATH + 'v1/sessions/search']: { sessions: [] }, // a static file can't filter by q
+  [NODE_PATH + 'v1/sessions/status']: nodeSessionStatus,
 };

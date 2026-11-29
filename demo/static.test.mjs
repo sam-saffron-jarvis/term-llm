@@ -32,11 +32,13 @@ test('static nginx serves the published native Hub contract and nested shell ass
       }
     }
     for (const path of ['/api/missing', '/api/auth/session', '/demo-api/v1/sessions',
-      '/node/other/', '/node/demo/chat/3', '/node/demo/chat/1/extra', '/assets/missing.js']) {
+      '/node/other/', '/node/demo/chat/3', '/node/demo/chat/1/extra', '/assets/missing.js',
+      NODE_PATH + 'v1/sessions/demo-1', NODE_PATH + 'v1/sessions/pinned-order', NODE_PATH + 'v1/other']) {
       assert.equal((await get(path)).status, 404, path);
     }
     for (const method of ['POST', 'PATCH', 'DELETE', 'PUT', 'OPTIONS']) {
-      for (const path of ['/', '/api/nodes', '/api/nodes/order', '/api/attention/clear', NODE_PATH]) {
+      for (const path of ['/', '/api/nodes', '/api/nodes/order', '/api/attention/clear',
+        NODE_PATH, NODE_PATH + 'v1/sessions']) {
         assert.equal((await fetch(server.origin + path, { method })).status, 405, method + ' ' + path);
       }
     }
