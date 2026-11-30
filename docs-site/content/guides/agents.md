@@ -356,7 +356,7 @@ on_complete: |
   jq -e . > result.json
 ```
 
-For a typed schema, `on_complete` receives the complete argument object as compact JSON. The schema root must have `type: object`. Providers enforce the field constraints; validate the JSON again in `on_complete` when correctness is critical.
+For a typed schema, `on_complete` receives the complete argument object as compact JSON. The schema root must have `type: object`. Whether field constraints are enforced depends on the provider; term-llm checks only that the output is a JSON object, not that it matches the schema. The example hook saves the JSON to `result.json` but does not validate it against the schema. Validate the result against the schema before using it.
 
 The legacy `param` shorthand remains available when the tool should capture one string value:
 
