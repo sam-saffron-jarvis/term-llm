@@ -320,7 +320,7 @@ Approval mode is visible in the chat status line. With no approval configuration
 
 - **Prompt**: unapproved tool actions ask before proceeding.
 - **Auto**: Guardian reviews supported actions that remain unmatched after deterministic checks. Auto is not yolo.
-- **Yolo**: tool approvals auto-approve without prompting. This mode is CLI-only.
+- **Yolo**: tool approvals auto-approve without prompting. Use `--approval yolo` at launch, or select **Yolo** in the web UI's **Tool approvals** dialog for an eligible conversation on a server running in Prompt or Auto mode. Persistent YAML accepts only `prompt` and `auto`.
 
 Use the canonical flag for one run:
 
