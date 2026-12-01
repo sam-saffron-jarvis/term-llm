@@ -12,7 +12,7 @@ Use `--debug` to print provider-level diagnostics (requests, model info, etc.). 
 
 ## Check the install with `term-llm doctor`
 
-`term-llm doctor` inspects a local install and reports what is broken, ignored, or left over. Built-in repairs run only with `--fix`, prompt individually unless `--yes` is given, and back up whatever they rewrite. By default, configuration checks resolve deferred values, which may access the network or execute configured shell commands with side effects. Use `--skip-deferred` to avoid those lookups and commands.
+`term-llm doctor` inspects a local install and reports what is broken, ignored, or left over. Built-in repairs run only with `--fix`, prompt individually unless `--yes` is given, and back up whatever they rewrite. By default, the `config` check resolves deferred values for each provider it examines, which may access the network or execute configured shell commands with side effects. Use `--skip-deferred` to skip that part of the check. It does not change startup configuration loading, which can still run a command configured in `proxy.token` or contact the configured credential proxy for provider discovery.
 
 ```bash
 term-llm doctor                 # report problems
@@ -50,7 +50,7 @@ Missing objects are errors; leftover objects are warnings. Columns, indexes, tri
 
 Only providers the config *file* declares are examined, plus the default provider. Loaded config always contains every built-in provider because defaults populate the map, so iterating it would lecture about providers you never set up.
 
-Deferred value resolution executes the same code the loader runs lazily, including `$()` commands. Use `--skip-deferred` to suppress it.
+Use `--skip-deferred` to skip resolving deferred values for these per-provider diagnostics, including `$()` commands. This does not skip startup configuration loading or credential-proxy discovery, even if you select only another check with `--only`.
 
 #### `credentials` — stored OAuth credentials
 
