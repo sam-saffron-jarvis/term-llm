@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -27,7 +28,7 @@ type ModelSelectionInput struct {
 // SelectRunModel is the single selection/admission path for CLI and delegated
 // launches. The caller passes an isolated config clone; both policy and provider
 // construction use the returned concrete selection.
-func SelectRunModel(cfg *config.Config, in ModelSelectionInput) (ModelSelection, modelpolicy.Policy, error) {
+func SelectRunModel(ctx context.Context, cfg *config.Config, in ModelSelectionInput) (ModelSelection, modelpolicy.Policy, error) {
 	agentName, agentProvider, agentModel := "", "", ""
 	if in.Agent != nil {
 		agentName, agentProvider, agentModel = in.Agent.Name, in.Agent.Provider, in.Agent.Model
@@ -59,6 +60,12 @@ func SelectRunModel(cfg *config.Config, in ModelSelectionInput) (ModelSelection,
 	policy := in.Inherited
 	if in.Agent != nil {
 		policy = policy.With(agentName, in.Agent.AllowedModels)
+	}
+	if len(cfg.Providers[selected.Provider].AllowedModels) != 0 {
+		llm.RefreshChatGPTSpeedModelCatalog(ctx, cfg, selected.Provider, selected.Model)
+		if err := ctx.Err(); err != nil {
+			return selected, policy, err
+		}
 	}
 	if err := policy.CheckWithConfig(cfg, agentName, selected.Provider, selected.Model); err != nil {
 		return selected, policy, err

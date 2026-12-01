@@ -34,15 +34,16 @@ var chatGPTHTTPClient = defaultHTTPClient
 
 // ChatGPTProvider implements Provider using the ChatGPT backend API with native OAuth.
 type ChatGPTProvider struct {
-	baseURL          string
-	creds            *credentials.ChatGPTCredentials
-	model            string // Raw selection; the catalog distinguishes IDs from suffixes.
-	displayName      string
-	useWebSocket     bool
-	responsesClient  *ResponsesClient
-	serviceTier      string
-	fileUploadPolicy *FileUploadPolicy
-	responsesOptions ResponsesOptions
+	baseURL             string
+	creds               *credentials.ChatGPTCredentials
+	model               string // Raw selection; the catalog distinguishes IDs from suffixes.
+	displayName         string
+	useWebSocket        bool
+	responsesClient     *ResponsesClient
+	serviceTier         string
+	fileUploadPolicy    *FileUploadPolicy
+	responsesOptions    ResponsesOptions
+	speedModelAdmission func(model, base, effort string, catalog []ModelInfo, fresh bool) error
 }
 
 type ChatGPTProviderOptions struct {
@@ -265,6 +266,12 @@ func (p *ChatGPTProvider) nativeToolDiscoverySupportForModel(actualModel string)
 	return NativeToolDiscoverySupport{Supported: true, Name: "chatgpt-oauth-responses-websocket/tool_search", Reason: "exact verified " + actualModel + " WebSocket path"}
 }
 
+// SetSpeedModelAdmission installs the provider allowlist check before use. It
+// runs against the same catalog snapshot that resolves speed-suffixed wire IDs.
+func (p *ChatGPTProvider) SetSpeedModelAdmission(check func(model, base, effort string, catalog []ModelInfo, fresh bool) error) {
+	p.speedModelAdmission = check
+}
+
 func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, error) {
 	// Check and refresh token if needed
 	if p.creds.IsExpired() {
@@ -291,7 +298,10 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 	}
 
 	// Effort precedence: req.ReasoningEffort wins over model suffix, which wins over provider-level effort.
-	model, effort, tier := p.requestModelSelection(ctx, req)
+	model, effort, tier, err := p.requestModelSelection(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 
 	responsesOptions := mergeResponsesOptions(p.responsesOptions, req.Responses, req.Ephemeral)
 	if _, err := validateResponsesOptions("chatgpt", model, &responsesOptions, req.Tools); err != nil {

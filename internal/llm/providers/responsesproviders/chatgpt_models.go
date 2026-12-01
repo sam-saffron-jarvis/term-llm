@@ -125,6 +125,35 @@ func cachedChatGPTModelFacts() (models []ModelInfo, fresh bool, err error) {
 	return cache.Models, time.Since(cache.FetchedAt) <= chatGPTModelsCacheTTL, nil
 }
 
+// CachedDirectChatGPTModelsForAdmission reads the signed-in direct account's
+// exact catalog, even when a different provider also uses a credential proxy.
+// Callers must select the direct route before calling it.
+func CachedDirectChatGPTModelsForAdmission() ([]ModelInfo, bool, error) {
+	creds, err := credentials.GetChatGPTCredentials()
+	if err != nil {
+		return nil, false, err
+	}
+	cache, err := loadChatGPTModelsCacheForAccount(chatGPTModelsClientVersion, creds.AccountID)
+	return cache.Models, err == nil && cache.fresh(), err
+}
+
+// RefreshDirectChatGPTModelsIfStale primes model admission without prompting
+// for authentication. Callers must select the direct route before calling it.
+func RefreshDirectChatGPTModelsIfStale(ctx context.Context) error {
+	if _, fresh, _ := CachedDirectChatGPTModelsForAdmission(); fresh {
+		return nil
+	}
+	creds, err := credentials.GetChatGPTCredentials()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, chatGPTModelsTimeout)
+	defer cancel()
+	p := ChatGPTProvider{creds: creds}
+	_, err = p.refreshChatGPTModelFacts(ctx)
+	return err
+}
+
 // GetCachedChatGPTModels returns model IDs from the last authenticated catalog.
 // It performs no network requests; callers can use the curated catalog when nil.
 func GetCachedChatGPTModels() []string {

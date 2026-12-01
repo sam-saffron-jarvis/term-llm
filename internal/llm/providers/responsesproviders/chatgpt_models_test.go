@@ -328,7 +328,10 @@ func TestChatGPTRequestSpeedCatalogFreshness(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"models":[{"slug":"sol","service_tiers":[{"id":"priority"},{"id":"ultrafast"}]},{"slug":"plain"},{"slug":"sol-fast"}]}`))}, nil
 			})}
 			p := NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{AccessToken: "test", AccountID: "test-account", ExpiresAt: time.Now().Add(time.Hour).Unix()}, tc.model, ChatGPTProviderOptions{ServiceTier: tc.configured})
-			model, _, tier := p.requestModelSelection(context.Background(), Request{ServiceTier: tc.explicit})
+			model, _, tier, err := p.requestModelSelection(context.Background(), Request{ServiceTier: tc.explicit})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if model != tc.wantModel || tier != tc.wantTier || calls > 1 || (calls == 1) != tc.fetch {
 				t.Fatalf("model=%q, tier=%q, catalog calls=%d; want %q, %q, fetch=%t", model, tier, calls, tc.wantModel, tc.wantTier, tc.fetch)
 			}

@@ -100,7 +100,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	}
 
 	// Apply provider overrides: CLI > agent > config
-	askSelected, askPolicy, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Ask.Provider, CmdModel: cfg.Ask.Model, ProviderFlag: opts.Provider, Fast: opts.Fast})
+	askSelected, askPolicy, err := appruntime.SelectRunModel(ctx, cfg, appruntime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Ask.Provider, CmdModel: cfg.Ask.Model, ProviderFlag: opts.Provider, Fast: opts.Fast})
 	if err != nil {
 		return err
 	}

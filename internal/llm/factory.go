@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -155,6 +156,9 @@ func NewProviderByName(cfg *config.Config, name string, model string) (core.Prov
 func newNamedProvider(cfg *config.Config, name string, model string) (core.Provider, error) {
 	if err := ProviderUnavailableError(cfg, name); err != nil {
 		return nil, err
+	}
+	if providerModelsRestricted(cfg, name) {
+		RefreshChatGPTSpeedModelCatalog(context.Background(), cfg, name, model)
 	}
 	if err := CheckProviderModelAllowed(cfg, name, model); err != nil {
 		return nil, err

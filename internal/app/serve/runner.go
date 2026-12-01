@@ -214,7 +214,7 @@ func (r *cmdRunner) resolveRunModel(ctx context.Context, req runpkg.Request) (*c
 		providerFlag = strings.TrimSpace(r.defaults.Provider)
 	}
 	cmdProvider, cmdModel, _, _ := r.commandConfig(cfg)
-	selected, effective, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: agent, CmdProvider: cmdProvider, CmdModel: cmdModel, ProviderFlag: providerFlag, ModelOverride: req.Model, Fast: r.defaults.Fast, Inherited: inherited, Parent: req.ParentModel, ResumeModel: resume})
+	selected, effective, err := appruntime.SelectRunModel(ctx, cfg, appruntime.ModelSelectionInput{Agent: agent, CmdProvider: cmdProvider, CmdModel: cmdModel, ProviderFlag: providerFlag, ModelOverride: req.Model, Fast: r.defaults.Fast, Inherited: inherited, Parent: req.ParentModel, ResumeModel: resume})
 	if err != nil {
 		return nil, nil, appruntime.ModelSelection{}, runModelPolicies{}, err
 	}

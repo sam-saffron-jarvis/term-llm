@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"context"
+
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
@@ -10,6 +12,6 @@ import (
 type modelSelection = runtime.ModelSelection
 type modelSelectionInput = runtime.ModelSelectionInput
 
-func selectRunModel(cfg *config.Config, in modelSelectionInput) (modelSelection, modelpolicy.Policy, error) {
-	return runtime.SelectRunModel(cfg, in)
+func selectRunModel(ctx context.Context, cfg *config.Config, in modelSelectionInput) (modelSelection, modelpolicy.Policy, error) {
+	return runtime.SelectRunModel(ctx, cfg, in)
 }

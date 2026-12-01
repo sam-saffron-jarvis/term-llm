@@ -233,11 +233,11 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 		if model := strings.TrimSpace(sess.Model); model != "" {
 			providerOverride = resumeProvider + ":" + model
 		}
-		if _, _, err := runtime.SelectRunModel(cfg, runtime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Chat.Provider, CmdModel: cfg.Chat.Model, ProviderFlag: providerOverride, Inherited: sess.ModelPolicy}); err != nil {
+		if _, _, err := runtime.SelectRunModel(ctx, cfg, runtime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Chat.Provider, CmdModel: cfg.Chat.Model, ProviderFlag: providerOverride, Inherited: sess.ModelPolicy}); err != nil {
 			return nil, err
 		}
 	} else {
-		if _, _, err := runtime.SelectRunModel(cfg, runtime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Chat.Provider, CmdModel: cfg.Chat.Model, ProviderFlag: r.opts.Provider}); err != nil {
+		if _, _, err := runtime.SelectRunModel(ctx, cfg, runtime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Chat.Provider, CmdModel: cfg.Chat.Model, ProviderFlag: r.opts.Provider}); err != nil {
 			return nil, err
 		}
 	}

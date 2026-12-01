@@ -12,7 +12,7 @@ import (
 func TestSelectRunModelResumeKeepsAdmittedIdentity(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "new-default"}}}
-	selection, _, err := SelectRunModel(cfg, ModelSelectionInput{
+	selection, _, err := SelectRunModel(t.Context(), cfg, ModelSelectionInput{
 		Agent:       &agents.Agent{Name: "child", Provider: "debug", Model: "changed-default"},
 		Inherited:   modelpolicy.Policy{}.With("boss", []string{"debug:previous"}),
 		Parent:      runpkg.ParentModel{Provider: "debug", Model: "parent-live"},

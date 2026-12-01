@@ -215,7 +215,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		selected, policy, err := selectRunModel(appruntime.CloneConfig(cfg), modelSelectionInput{})
+		selected, policy, err := selectRunModel(cmd.Context(), appruntime.CloneConfig(cfg), modelSelectionInput{})
 		if err != nil {
 			return err
 		}

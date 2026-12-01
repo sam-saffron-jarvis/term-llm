@@ -20,7 +20,7 @@ func TestProviderAllowedModelsSelectionAdmission(t *testing.T) {
 		{Fast: true},
 	} {
 		cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "denied", FastModel: "denied", AllowedModels: []string{"allowed"}}}}
-		if _, _, err := SelectRunModel(cfg, in); err == nil || !strings.Contains(err.Error(), "providers.debug.allowed_models") {
+		if _, _, err := SelectRunModel(t.Context(), cfg, in); err == nil || !strings.Contains(err.Error(), "providers.debug.allowed_models") {
 			t.Fatalf("selection bypassed provider ceiling: %+v err=%v", in, err)
 		}
 	}

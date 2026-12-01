@@ -273,7 +273,7 @@ func runLoop(cmd *cobra.Command, args []string) error {
 
 	// Apply provider overrides before resolving the prompt so it is built for
 	// the provider/model the loop will actually run.
-	loopSelected, loopPolicy, err := selectRunModel(cfg, modelSelectionInput{Agent: agent, CmdProvider: cfg.Ask.Provider, CmdModel: cfg.Ask.Model, ProviderFlag: loopProvider})
+	loopSelected, loopPolicy, err := selectRunModel(cmd.Context(), cfg, modelSelectionInput{Agent: agent, CmdProvider: cfg.Ask.Provider, CmdModel: cfg.Ask.Model, ProviderFlag: loopProvider})
 	if err != nil {
 		return err
 	}

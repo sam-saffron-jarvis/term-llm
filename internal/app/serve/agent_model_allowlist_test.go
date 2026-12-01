@@ -31,13 +31,13 @@ func TestCheckAgentModelResolvesFastAlias(t *testing.T) {
 	}}
 	agent := &agents.Agent{Name: "reviewer", AllowedModels: []string{"small:quick"}}
 	if err := func() error {
-		_, _, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: agent, Fast: true})
+		_, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: agent, Fast: true})
 		return err
 	}(); err != nil {
 		t.Fatalf("fast model should be allowed: %v", err)
 	}
 	if err := func() error {
-		_, _, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: agent})
+		_, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: agent})
 		return err
 	}(); err == nil {
 		t.Fatal("main model should be denied")
@@ -70,7 +70,7 @@ func TestAgentModelPolicyRejectsCLIOverrides(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := func() error {
-				_, _, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: agent, ProviderFlag: selection})
+				_, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: agent, ProviderFlag: selection})
 				return err
 			}(); err == nil || !strings.Contains(err.Error(), "allowed: debug:allowed") {
 				t.Fatalf("CLI override error = %v, want allowlist denial", err)
@@ -184,7 +184,7 @@ func TestSelectRunModelInheritedPolicyAndLiveParent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{DefaultProvider: "other", Providers: map[string]config.ProviderConfig{"debug": {Model: "base"}, "other": {Model: "denied"}}}
-			selected, _, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: tc.agent, ModelOverride: tc.override, Inherited: modelpolicy.Policy{}.With("boss", []string{"debug:*"}), Parent: tc.parent})
+			selected, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: tc.agent, ModelOverride: tc.override, Inherited: modelpolicy.Policy{}.With("boss", []string{"debug:*"}), Parent: tc.parent})
 			if tc.allowed {
 				if err != nil || selected.Provider != "debug" || selected.Model != tc.want {
 					t.Fatalf("selected=%+v err=%v", selected, err)
@@ -217,7 +217,7 @@ func TestSpawnAdmissionDenialPrecedesStartedEvent(t *testing.T) {
 
 func TestResumedChildKeepsPersistedModel(t *testing.T) {
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "new-default"}}}
-	selected, _, err := appruntime.SelectRunModel(cfg, appruntime.ModelSelectionInput{Agent: &agents.Agent{Name: "child", Provider: "debug", Model: "changed-default"}, Inherited: modelpolicy.Policy{}.With("boss", []string{"debug:previous"}), Parent: runpkg.ParentModel{Provider: "debug", Model: "parent-live"}, ResumeModel: runpkg.ParentModel{Provider: "debug", Model: "previous"}})
+	selected, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: &agents.Agent{Name: "child", Provider: "debug", Model: "changed-default"}, Inherited: modelpolicy.Policy{}.With("boss", []string{"debug:previous"}), Parent: runpkg.ParentModel{Provider: "debug", Model: "parent-live"}, ResumeModel: runpkg.ParentModel{Provider: "debug", Model: "previous"}})
 	if err != nil || selected.Model != "previous" {
 		t.Fatalf("resumed selection=%+v err=%v", selected, err)
 	}

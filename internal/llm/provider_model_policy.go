@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 )
 
 // CheckProviderModelAllowed enforces the operator's provider-wide model ceiling.
@@ -26,17 +27,33 @@ func providerModelCheck(cfg *config.Config, provider string) func(string) error 
 	if err := config.ValidateProviderAllowedModels(provider, pc.AllowedModels); err != nil {
 		return func(string) error { return err }
 	}
-	catalog, _, _ := DelegatedModelCatalog(cfg, provider)
-	allowed := ProviderAllowedModelIDs(cfg, provider)
+	catalog, fresh := modelPolicyCatalog(cfg, provider)
+	check := providerModelCheckWithCatalog(cfg, provider, catalog, fresh)
 	return func(model string) error {
-		selected := providerPolicyModel(cfg, provider, model)
+		return check(providerPolicyModel(cfg, provider, model))
+	}
+}
+
+func providerModelCheckWithCatalog(cfg *config.Config, provider string, catalog []core.ModelInfo, fresh bool) func(string) error {
+	chatGPT := isChatGPTModelPolicy(cfg, provider)
+	allowed := ProviderAllowedModelIDs(cfg, provider)
+	return func(selected string) error {
+		speedSpelling := chatGPT && rp.HasChatGPTSpeedSuffix(selected)
+		model := selected
+		if speedSpelling && fresh {
+			model, _ = rp.ChatGPTCatalogModelServiceTier(catalog, selected)
+		}
 		for _, base := range allowed {
-			if isModelOrEffortVariantForConfig(cfg, provider, selected, base, catalog) {
+			if selected == base || ((!speedSpelling || model != selected) && isModelOrEffortVariantForConfig(cfg, provider, model, base, catalog)) {
 				return nil
 			}
 		}
-		return fmt.Errorf("model %q is not allowed by providers.%s.allowed_models (allowed: %s)", provider+":"+selected, provider, strings.Join(pc.AllowedModels, ", "))
+		return deniedProviderModel(cfg, provider, selected)
 	}
+}
+
+func deniedProviderModel(cfg *config.Config, provider, model string) error {
+	return fmt.Errorf("model %q is not allowed by providers.%s.allowed_models (allowed: %s)", provider+":"+model, provider, strings.Join(cfg.Providers[provider].AllowedModels, ", "))
 }
 
 func providerPolicyModel(cfg *config.Config, provider, model string) string {
@@ -67,9 +84,29 @@ func wrapWithProviderModelPolicy(cfg *config.Config, name, model string, provide
 	}
 	// Freeze the selected default: later ApplyOverrides calls must not change the
 	// fallback identity of a provider already constructed for another session.
+	rawDefault := model
+	if rawDefault == "" {
+		rawDefault = pc.Model
+	}
 	pc.Model = providerPolicyModel(cfg, name, model)
 	snapshot := &config.Config{Providers: map[string]config.ProviderConfig{name: pc}}
+	chatGPT, hasSpeedAdmission := provider.(*rp.ChatGPTProvider)
+	if hasSpeedAdmission {
+		chatGPT.SetSpeedModelAdmission(func(selected, base, effort string, catalog []core.ModelInfo, fresh bool) error {
+			return checkChatGPTSpeedWireModel(snapshot, name, selected, base, effort, catalog, fresh)
+		})
+	}
 	wrapped.checkModel = func(model, effort string) error {
+		if hasSpeedAdmission {
+			requested := model
+			if requested == "" {
+				requested = rawDefault
+			}
+			if rp.HasChatGPTSpeedSuffix(requested) {
+				// Check in the adapter using the same catalog as wire resolution.
+				return nil
+			}
+		}
 		model = providerPolicyModel(snapshot, name, model)
 		if effort = strings.TrimSpace(effort); effort != "" {
 			base, _ := BaseModelAndEffortForProvider(name, model)
