@@ -27,7 +27,7 @@ The fastest path is the setup wizard:
 term-llm serve telegram --setup
 ```
 
-This prompts for your token and at least one numeric user ID or `@username` (comma-separated if you enter more than one). It saves the token and replaces both allowlists under `serve.telegram` in `config.yaml` with the entries you provide.
+This prompts for your token and at least one numeric user ID or `@username` (comma-separated if you enter more than one). It saves the token and replaces both allowlists under `serve.telegram` in `config.yaml` with the entries you provide. After saving, the same command starts the bot and stays running. You don't need to run a second command.
 
 If you re-run `--setup` to rotate the token, re-enter every user who should retain access. To rotate just the token and keep the existing allowlist, edit only `serve.telegram.token` in `config.yaml`.
 
@@ -60,6 +60,8 @@ To find your numeric user ID, forward a message from yourself to [@userinfobot](
 Messages from non-allowlisted users are silently ignored and logged.
 
 ## Step 4: Start the bot
+
+If you configured the bot manually or are starting it again later, run:
 
 ```bash
 term-llm serve telegram
