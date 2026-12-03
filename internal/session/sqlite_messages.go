@@ -536,6 +536,14 @@ func (s *SQLiteStore) replaceTranscript(ctx context.Context, sessionID string, m
 		}
 		defer tx.Rollback()
 
+		// Take the writer lock before reading the transcript. SQLite does not
+		// honor busy_timeout when upgrading a read transaction to a write
+		// transaction; a concurrent writer would exhaust our short retry loop.
+		// This no-op write takes the lock without changing rows or firing triggers.
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET id = id WHERE 0"); err != nil {
+			return fmt.Errorf("lock transcript writer: %w", err)
+		}
+
 		startSeq := -1
 		if !reset {
 			if startSeq, err = s.activeContextStartSeq(ctx, tx, sessionID); err != nil {
@@ -719,7 +727,10 @@ func (s *SQLiteStore) updateReplaceMessagesSessionMetadata(ctx context.Context, 
 		if s.hasMessageCompactionTail {
 			visibleTailClause = " AND COALESCE(compaction_tail, FALSE) = FALSE"
 		}
-		setClauses = append(setClauses, "last_message_at = (SELECT MAX(created_at) FROM messages WHERE session_id = ? AND role IN ('user', 'assistant')"+visibleTailClause+")")
+		// The role/created_at index can scan messages from every session for the
+		// MAX with an IN predicate. Keep this work on the target session while
+		// the transaction holds SQLite's writer lock (index added by migration 21).
+		setClauses = append(setClauses, "last_message_at = (SELECT MAX(created_at) FROM messages INDEXED BY idx_messages_session_role WHERE session_id = ? AND role IN ('user', 'assistant')"+visibleTailClause+")")
 		args = append(args, sessionID)
 	}
 	if clearCompactionBoundary {

@@ -1236,6 +1236,62 @@ func assertListedMessageCount(t *testing.T, store *SQLiteStore, want int) {
 	}
 }
 
+func TestSQLiteStoreReplaceMessagesWaitsForConcurrentWriter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
+	if err := store.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a second process using the same WAL database. The lock lasts
+	// longer than the application's short BUSY retry backoff, but well within
+	// SQLite's busy timeout. The opening prompt should wait and commit once.
+	locker, err := sql.Open("sqlite", sqliteFileURI(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locker.Close()
+	lock, err := locker.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback()
+	if _, err := lock.ExecContext(ctx, "UPDATE sessions SET summary = ? WHERE id = ?", "other writer", sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		result <- store.ReplaceMessages(ctx, sess.ID, []Message{*NewMessage(sess.ID, core.UserText("opening prompt"), 0)})
+	}()
+	<-started
+	timer := time.NewTimer(600 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case err := <-result:
+		t.Fatalf("replacement returned before the writer released its lock: %v", err)
+	case <-timer.C:
+	}
+	if err := lock.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("replacement after lock release: %v", err)
+	}
+	rows, err := store.GetMessages(ctx, sess.ID, 0, 0)
+	if err != nil || len(rows) != 1 || rows[0].TextContent != "opening prompt" {
+		t.Fatalf("stored rows = %+v, err = %v; want one opening prompt", rows, err)
+	}
+}
+
 func TestSQLiteStoreReplaceMessagesPreservesUnchangedPrefix(t *testing.T) {
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
 	if err != nil {
