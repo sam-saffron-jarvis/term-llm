@@ -12,7 +12,7 @@ Use `--debug` to print provider-level diagnostics (requests, model info, etc.). 
 
 ## Check the install with `term-llm doctor`
 
-`term-llm doctor` inspects a local install and reports what is broken, ignored, or left over. Built-in repairs run only with `--fix`, prompt individually unless `--yes` is given, and back up whatever they rewrite. By default, the `config` check resolves deferred values for each provider it examines, which may access the network or execute configured shell commands with side effects. Use `--skip-deferred` to skip that part of the check. It does not change startup configuration loading, which still resolves credentials for the default provider and can run a command configured in `proxy.token` or contact the configured credential proxy for provider discovery.
+`term-llm doctor` inspects a local install and reports what is broken, ignored, or left over. Built-in repairs run only with `--fix` and prompt individually unless `--yes` is given. Repairs that edit `config.yaml` create a timestamped backup. Database repairs run in place; back up the database yourself before applying them. By default, the `config` check resolves deferred values for each provider it examines, which may access the network or execute configured shell commands with side effects. Use `--skip-deferred` to skip that part of the check. It does not change startup configuration loading, which still resolves credentials for the default provider and can run a command configured in `proxy.token` or contact the configured credential proxy for provider discovery.
 
 ```bash
 term-llm doctor                 # report problems
