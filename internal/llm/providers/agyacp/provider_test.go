@@ -206,6 +206,11 @@ func TestAbortCancelsNativePrompt(t *testing.T) {
 			break
 		}
 	}
+	// The fixture can emit text before the provider observes the completed
+	// write. Wait for the in-flight path, not the early process-stop path.
+	waitProviderState(t, p, func(turn *turn, _ providerState) bool {
+		return turn != nil && turn.promptWritten
+	})
 	cancel()
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
