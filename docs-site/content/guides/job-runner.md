@@ -133,7 +133,9 @@ For progressive LLM jobs, the latest `update_progress` / `finalize_progress` env
 That gives you two inspection paths:
 
 - `term-llm jobs run get <run-id>` for the latest envelope and run metadata
-- `term-llm sessions show <session>` or direct SQLite inspection for the transcript, if session persistence is enabled (use the `session_id` from the decoded `response` envelope while the run is active)
+- `term-llm sessions show --json <session-id>` or direct SQLite inspection for the full persisted transcript, if session persistence is enabled (use the `session_id` from the decoded `response` envelope while the run is active)
+
+Without `--json`, `sessions show` displays a text preview that truncates long messages and omits structured message parts.
 
 ### Retention
 

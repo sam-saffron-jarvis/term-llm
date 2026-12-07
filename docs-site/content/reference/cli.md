@@ -518,13 +518,13 @@ Edit files using AI assistance
 | `--diff-format` | string | Force diff format: 'udiff' or 'replace' (default: auto) |
 | `--dry-run` | bool | Show what would change without applying |
 | `--file, -f` | stringArray | File(s) to edit (required, supports line ranges like file.go:10-20) |
-| `--mcp` | string | Enable MCP server(s), comma-separated (e.g., playwright,filesystem) |
+| `--mcp` | string | Starts MCP server(s) but does not expose them to the editing model; use 'ask' or 'chat' for tool-assisted edits |
 | `--provider, -p` | string | Override provider, optionally with model (e.g., openai:gpt-4o) |
 | `--read-dir` | stringArray | Directories for read_file/grep/glob/view_image tools (repeatable) |
 | `--shell-allow` | stringArray | Shell command patterns to allow (repeatable, glob syntax) |
 | `--skills` | string | Skill instructions: comma-separated names to preload, or 'none' (no skill discovery or declared capabilities) |
 | `--system-message, -m` | string | System message/instructions for the LLM (overrides config) |
-| `--tools` | string | Enable local tools (comma-separated, or 'all'): spawn_script (includes wait_script,cancel_script),read_file,write_file,edit_file,shell,grep,glob,view_image,show_media,image_generate,ask_user,spawn_agent (includes wait_agent,continue_agent,cancel_agent,list_agents),queue_agent,wait_for_jobs |
+| `--tools` | string | Not available to the editing model; use 'ask' or 'chat' for tool-assisted edits |
 | `--write-dir` | stringArray | Directories for write_file/edit_file tools (repeatable) |
 | `--yolo` | bool | Auto-approve all tool operations (for CI/container use, bypasses all prompts) |
 

@@ -70,7 +70,7 @@ term-llm serve telegram
 With an agent and yolo mode (auto-approve tool calls):
 
 ```bash
-term-llm serve telegram --agent jarvis --yolo
+term-llm serve telegram --agent developer --yolo
 ```
 
 Combined with the web UI on the same process:
@@ -104,7 +104,7 @@ All fields live under `serve.telegram` in `config.yaml`:
 
 ```bash
 term-llm serve telegram \
-  --agent jarvis \
+  --agent developer \
   --provider anthropic \
   --yolo \
   --telegram-carryover-chars 4000
