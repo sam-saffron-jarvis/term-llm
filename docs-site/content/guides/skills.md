@@ -59,7 +59,7 @@ When helping with Git:
 - Explain the implications of destructive operations
 ```
 
-**Skill search order:** local (project, nearest directory first) → user (`~/.config/term-llm/skills/`) → ecosystem paths. The first skill with a given name wins.
+**Skill search order:** project directories first (nearest directory first), then user directories. At each project level, `.skills/` comes before any enabled ecosystem directories, such as `.claude/skills/` and `.agents/skills/`. The user search starts with `~/.config/term-llm/skills/` (`$XDG_CONFIG_HOME/term-llm/skills/` if set). The first skill with a given name wins.
 
 ### Invoke a skill from chat
 
