@@ -20,6 +20,11 @@ const (
 type fakeFetcher struct {
 	head    string
 	commits map[string]map[string][]byte
+	forked  map[string]bool
+}
+
+func (f *fakeFetcher) OnDefaultBranch(_ context.Context, _ ext.Source, commit string) (bool, error) {
+	return !f.forked[commit], nil
 }
 
 func (f *fakeFetcher) ResolveCommit(context.Context, ext.Source) (string, error) { return f.head, nil }

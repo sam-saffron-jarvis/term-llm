@@ -38,6 +38,9 @@ func (o Options) checkSafety(ctx context.Context, p *ext.Plan) (bool, error) {
 
 	want, err := o.wantReview(p, files)
 	if err != nil || !want {
+		if err == nil && len(files) == 0 && o.Scan != ScanNever && (o.Scan == ScanAlways || o.Provider != "") {
+			fmt.Fprintln(o.Out, "AI review: nothing to review; the update only removes files.")
+		}
 		return risky, err
 	}
 	reviewer := o.Reviewer
@@ -50,6 +53,9 @@ func (o Options) checkSafety(ctx context.Context, p *ext.Plan) (bool, error) {
 		Files: files, Previous: previous, Findings: findings, Update: p.Current != nil,
 	})
 	switch {
+	case errors.Is(err, errReviewUnavailable) && (o.Scan == ScanAlways || o.Provider != ""):
+		// The user asked for this review; don't quietly go on without it.
+		return false, fmt.Errorf("%w; fix it, or pass --no-scan to rely on the static check", err)
 	case errors.Is(err, errReviewUnavailable):
 		// No provider: the static check is all there is, as documented.
 		fmt.Fprintf(o.Out, "AI review skipped: %s\n", clean(err.Error()))
@@ -62,13 +68,16 @@ func (o Options) checkSafety(ctx context.Context, p *ext.Plan) (bool, error) {
 		return true, nil
 	}
 	o.printReview(review)
-	return risky || review.Risky(), nil
+	// Code the review did not see could hold anything, so an incomplete review
+	// needs the same explicit approval as a high-severity finding.
+	return risky || review.Risky() || review.Incomplete, nil
 }
 
 // reviewFiles picks what to check: every file on install, and on update the
 // added and changed files with the installed text of changed files. When the
-// manifest changes, its entry points are checked in full, since an update can
-// switch on a file that was already shipped but never loaded.
+// manifest changes, its entry points are checked in full and without their
+// installed text, since an update can switch on a file that was already
+// shipped but never loaded; a diff of it would hide what now runs.
 func reviewFiles(p *ext.Plan) (map[string][]byte, map[string][]byte) {
 	all := p.Contents()
 	if p.Current == nil || p.Changes == nil {
@@ -95,20 +104,25 @@ func reviewFiles(p *ext.Plan) (map[string][]byte, map[string][]byte) {
 			previous[name] = b
 		}
 	}
+	if manifestChanged {
+		for _, entry := range []string{p.Manifest.JS, p.Manifest.CSS, p.Manifest.Icons} {
+			delete(previous, entry)
+		}
+	}
 	return files, previous
 }
 
 // wantReview decides whether to run the AI review, asking when the mode is
-// automatic and the extension has new JavaScript from outside the term-llm
-// organization.
+// automatic and the extension has new JavaScript and is not official.
+// Choosing a provider asks for the review like --scan.
 func (o Options) wantReview(p *ext.Plan, files map[string][]byte) (bool, error) {
-	switch o.Scan {
-	case ScanNever:
+	switch {
+	case o.Scan == ScanNever:
 		return false, nil
-	case ScanAlways:
+	case o.Scan == ScanAlways, o.Provider != "":
 		return len(files) > 0, nil
 	}
-	if p.Source.Official() || !hasScript(files) {
+	if p.Official || !hasScript(files) {
 		return false, nil
 	}
 	if o.Yes || !o.Interactive {
@@ -199,17 +213,7 @@ func (o Options) printReview(r *Review) {
 		fmt.Fprintf(o.Out, "  Not reviewed (size limit): %s\n", clean(strings.Join(r.Omitted, ", ")))
 	}
 	if r.Incomplete {
-		fmt.Fprintln(o.Out, "  The review is incomplete; read the code yourself before trusting it.")
+		fmt.Fprintln(o.Out, "  The review is incomplete, so it counts as high severity; read the code yourself before trusting it.")
 	}
 	fmt.Fprintln(o.Out, "  An AI review can miss things, so only install code you trust.")
-}
-
-// riskyConfirm asks before going ahead with something the checks flagged as
-// high severity. --yes alone does not approve it; --accept-risk does.
-func (o Options) riskyConfirm(question string) (bool, error) {
-	if o.AcceptRisk && o.Yes {
-		return true, nil
-	}
-	fmt.Fprintln(o.Out, "\nThe checks flagged high-severity issues.")
-	return o.ask(question+" anyway?", "the checks flagged high-severity issues; re-run with --yes --accept-risk to proceed without a terminal")
 }

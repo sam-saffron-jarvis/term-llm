@@ -30,10 +30,12 @@ type Options struct {
 	// Provider overrides the AI review's provider and model (provider:model).
 	Provider string
 	// AcceptRisk lets --yes proceed when the checks flag high-severity issues.
-	AcceptRisk  bool
-	In          io.Reader
-	Out         io.Writer
-	Interactive bool
+	AcceptRisk bool
+	// OverwriteLocal lets --yes replace files edited since install.
+	OverwriteLocal bool
+	In             io.Reader
+	Out            io.Writer
+	Interactive    bool
 	// Fetcher overrides the GitHub fetcher (tests).
 	Fetcher ext.Fetcher
 	// Reviewer overrides the AI reviewer (tests).
@@ -159,11 +161,7 @@ func (o Options) Install(ctx context.Context, source string) error {
 		return err
 	}
 	fmt.Fprintln(o.Out)
-	confirm := o.confirm
-	if risky {
-		confirm = o.riskyConfirm
-	}
-	if ok, err := confirm("Install " + plan.ID); err != nil || !ok {
+	if ok, err := o.approve("Install "+plan.ID, approval{risky: risky}); err != nil || !ok {
 		if err == nil {
 			fmt.Fprintln(o.Out, "Not installed.")
 		}
@@ -184,6 +182,11 @@ func (o Options) printPlan(p *ext.Plan) {
 		fmt.Fprintf(w, "  %s\n", clean(p.Manifest.Description))
 	}
 	fmt.Fprintf(w, "\nSource:\t%s\n", displaySource(p.Source))
+	if p.Official {
+		fmt.Fprintln(w, "Publisher:\tterm-llm (official)")
+	} else if p.OfficialUnverified != "" {
+		fmt.Fprintf(w, "Publisher:\tunverified; %s\n", clean(p.OfficialUnverified))
+	}
 	fmt.Fprintf(w, "Commit:\t%s (%s)\n", short(p.Commit), refLabel(p.Source.Ref))
 	fmt.Fprintf(w, "Contains:\t%s\n", kindLabel(p.HasJS))
 	fmt.Fprintf(w, "Files:\t%d (%s)\n", len(p.Files()), humanBytes(p.Size()))
@@ -203,7 +206,7 @@ func (o Options) Update(ctx context.Context, ids []string) error {
 		if o.Ref != "" {
 			return errors.New("--ref applies to one extension at a time")
 		}
-		lock, err := ext.ReadLock(in.Dir)
+		lock, err := in.Records()
 		if err != nil {
 			return err
 		}
@@ -253,6 +256,9 @@ func (o Options) updateOne(ctx context.Context, in *ext.Installer, id string) (b
 	}
 	fmt.Fprintf(o.Out, "%s: %s → %s (%s)\n", id, short(plan.Current.Commit), short(plan.Commit), refLabel(plan.Source.Ref))
 	printChanges(o.Out, plan.Changes)
+	if plan.OfficialUnverified != "" {
+		fmt.Fprintf(o.Out, "  Not treated as official: %s.\n", clean(plan.OfficialUnverified))
+	}
 	if plan.AddsJS() {
 		fmt.Fprintln(o.Out, "  This update adds JavaScript to a CSS-only extension. JavaScript runs in your signed-in")
 		fmt.Fprintln(o.Out, "  web session and can read your conversations and act as you.")
@@ -262,7 +268,8 @@ func (o Options) updateOne(ctx context.Context, in *ext.Installer, id string) (b
 		return false, err
 	}
 	fmt.Fprintln(o.Out)
-	if ok, err := o.approveUpdate(id, plan.AddsJS(), risky); err != nil || !ok {
+	gate := approval{risky: risky, addsJS: plan.AddsJS(), overwritesLocal: plan.OverwritesLocalEdits()}
+	if ok, err := o.approve("Update "+id, gate); err != nil || !ok {
 		if err == nil {
 			fmt.Fprintf(o.Out, "Skipped %s.\n", id)
 		}
@@ -273,21 +280,6 @@ func (o Options) updateOne(ctx context.Context, in *ext.Installer, id string) (b
 	}
 	fmt.Fprintf(o.Out, "Updated %s. Undo with `term-llm extensions rollback %s`.\n", id, id)
 	return true, nil
-}
-
-// approveUpdate asks for an update. --yes alone approves neither new JavaScript
-// (that needs --allow-js) nor high-severity findings (--accept-risk).
-func (o Options) approveUpdate(id string, addsJS, risky bool) (bool, error) {
-	switch {
-	case risky && addsJS && !o.AllowJS:
-		fmt.Fprintln(o.Out, "\nThe checks flagged high-severity issues.")
-		return o.ask("Update "+id+" and allow JavaScript anyway?", "this update adds JavaScript and the checks flagged high-severity issues; re-run with --yes --allow-js --accept-risk to proceed without a terminal")
-	case risky:
-		return o.riskyConfirm("Update " + id)
-	case addsJS && !o.AllowJS:
-		return o.ask("Update "+id+" and allow JavaScript?", "this update adds JavaScript; re-run with --allow-js to approve it without a terminal")
-	}
-	return o.confirm("Update " + id)
 }
 
 func printChanges(out io.Writer, c *ext.Changes) {
@@ -305,15 +297,27 @@ func printChanges(out io.Writer, c *ext.Changes) {
 	if len(c.Added)+len(c.Changed)+len(c.Removed) == 0 {
 		fmt.Fprintln(out, "  (no file changes)")
 	}
+	if len(c.Edited) > 0 {
+		fmt.Fprintln(out, "  These files were edited locally since install. The update replaces them; the edited copy is kept for one rollback:")
+		printList(out, c.Edited)
+	}
+	if c.EditedUnknown {
+		fmt.Fprintln(out, "  Files were edited locally since install (this install predates per-file records, so they can't be listed).")
+		fmt.Fprintln(out, "  The update replaces them; the edited copy is kept for one rollback.")
+	}
 	if len(c.Dropped) > 0 {
 		fmt.Fprintln(out, "  Local files that are not part of the extension will be moved to the rollback copy and not carried over:")
-		for i, f := range c.Dropped {
-			if i == 20 {
-				fmt.Fprintf(out, "    ... and %d more\n", len(c.Dropped)-i)
-				break
-			}
-			fmt.Fprintf(out, "    %s\n", clean(f))
+		printList(out, c.Dropped)
+	}
+}
+
+func printList(out io.Writer, names []string) {
+	for i, f := range names {
+		if i == 20 {
+			fmt.Fprintf(out, "    ... and %d more\n", len(names)-i)
+			break
 		}
+		fmt.Fprintf(out, "    %s\n", clean(f))
 	}
 }
 

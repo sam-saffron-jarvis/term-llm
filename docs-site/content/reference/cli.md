@@ -588,7 +588,7 @@ Install an extension from GitHub
 | `--accept-risk` | bool | With --yes, proceed even when the checks flag high-severity issues |
 | `--name` | string | Extension ID to install as (default: derived from the source) |
 | `--no-scan` | bool | Skip the AI review (the static check still runs) |
-| `--provider` | string | Provider and model for the AI review (provider:model) |
+| `--provider` | string | Provider and model for the AI review (provider:model); implies --scan |
 | `--scan` | bool | Always run the AI review, even for official or CSS-only extensions |
 | `--yes, -y` | bool | Install without asking for confirmation |
 
@@ -618,7 +618,8 @@ Review and apply updates to installed extensions
 | `--all` | bool | Update every installed extension |
 | `--allow-js` | bool | Approve updates that add JavaScript to a CSS-only extension |
 | `--no-scan` | bool | Skip the AI review (the static check still runs) |
-| `--provider` | string | Provider and model for the AI review (provider:model) |
+| `--overwrite-local` | bool | Approve updates that replace files edited since install |
+| `--provider` | string | Provider and model for the AI review (provider:model); implies --scan |
 | `--ref` | string | Switch the tracked branch, tag or commit |
 | `--scan` | bool | Always run the AI review, even for official or CSS-only extensions |
 | `--yes, -y` | bool | Apply updates without asking for confirmation |

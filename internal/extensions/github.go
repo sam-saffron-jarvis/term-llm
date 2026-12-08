@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,11 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 type Fetcher interface {
 	ResolveCommit(ctx context.Context, s Source) (string, error)
 	Download(ctx context.Context, s Source, commit string) (map[string][]byte, error)
+	// OnDefaultBranch reports whether commit is the default branch's tip or one
+	// of its ancestors. GitHub serves commits from any fork in the network
+	// through the parent repository, so a resolved commit alone proves nothing
+	// about who wrote it.
+	OnDefaultBranch(ctx context.Context, s Source, commit string) (bool, error)
 }
 
 // GitHubFetcher uses the GitHub REST API. GITHUB_API_URL overrides the API root
@@ -69,6 +75,10 @@ func secureEndpoint(base string) bool {
 }
 
 func (f *GitHubFetcher) get(ctx context.Context, endpoint, accept string) (*http.Response, error) {
+	return f.getWith(ctx, f.HTTP, endpoint, accept)
+}
+
+func (f *GitHubFetcher) getWith(ctx context.Context, client *http.Client, endpoint, accept string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.BaseURL+endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -79,7 +89,7 @@ func (f *GitHubFetcher) get(ctx context.Context, endpoint, accept string) (*http
 		// net/http drops Authorization when a redirect leaves the API host.
 		req.Header.Set("Authorization", "Bearer "+f.Token)
 	}
-	resp, err := f.HTTP.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +143,61 @@ func (f *GitHubFetcher) Download(ctx context.Context, s Source, commit string) (
 		return nil, fmt.Errorf("download %s: %w", s, err)
 	}
 	return files, nil
+}
+
+// maxCompareBytes bounds the compare response read while looking for its
+// status; the fields before it describe two commits.
+const maxCompareBytes = 4 << 20
+
+func (f *GitHubFetcher) OnDefaultBranch(ctx context.Context, s Source, commit string) (bool, error) {
+	if !commitSHA.MatchString(commit) {
+		return false, fmt.Errorf("check %s: invalid commit %q", s, commit)
+	}
+	// HEAD names the default branch. "behind" and "identical" mean the commit
+	// is reachable from it; "ahead" and "diverged" mean it is not.
+	endpoint := "/repos/" + url.PathEscape(s.Owner) + "/" + url.PathEscape(s.Repo) + "/compare/HEAD..." + commit + "?per_page=1"
+	// A repository moved out of the organization keeps redirecting from its
+	// old name, so a redirect here means the answer is about someone else's
+	// repository.
+	noRedirect := *f.HTTP
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := f.getWith(ctx, &noRedirect, endpoint, "application/vnd.github+json")
+	if err != nil {
+		return false, fmt.Errorf("check %s: %w", s, err)
+	}
+	defer resp.Body.Close()
+	status, err := compareStatus(io.LimitReader(resp.Body, maxCompareBytes))
+	if err != nil {
+		return false, fmt.Errorf("check %s: %w", s, err)
+	}
+	return status == "behind" || status == "identical", nil
+}
+
+// compareStatus reads the top-level "status" of a compare response, stopping
+// there so the file list after it is never read.
+func compareStatus(r io.Reader) (string, error) {
+	dec := json.NewDecoder(r)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return "", errors.New("unexpected compare response")
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", fmt.Errorf("read compare response: %w", err)
+		}
+		if key, _ := tok.(string); key == "status" {
+			var status string
+			if err := dec.Decode(&status); err != nil {
+				return "", fmt.Errorf("read compare status: %w", err)
+			}
+			return status, nil
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return "", fmt.Errorf("read compare response: %w", err)
+		}
+	}
+	return "", errors.New("compare response has no status")
 }
 
 // ExtractTarball reads a GitHub repository tarball (one top-level directory)

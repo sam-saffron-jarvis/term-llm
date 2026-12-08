@@ -138,10 +138,13 @@ func (s Source) DefaultID() string {
 	return strings.Trim(name, "-")
 }
 
-// OfficialOwner is the GitHub organization whose extensions count as official.
-// Official extensions skip the default AI review prompt; the static check still
-// runs on them.
+// OfficialOwner is the GitHub organization whose extensions can count as
+// official. Official extensions skip the default AI review prompt; the static
+// check still runs on them.
 const OfficialOwner = "term-llm"
 
-// Official reports whether the source belongs to the term-llm organization.
-func (s Source) Official() bool { return strings.EqualFold(s.Owner, OfficialOwner) }
+// InOfficialOrg reports whether the source names a repository in the term-llm
+// organization. That alone does not make it official: GitHub serves commits
+// from forks through the parent repository, so Plan.Official also requires the
+// commit to be on the repository's default branch.
+func (s Source) InOfficialOrg() bool { return strings.EqualFold(s.Owner, OfficialOwner) }

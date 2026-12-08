@@ -308,28 +308,35 @@ func TestUpdateThatSwitchesEntryPointReviewsIt(t *testing.T) {
 	}
 }
 
-func TestApproveUpdateCombinations(t *testing.T) {
+func TestApproveCombinations(t *testing.T) {
 	cases := []struct {
-		name                     string
-		addsJS, risky            bool
-		allowJS, acceptRisk, yes bool
-		ok                       bool
+		name                         string
+		need                         approval
+		allowJS, acceptRisk, overwrt bool
+		ok                           bool
+		missing                      string
 	}{
-		{"plain --yes", false, false, false, false, true, true},
-		{"adds js needs --allow-js", true, false, false, false, true, false},
-		{"adds js with --allow-js", true, false, true, false, true, true},
-		{"risky needs --accept-risk", false, true, false, false, true, false},
-		{"risky with --accept-risk", false, true, false, true, true, true},
-		{"risky js without --allow-js", true, true, false, true, true, false},
-		{"risky js with both", true, true, true, true, true, true},
+		{name: "plain --yes", ok: true},
+		{name: "adds js needs --allow-js", need: approval{addsJS: true}, missing: "--allow-js"},
+		{name: "adds js with --allow-js", need: approval{addsJS: true}, allowJS: true, ok: true},
+		{name: "risky needs --accept-risk", need: approval{risky: true}, missing: "--accept-risk"},
+		{name: "risky with --accept-risk", need: approval{risky: true}, acceptRisk: true, ok: true},
+		{name: "risky js without --allow-js", need: approval{risky: true, addsJS: true}, acceptRisk: true, missing: "--allow-js"},
+		{name: "risky js with both", need: approval{risky: true, addsJS: true}, allowJS: true, acceptRisk: true, ok: true},
+		{name: "local edits need --overwrite-local", need: approval{overwritesLocal: true}, missing: "--overwrite-local"},
+		{name: "local edits with --overwrite-local", need: approval{overwritesLocal: true}, overwrt: true, ok: true},
+		{name: "everything", need: approval{risky: true, addsJS: true, overwritesLocal: true}, allowJS: true, acceptRisk: true, overwrt: true, ok: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			opts, _, _ := newOptions(t, "", false)
-			opts.Yes, opts.AllowJS, opts.AcceptRisk = tc.yes, tc.allowJS, tc.acceptRisk
-			ok, err := opts.approveUpdate("glow", tc.addsJS, tc.risky)
+			opts.Yes, opts.AllowJS, opts.AcceptRisk, opts.OverwriteLocal = true, tc.allowJS, tc.acceptRisk, tc.overwrt
+			ok, err := opts.approve("Update glow", tc.need)
 			if ok != tc.ok || (tc.ok && err != nil) || (!tc.ok && err == nil) {
 				t.Fatalf("ok = %v, err = %v; want ok = %v", ok, err, tc.ok)
+			}
+			if tc.missing != "" && !strings.Contains(err.Error(), tc.missing) {
+				t.Fatalf("err = %v, want it to name %s", err, tc.missing)
 			}
 		})
 	}

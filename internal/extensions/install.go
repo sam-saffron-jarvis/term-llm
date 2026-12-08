@@ -44,9 +44,18 @@ type Plan struct {
 	// Changes lists files relative to the extension directory; set for updates.
 	Changes  *Changes
 	UpToDate bool
-	files    map[string][]byte
+	// Official is true when the source is in the term-llm organization and the
+	// commit is on that repository's default branch.
+	Official bool
+	// OfficialUnverified explains why a source in the term-llm organization
+	// does not count as official; empty otherwise.
+	OfficialUnverified string
+	files              map[string][]byte
 	// previous holds the installed files an update replaces.
 	previous map[string][]byte
+	// installedState fingerprints the installed extension files an update
+	// was planned against; Apply refuses if they changed since.
+	installedState string
 }
 
 // Changes summarizes how an update differs from the installed files.
@@ -57,6 +66,18 @@ type Changes struct {
 	// Dropped lists files in the installed copy that are not extension files
 	// (for example local build output). Updates do not carry them over.
 	Dropped []string
+	// Edited lists extension files changed or added in the installed copy since
+	// it was installed whose edits the update would replace.
+	Edited []string
+	// EditedUnknown is true when the install record predates per-file hashes
+	// and the installed files no longer match it, so Edited cannot be listed.
+	EditedUnknown bool
+}
+
+// OverwritesLocalEdits reports whether an update replaces files edited since
+// install.
+func (p *Plan) OverwritesLocalEdits() bool {
+	return p.Changes != nil && (len(p.Changes.Edited) > 0 || p.Changes.EditedUnknown)
 }
 
 // Files lists the plan's files in order.
@@ -103,6 +124,9 @@ func (in *Installer) PlanInstall(ctx context.Context, raw, id string) (*Plan, er
 	if !ValidID(id) {
 		return nil, fmt.Errorf("invalid extension ID %q; choose one with --name (lowercase letters, numbers and hyphens)", id)
 	}
+	if err := in.recoverInterrupted(); err != nil {
+		return nil, err
+	}
 	lock, err := ReadLock(in.Dir)
 	if err != nil {
 		return nil, err
@@ -127,6 +151,9 @@ func (in *Installer) PlanInstall(ctx context.Context, raw, id string) (*Plan, er
 // PlanUpdate resolves the ref an installed extension tracks, or ref when
 // non-empty, and compares the result with the installed files.
 func (in *Installer) PlanUpdate(ctx context.Context, id, ref string) (*Plan, error) {
+	if err := in.recoverInterrupted(); err != nil {
+		return nil, err
+	}
 	lock, err := ReadLock(in.Dir)
 	if err != nil {
 		return nil, err
@@ -168,16 +195,11 @@ func (in *Installer) plan(ctx context.Context, id string, src Source, current *I
 	}
 	p.Manifest = e.Manifest
 	p.HasJS = e.JS != ""
+	in.checkOfficial(ctx, p)
 	if current != nil {
-		installed, dropped, err := in.readInstalled(id)
-		if err != nil {
-			return nil, err
-		}
-		p.Changes = diffFiles(installed, p.files)
-		p.Changes.Dropped = dropped
-		// Keep the old text of changed files so an update can be reviewed as a diff.
-		p.previous, err = in.readInstalledFiles(id, p.Changes.Changed)
-		if err != nil {
+		// Read the installed copy under the lock so a concurrent change
+		// can't be half-seen.
+		if err := in.locked(func(root *os.Root) error { return readCurrent(root, p) }); err != nil {
 			return nil, err
 		}
 	}
@@ -250,16 +272,11 @@ const maxInstalledEntries = 4 * MaxFiles
 // readInstalled hashes the installed extension files an update compares
 // against, including local edits made since install, and lists the other files
 // the update will not carry over. Hidden directories are listed once.
-func (in *Installer) readInstalled(id string) (map[string][sha256.Size]byte, []string, error) {
-	root, err := os.OpenRoot(in.Dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer root.Close()
+func readInstalled(root *os.Root, id string) (map[string][sha256.Size]byte, []string, error) {
 	hashes := map[string][sha256.Size]byte{}
 	var dropped []string
 	entries := 0
-	err = fs.WalkDir(root.FS(), id, func(p string, d fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(root.FS(), id, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -296,12 +313,7 @@ func (in *Installer) readInstalled(id string) (map[string][sha256.Size]byte, []s
 
 // readInstalledFiles reads the named files of an installed extension, bounded
 // by the same total size as an extension.
-func (in *Installer) readInstalledFiles(id string, names []string) (map[string][]byte, error) {
-	root, err := os.OpenRoot(in.Dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
+func readInstalledFiles(root *os.Root, id string, names []string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	total := 0
 	for _, name := range names {
@@ -319,17 +331,16 @@ func (in *Installer) readInstalledFiles(id string, names []string) (map[string][
 
 // Apply writes a plan into place. The new files are written and validated in a
 // staging directory first; an update moves the replaced version to
-// .previous/<id> so Rollback can restore it. Any failure restores the
-// directory and lock to how they were.
+// .previous/<id> so Rollback can restore it. Any failure, including a crash,
+// restores the directory and lock to how they were.
 func (in *Installer) Apply(p *Plan) error {
 	if p.UpToDate {
 		return nil
 	}
-	root, err := in.openRoot()
-	if err != nil {
-		return err
-	}
-	defer root.Close()
+	return in.locked(func(root *os.Root) error { return in.apply(root, p) })
+}
+
+func (in *Installer) apply(root *os.Root, p *Plan) error {
 	lock, err := readLock(root)
 	if err != nil {
 		return err
@@ -347,22 +358,31 @@ func (in *Installer) Apply(p *Plan) error {
 	} else if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	t, err := beginTxn(root, p.ID)
+	if err != nil {
+		return err
+	}
+	defer t.abortUnlessDone()
 	staging := ".staging-" + p.ID + "-" + randomSuffix()
-	defer root.RemoveAll(staging)
-	if err := writeTree(root, staging, p.files); err != nil {
+	if err := t.stage(staging, p.files); err != nil {
 		return fmt.Errorf("write %s: %w", p.ID, err)
 	}
 	if e, _, _ := loadExtensionEntry(root, staging); e.Error != "" {
 		return fmt.Errorf("%s is not a valid extension: %s", p.ID, e.Error)
 	}
-	m := &move{root: root}
-	defer m.undoUnlessDone()
 	previous := previousDir + "/" + p.ID
 	replaced := false
 	if p.Current != nil {
+		// Checked last before moving anything: an editor or the extension
+		// builder may have saved a file since the plan was shown.
+		if installed, _, err := readInstalled(root, p.ID); err != nil {
+			return err
+		} else if installedState(installed) != p.installedState {
+			return fmt.Errorf("files in %s changed since this was planned; run the command again", p.ID)
+		}
 		// Keep the old rollback copy until the new version is recorded.
 		if _, err := root.Lstat(previous); err == nil {
-			if err := m.rename(previous, ".discard-"+p.ID+"-"+randomSuffix()); err != nil {
+			if err := t.rename(previous, ".discard-"+p.ID+"-"+randomSuffix()); err != nil {
 				return err
 			}
 		}
@@ -370,61 +390,26 @@ func (in *Installer) Apply(p *Plan) error {
 			return err
 		}
 		if _, err := root.Lstat(p.ID); err == nil {
-			if err := m.rename(p.ID, previous); err != nil {
+			if err := t.rename(p.ID, previous); err != nil {
 				return fmt.Errorf("move %s aside: %w", p.ID, err)
 			}
 			replaced = true
 		}
 	}
-	if err := m.rename(staging, p.ID); err != nil {
+	if err := t.rename(staging, p.ID); err != nil {
 		return fmt.Errorf("install %s: %w", p.ID, err)
 	}
-	entry := &Installed{Source: p.Source, Commit: p.Commit, ContentHash: ContentHash(p.files), HasJS: p.HasJS, InstalledAt: in.now().UTC()}
+	entry := &Installed{Source: p.Source, Commit: p.Commit, ContentHash: ContentHash(p.files), Files: fileHashes(p.files), HasJS: p.HasJS, InstalledAt: in.now().UTC()}
 	if replaced {
 		prev := *p.Current
 		prev.Previous = nil
 		entry.Previous = &prev
 	}
 	lock[p.ID] = entry
-	if err := lockWriter(root, lock); err != nil {
+	if err := t.commit(lock); err != nil {
 		return fmt.Errorf("record %s: %w", p.ID, err)
 	}
-	m.commit()
 	return nil
-}
-
-// move records renames so a failed multi-step change can be reversed. After
-// commit, any ".discard-" directory it moved aside is deleted.
-type move struct {
-	root  *os.Root
-	steps [][2]string
-	done  bool
-}
-
-func (m *move) rename(from, to string) error {
-	if err := m.root.Rename(from, to); err != nil {
-		return err
-	}
-	m.steps = append(m.steps, [2]string{from, to})
-	return nil
-}
-
-func (m *move) commit() {
-	m.done = true
-	for _, step := range m.steps {
-		if strings.HasPrefix(step[1], ".discard-") {
-			_ = m.root.RemoveAll(step[1])
-		}
-	}
-}
-
-func (m *move) undoUnlessDone() {
-	if m.done {
-		return
-	}
-	for i := len(m.steps) - 1; i >= 0; i-- {
-		_ = m.root.Rename(m.steps[i][1], m.steps[i][0])
-	}
 }
 
 func sameInstall(a, b *Installed) bool {
@@ -438,8 +423,24 @@ func writeTree(root *os.Root, dir string, files map[string][]byte) error {
 	if err := root.Mkdir(dir, 0755); err != nil {
 		return err
 	}
+	dirs := map[string]bool{}
+	defer func() {
+		// Deepest first, so each directory's entries are durable before its
+		// parent's.
+		names := make([]string, 0, len(dirs))
+		for d := range dirs {
+			names = append(names, d)
+		}
+		sort.Slice(names, func(i, j int) bool { return strings.Count(names[i], "/") > strings.Count(names[j], "/") })
+		for _, d := range names {
+			syncDir(root, d)
+		}
+	}()
 	for _, name := range sortedKeys(files) {
 		target := dir + "/" + name
+		for d := path.Dir(target); d != "." && !dirs[d]; d = path.Dir(d) {
+			dirs[d] = true
+		}
 		if err := root.MkdirAll(path.Dir(target), 0755); err != nil {
 			return err
 		}
@@ -447,7 +448,9 @@ func writeTree(root *os.Root, dir string, files map[string][]byte) error {
 		if err != nil {
 			return err
 		}
-		_, err = f.Write(files[name])
+		if _, err = f.Write(files[name]); err == nil {
+			err = f.Sync()
+		}
 		if closeErr := f.Close(); err == nil {
 			err = closeErr
 		}
@@ -461,11 +464,16 @@ func writeTree(root *os.Root, dir string, files map[string][]byte) error {
 // Rollback swaps an installed extension with the version its last update
 // replaced. Rolling back twice returns to the newer version.
 func (in *Installer) Rollback(id string) (*Installed, error) {
-	root, err := in.openRoot()
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
+	var restored *Installed
+	err := in.locked(func(root *os.Root) error {
+		var err error
+		restored, err = rollback(root, id)
+		return err
+	})
+	return restored, err
+}
+
+func rollback(root *os.Root, id string) (*Installed, error) {
 	lock, err := readLock(root)
 	if err != nil {
 		return nil, err
@@ -478,16 +486,19 @@ func (in *Installer) Rollback(id string) (*Installed, error) {
 	if _, err := root.Lstat(previous); current.Previous == nil || err != nil {
 		return nil, fmt.Errorf("%s has no previous version to roll back to", id)
 	}
-	m := &move{root: root}
-	defer m.undoUnlessDone()
+	t, err := beginTxn(root, id)
+	if err != nil {
+		return nil, err
+	}
+	defer t.abortUnlessDone()
 	swap := ".rollback-" + id + "-" + randomSuffix()
-	if err := m.rename(id, swap); err != nil {
+	if err := t.rename(id, swap); err != nil {
 		return nil, fmt.Errorf("move %s aside: %w", id, err)
 	}
-	if err := m.rename(previous, id); err != nil {
+	if err := t.rename(previous, id); err != nil {
 		return nil, fmt.Errorf("restore %s: %w", id, err)
 	}
-	if err := m.rename(swap, previous); err != nil {
+	if err := t.rename(swap, previous); err != nil {
 		return nil, fmt.Errorf("keep replaced %s: %w", id, err)
 	}
 	restored := *current.Previous
@@ -495,11 +506,19 @@ func (in *Installer) Rollback(id string) (*Installed, error) {
 	newer.Previous = nil
 	restored.Previous = &newer
 	lock[id] = &restored
-	if err := lockWriter(root, lock); err != nil {
+	if err := t.commit(lock); err != nil {
 		return nil, fmt.Errorf("record %s: %w", id, err)
 	}
-	m.commit()
 	return &restored, nil
+}
+
+// Records returns the install records, after resolving any change an
+// interrupted command left behind.
+func (in *Installer) Records() (map[string]*Installed, error) {
+	if err := in.recoverInterrupted(); err != nil {
+		return nil, err
+	}
+	return ReadLock(in.Dir)
 }
 
 // Removed reports how removing an extension affected the enabled list.
@@ -515,11 +534,16 @@ type Removed struct {
 // and drops it from extensions.yaml. Hand-made extensions are never removed.
 func (in *Installer) Remove(id string) (Removed, error) {
 	var result Removed
-	root, err := os.OpenRoot(in.Dir)
-	if err != nil {
-		return result, err
-	}
-	defer root.Close()
+	err := in.locked(func(root *os.Root) error {
+		var err error
+		result, err = in.remove(root, id)
+		return err
+	})
+	return result, err
+}
+
+func (in *Installer) remove(root *os.Root, id string) (Removed, error) {
+	var result Removed
 	lock, err := readLock(root)
 	if err != nil {
 		return result, err
@@ -538,15 +562,27 @@ func (in *Installer) Remove(id string) (Removed, error) {
 		}
 		result.WasEnabled = true
 	}
-	if err := root.RemoveAll(id); err != nil {
+	t, err := beginTxn(root, id)
+	if err != nil {
 		return result, err
 	}
-	if err := root.RemoveAll(previousDir + "/" + id); err != nil {
-		return result, err
+	defer t.abortUnlessDone()
+	// Move both copies aside; they are deleted once the lock entry is gone.
+	for _, dir := range []string{id, previousDir + "/" + id} {
+		if _, err := root.Lstat(dir); err == nil {
+			if err := t.rename(dir, ".discard-"+id+"-"+randomSuffix()); err != nil {
+				return result, fmt.Errorf("remove %s: %w", dir, err)
+			}
+		} else if !os.IsNotExist(err) {
+			return result, err
+		}
+	}
+	delete(lock, id)
+	if err := t.commit(lock); err != nil {
+		return result, fmt.Errorf("record %s: %w", id, err)
 	}
 	_ = root.Remove(previousDir) // only succeeds once no rollback copies remain
-	delete(lock, id)
-	return result, writeLock(root, lock)
+	return result, nil
 }
 
 func (in *Installer) disable(id string) error {
@@ -582,7 +618,7 @@ type Listed struct {
 // neither extensions.yaml nor serve.extensions lists anything, which is also
 // the case when serve's --extensions flag is the only source.
 func (in *Installer) List() (items []Listed, enabledKnown bool, err error) {
-	lock, err := ReadLock(in.Dir)
+	lock, err := in.Records()
 	if err != nil {
 		return nil, false, err
 	}

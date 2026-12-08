@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"regexp"
 	"sort"
 	"time"
 )
@@ -16,15 +18,22 @@ import (
 // LockFile records where installed extensions came from. It lives beside
 // extensions.yaml and is owned by term-llm; hand-made extensions have no entry.
 const LockFile = "extensions.lock.json"
-const maxLockBytes = 1 << 20
+
+// maxLockBytes leaves room for per-file hashes of many extensions and their
+// rollback copies.
+const maxLockBytes = 16 << 20
 
 // Installed describes one extension installed from a source.
 type Installed struct {
-	Source      Source    `json:"source"`
-	Commit      string    `json:"commit"`
-	ContentHash string    `json:"content_hash"`
-	HasJS       bool      `json:"has_js"`
-	InstalledAt time.Time `json:"installed_at"`
+	Source      Source `json:"source"`
+	Commit      string `json:"commit"`
+	ContentHash string `json:"content_hash"`
+	// Files maps each installed file to its hex SHA-256, so an update can tell
+	// which files were edited locally. Records written before it existed lack
+	// it; ContentHash still detects that something changed.
+	Files       map[string]string `json:"files,omitempty"`
+	HasJS       bool              `json:"has_js"`
+	InstalledAt time.Time         `json:"installed_at"`
 	// Previous is the version kept in .previous/<id> for rollback, if any.
 	Previous *Installed `json:"previous,omitempty"`
 }
@@ -77,6 +86,11 @@ func readLock(root *os.Root) (map[string]*Installed, error) {
 			if e.Previous != nil && e.Previous.Previous != nil {
 				return nil, fmt.Errorf("%s has an invalid record for %s", LockFile, id)
 			}
+			for name, hash := range e.Files {
+				if !safePath(name) || !fileHash.MatchString(hash) {
+					return nil, fmt.Errorf("%s has an invalid record for %s", LockFile, id)
+				}
+			}
 		}
 	}
 	return doc.Extensions, nil
@@ -89,6 +103,10 @@ func writeLock(root *os.Root, entries map[string]*Installed) error {
 	data, err := json.MarshalIndent(lockDocument{Version: 1, Extensions: entries}, "", "  ")
 	if err != nil {
 		return err
+	}
+	if len(data)+1 > maxLockBytes {
+		// The reader would refuse it; fail while the change can still be undone.
+		return fmt.Errorf("%s would exceed %d bytes", LockFile, maxLockBytes)
 	}
 	return writeFileAtomic(root, LockFile, append(data, '\n'))
 }
@@ -117,8 +135,10 @@ func writeFileAtomic(root *os.Root, name string, data []byte) error {
 	}
 	if err != nil {
 		_ = root.Remove(tmp)
+		return err
 	}
-	return err
+	syncDir(root, path.Dir(name))
+	return nil
 }
 
 func randomSuffix() string {
@@ -127,6 +147,18 @@ func randomSuffix() string {
 		panic(err)
 	}
 	return hex.EncodeToString(nonce[:])
+}
+
+var fileHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// fileHashes records each file's hex SHA-256 for Installed.Files.
+func fileHashes(files map[string][]byte) map[string]string {
+	hashes := make(map[string]string, len(files))
+	for name, b := range files {
+		sum := sha256.Sum256(b)
+		hashes[name] = hex.EncodeToString(sum[:])
+	}
+	return hashes
 }
 
 // ContentHash fingerprints a file set independent of map order.

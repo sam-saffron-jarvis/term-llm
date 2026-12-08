@@ -107,7 +107,7 @@ func TestStaticCheckSortsHighFirstAndCapsRepeats(t *testing.T) {
 	}
 }
 
-func TestSourceOfficial(t *testing.T) {
+func TestSourceInOfficialOrg(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"term-llm/official-extensions/dracula":  true,
 		"Term-LLM/term-llm/examples/extensions": true,
@@ -117,8 +117,8 @@ func TestSourceOfficial(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.Official() != want {
-			t.Errorf("%s Official() = %v, want %v", raw, s.Official(), want)
+		if s.InOfficialOrg() != want {
+			t.Errorf("%s InOfficialOrg() = %v, want %v", raw, s.InOfficialOrg(), want)
 		}
 	}
 }
