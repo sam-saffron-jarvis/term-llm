@@ -12,7 +12,7 @@ import { requestDetail as renderRequestDetail, requestPageNumbers } from './requ
 const snapshot: ProxyState = {
   defaults: null,
   providers: [],
-  auth: 'token',
+  auth: 'bearer',
   mode: 'ui',
   revision: 1,
   routes: [],
@@ -51,7 +51,7 @@ function setup(total = 2225) {
   window.history.replaceState(null, '', '/_proxy/?tab=requests');
   const api = new ProxyClient(vi.fn());
   vi.spyOn(api, 'authStatus').mockResolvedValue({
-    auth: 'token',
+    auth: 'bearer',
     setup_required: false,
     bootstrap_available: false,
     recovery_available: false,

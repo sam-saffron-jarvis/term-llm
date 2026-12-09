@@ -1426,8 +1426,8 @@ Run a standalone configuration-driven credential proxy
 
 | Flag | Type | Description |
 |---|---|---|
-| `--admin-token-file` | string | Private administrator token file (only with --auth token) |
-| `--auth` | string | Browser admin authentication: passkey or token (explicit legacy/local mode) |
+| `--admin-token-file` | string | Private administrator secret file: sign-in token and Authorization: Bearer / X-Api-Key header (required with --auth bearer; optional with passkey) |
+| `--auth` | string | Admin authentication: passkey or bearer (operator secret; token is an alias) |
 | `--config` | string | Operator-owned route YAML; omit for editable UI-managed routes |
 | `--debug-payload-dir` | string | Start raw payload capture in this private directory (also controllable in the Debug UI) |
 | `--debug-payload-max-bytes` | int64 | Maximum bytes per captured body or WebSocket direction |

@@ -92,7 +92,7 @@ function setup(overrides: Partial<ProxyState> = {}) {
   const state: ProxyState = {
     defaults: null,
     providers: [],
-    auth: 'token',
+    auth: 'bearer',
     mode: 'ui',
     revision: 7,
     routes: [],
@@ -131,7 +131,7 @@ function fixtureState(overrides: Partial<ProxyState> = {}): ProxyState {
         routes: ['typesafe'],
       },
     ],
-    auth: 'token',
+    auth: 'bearer',
     mode: 'ui',
     revision: 7,
     routes: [typesafeRoute],

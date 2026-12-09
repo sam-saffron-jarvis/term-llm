@@ -52,7 +52,7 @@ describe.each([
     const state: ProxyState = {
       defaults: null,
       providers: [],
-      auth: 'token',
+      auth: 'bearer',
       mode: 'ui',
       revision: 1,
       csrf: 'csrf',

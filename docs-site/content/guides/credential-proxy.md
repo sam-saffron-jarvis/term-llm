@@ -1119,11 +1119,67 @@ If keys are lost, restart the same store with a fresh private
 Recovery invalidates sessions but retains old keys: explicitly revoke lost keys,
 then remove the recovery flag/file. Routes and upstream credentials are unchanged.
 
-### Explicit token compatibility mode
+### Operator secret: bearer mode, auth gateways and automation
 
-Legacy/local administration may use `--auth token --admin-token-file <private-file>`.
-Rotate by replacing the file and restarting; eight-hour sessions also end on restart.
-Passkey mode has no admin-token bypass, and incompatible auth flags are rejected.
+`--admin-token-file <private-file>` provisions one full-admin operator secret
+(at least 32 non-whitespace characters; use `openssl rand -hex 32`). It follows
+the same bearer pattern as `serve` and Hub:
+
+- `--auth bearer --admin-token-file F` administers without passkeys. The browser
+  sign-in form accepts the secret, and every `/_proxy/api/` request may instead
+  send exactly one `Authorization: Bearer <secret>` or `X-Api-Key: <secret>`
+  header. `--auth token` is an older name for the same mode.
+- `--auth passkey --admin-token-file F` keeps passkey sign-in and also accepts
+  the header, like Hub's `--auth passkey --token`. The header cannot list,
+  add or delete passkeys, or revoke sessions; that still needs a passkey.
+
+Behind an auth gateway (SSO, an access proxy, or a third-party app), let the
+gateway authenticate people and inject the header on admin paths only. The UI
+then opens without a sign-in screen and hides **Sign out**; sign out at the
+gateway. Don't inject it on client routes, `/_proxy/client/` or
+`/_proxy/manage/`; those use client tokens and admin API keys. Send exactly one
+of the two headers: strip any incoming `Authorization` when injecting
+`X-Api-Key` (as below), or strip `X-Api-Key` when injecting `Authorization`.
+A request carrying two operator credentials is rejected; other `Authorization`
+schemes such as `Basic` are ignored. The bootstrap and recovery secrets must
+differ from the operator secret.
+
+```caddyfile
+proxy.example.test {
+    @admin path / /_proxy /_proxy/ /_proxy/api/* /_proxy/assets/*
+    handle @admin {
+        forward_auth sso.internal:4180 {
+            uri /oauth2/auth
+        }
+        reverse_proxy 127.0.0.1:8082 {
+            header_up -Authorization
+            header_up X-Api-Key {env.PROXY_ADMIN_SECRET}
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8082 {
+            flush_interval -1
+        }
+    }
+}
+```
+
+A header injected by a gateway is sent automatically, like a cookie, so the
+browser checks still apply. Browser mutations need the matching `Origin`
+and the `X-CSRF-Token` returned by `GET /_proxy/api/auth/status` or
+`GET /_proxy/api/state`. Scripts and services that send neither `Origin` nor
+`Sec-Fetch-Site` can call the admin API directly:
+
+```sh
+curl -fsS -H "X-Api-Key: $(cat ./proxy-secrets/admin)" https://proxy.example.test/_proxy/api/state
+```
+
+Unlike [admin API keys](#provision-clients-with-an-admin-api-key), the
+operator secret has full administrative access and cannot be revoked from the
+UI. Send it only over loopback or HTTPS. Eight invalid header attempts from a
+peer within a minute return `429`. Rotate it by replacing the file and
+restarting the proxy; browser sessions created with the sign-in form also end
+on restart.
 
 ### HTTPS termination and hostname routing
 

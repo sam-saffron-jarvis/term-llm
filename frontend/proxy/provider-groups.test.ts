@@ -51,7 +51,7 @@ const preset = (route: ProxyAdminRoute, label: string, account_kind?: 'chatgpt')
 function snapshot(overrides: Partial<ProxyState> = {}): ProxyState {
   return {
     defaults: null,
-    auth: 'token',
+    auth: 'bearer',
     mode: 'ui',
     revision: 7,
     csrf: 'csrf',

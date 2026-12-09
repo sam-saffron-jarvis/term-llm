@@ -34,6 +34,7 @@ type deviceSetupStatus struct {
 type deviceSetupOwner struct {
 	tokenHash string
 	principal passkeyauth.Principal
+	bearer    bool
 }
 
 type deviceSetupAttempt struct {
@@ -54,8 +55,8 @@ type deviceSetups struct {
 }
 
 func (s *Service) deviceSetupAPI(w http.ResponseWriter, r *http.Request, sess session, kind string) {
-	owner := deviceSetupOwner{principal: sess.principal}
-	if s.passkey == nil {
+	owner := deviceSetupOwner{principal: sess.principal, bearer: sess.bearer}
+	if s.passkey == nil && !sess.bearer {
 		owner.tokenHash = hashToken(cookieValue(r, "tlp_admin"))
 	}
 	if r.Method == http.MethodPost {
@@ -220,6 +221,10 @@ func (s *Service) pollDeviceSetup(ctx context.Context, id string, a *deviceSetup
 // Keep logout/revocation serialized with the commit, without retaining a raw
 // browser cookie or refreshing the idle lifetime in the background.
 func (s *Service) lockDeviceSetupOwner(owner deviceSetupOwner) (unlock func(), valid bool) {
+	if owner.bearer { // the operator secret cannot be revoked while running
+		s.authMu.Lock()
+		return s.authMu.Unlock, s.adminHash != ""
+	}
 	if p := s.passkey; p != nil {
 		p.mu.Lock()
 		_, err := p.sessions.Info(owner.principal)

@@ -12,7 +12,9 @@ import type {
 } from '../hub/domain/types';
 
 export interface ProxyAuthStatus {
-  auth: 'passkey' | 'token';
+  auth: 'passkey' | 'bearer';
+  /** Authenticated by the operator admin header (for example, from an auth gateway). */
+  bearer?: boolean;
   setup_required: boolean;
   bootstrap_available: boolean;
   recovery_available: boolean;
@@ -268,7 +270,8 @@ export interface ProxyState {
   defaults: ProxyDefaults | null;
   money?: ProxyMoneySettings;
   presets?: ProxyPreset[];
-  auth: 'passkey' | 'token';
+  auth: 'passkey' | 'bearer';
+  bearer?: boolean;
   mode: 'ui' | 'file';
   revision: number;
   routes: ProxyAdminRoute[];

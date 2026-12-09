@@ -98,7 +98,7 @@ function setup(overrides: Partial<ProxyState> = {}) {
   const state: ProxyState = {
     defaults: null,
     providers: [],
-    auth: 'token',
+    auth: 'bearer',
     mode: 'ui',
     revision: 7,
     routes: [],

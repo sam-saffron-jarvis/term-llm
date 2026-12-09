@@ -31,6 +31,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/process` — owns the execution and progress rendering of the `term-llm process` commands; cmd keeps only the Cobra definitions.
 - `internal/app/providers` — implements the providers command.
 - `internal/app/proxy` — runs a standalone configuration-driven credential proxy and private administration UI.
+- `internal/app/proxy/adminauth` — authenticates credential-proxy operators: the admin secret and its bearer header, host enrollment secrets, and invalid-secret throttling.
 - `internal/app/proxy/debugheaders` — produces bounded, redacted proxy HTTP header previews.
 - `internal/app/proxy/debugws` — renders bounded previews of proxy WebSocket captures.
 - `internal/app/proxy/deviceflow` — adapts provider OAuth device grants to session-owned proxy setup attempts.

@@ -497,7 +497,7 @@ test('Clients issues tokens for approved providers and shows copy toasts without
   ];
   const state: ProxyState = {
     ...snapshot,
-    auth: 'token',
+    auth: 'bearer',
     revision: 3,
     routes,
     providers: [
@@ -758,7 +758,7 @@ test('Clients preserves legacy partial approvals and edits only explicit provide
   };
   const state: ProxyState = {
     ...snapshot,
-    auth: 'token',
+    auth: 'bearer',
     revision: 5,
     routes: [
       {
@@ -1495,7 +1495,7 @@ for (const width of [1440, 390]) {
       });
       const state: ProxyState = {
         ...snapshot,
-        auth: 'token',
+        auth: 'bearer',
         accounts: [],
         callers: [],
         presets: [
@@ -1747,7 +1747,7 @@ for (const width of [1440, 390]) {
 function configuredClaudeState(mode: ProxyState['mode'] = 'ui'): ProxyState {
   return {
     ...snapshot,
-    auth: 'token',
+    auth: 'bearer',
     mode,
     has_requests: true,
     callers: [
@@ -2052,7 +2052,7 @@ for (const { id, label, issuer, verificationURL, upstream } of [
     };
     const state: ProxyState = {
       ...snapshot,
-      auth: 'token',
+      auth: 'bearer',
       accounts: [],
       routes: [
         {
@@ -2254,7 +2254,7 @@ test('Provider approval creates one show-once client for every current route', a
   ];
   const state: ProxyState = {
     ...snapshot,
-    auth: 'token',
+    auth: 'bearer',
     revision: 4,
     routes,
     providers: [
@@ -2385,7 +2385,7 @@ test('Providers group ChatGPT routes under one OAuth account and keep OpenAI rou
   };
   const state: ProxyState = {
     ...snapshot,
-    auth: 'token',
+    auth: 'bearer',
     revision: 7,
     accounts: [
       { name: 'chatgpt-work', kind: 'chatgpt', state: 'ready', generation: 1, updated: 1 },

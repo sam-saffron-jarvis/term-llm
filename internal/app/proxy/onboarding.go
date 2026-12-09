@@ -1,8 +1,6 @@
 package proxy
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -11,8 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/term-llm/term-llm/internal/fileprivacy"
 )
 
 // startupOptions supplies CLI conveniences without weakening Open's explicit
@@ -46,35 +42,6 @@ func startupOptions(opts Options) (Options, error) {
 func loopbackHost(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
-}
-
-// The auth directory has already been checked and locked. A fresh file avoids
-// symlink adoption and rearming a secret left behind by an interrupted process.
-func createBootstrapFile(dir string) (path string, err error) {
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		return "", fmt.Errorf("generate enrollment secret: %w", err)
-	}
-	defer clear(secret[:])
-	f, err := fileprivacy.CreateTemp(dir, "bootstrap-*")
-	if err != nil {
-		return "", fmt.Errorf("create enrollment secret file: %w", err)
-	}
-	path = f.Name()
-	defer func() {
-		if err != nil {
-			_ = os.Remove(path)
-		}
-	}()
-	_, err = fmt.Fprintln(f, hex.EncodeToString(secret[:]))
-	closeErr := f.Close()
-	if err != nil {
-		return path, fmt.Errorf("write enrollment secret: %w", err)
-	}
-	if closeErr != nil {
-		return path, fmt.Errorf("close enrollment secret: %w", closeErr)
-	}
-	return path, nil
 }
 
 func (s *Service) printStartup(out io.Writer, address string) {

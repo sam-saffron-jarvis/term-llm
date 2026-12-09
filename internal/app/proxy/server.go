@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/adminauth"
 	"github.com/term-llm/term-llm/internal/app/proxy/nativeusage/poll"
 	"github.com/term-llm/term-llm/internal/modelsdev"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
@@ -39,6 +40,7 @@ type session struct {
 	csrf      string
 	expires   time.Time
 	principal passkeyauth.Principal
+	bearer    bool // authenticated by the operator admin header, not a browser session
 }
 type Service struct {
 	pricing           *modelsdev.Client
@@ -71,7 +73,7 @@ type Service struct {
 	ResponseTap  ResponseBodyTap
 	authMu       sync.Mutex
 	sessions     map[string]session
-	attempts     map[string]attempt
+	badSecrets   adminauth.Throttle
 	manageGate   manageAttempts
 	adminKeyUses adminKeyRegistry
 }
@@ -127,7 +129,7 @@ func Open(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("load proxy admin API keys: %w", err), st.close())
 	}
-	s := &Service{store: st, opts: opts, adminHash: adminHash, copyBuffers: newCopyBufferPool(opts.MaxConcurrent), slots: make(chan struct{}, opts.MaxConcurrent), sessions: map[string]session{}, attempts: map[string]attempt{}, adminKeyUses: adminKeyRegistry{uses: keyUses}}
+	s := &Service{store: st, opts: opts, adminHash: adminHash, copyBuffers: newCopyBufferPool(opts.MaxConcurrent), slots: make(chan struct{}, opts.MaxConcurrent), sessions: map[string]session{}, adminKeyUses: adminKeyRegistry{uses: keyUses}}
 	s.transport = &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext, DisableCompression: true, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: opts.MaxConcurrent, MaxResponseHeaderBytes: 1 << 20}
 	s.payloadDebug, err = openPayloadDebugger(opts)
 	if err != nil {
@@ -136,7 +138,7 @@ func Open(opts Options) (*Service, error) {
 	}
 
 	if opts.Auth == "passkey" {
-		s.passkey, err = openProxyPasskeys(opts)
+		s.passkey, err = openProxyPasskeys(opts, adminHash)
 		if err != nil {
 			s.Close()
 			return nil, err

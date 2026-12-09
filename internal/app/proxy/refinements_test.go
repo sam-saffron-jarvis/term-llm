@@ -364,13 +364,11 @@ func TestCallerRevocationAndRouteChangesAffectOnlyNewRequests(t *testing.T) {
 
 func TestValidAdminBypassesFullInvalidPeerMap(t *testing.T) {
 	s := testService(t)
-	s.authMu.Lock()
-	for i := 0; i < 1024; i++ {
-		s.attempts[strconv.Itoa(i)] = attempt{count: 8, since: time.Now()}
+	for i := 0; i < 1024*8; i++ {
+		s.badSecrets.Fail(strconv.Itoa(i%1024), time.Now())
 	}
-	s.authMu.Unlock()
 	loginAdmin(t, s)
-	if len(s.attempts) > 1024 {
+	if s.badSecrets.Len() > 1024 {
 		t.Fatal("invalid login map exceeded bound")
 	}
 }
