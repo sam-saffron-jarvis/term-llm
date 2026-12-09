@@ -298,8 +298,9 @@ launcher does not use them and never edits your Claude settings.
 This setup is for the **Antigravity personal subscription**, not Antigravity
 Enterprise and not the Gemini API key preset. Operator sign-in and the standalone
 `term-llm proxy run agy` launcher require Linux and `agy 1.5.12` or newer.
-The bound `agy-bin` provider also runs on macOS with `agy 1.5.13` or newer and
-`/usr/bin/sandbox-exec`. Use HTTPS for remote proxy URLs; plain HTTP is accepted
+On macOS the bound ACP worker requires `agy 1.5.13` or newer and
+`/usr/bin/sandbox-exec`; the live custom-agent/MCP combination is not yet
+verified there. Use HTTPS for remote proxy URLs; plain HTTP is accepted
 only on loopback.
 
 1. Choose **Providers → Add provider → Antigravity**, then
@@ -322,29 +323,27 @@ only on loopback.
    removes all Antigravity proxy routes, their grants and saved proxy sign-ins.
    Other providers, request history and your normal Antigravity setup are unchanged.
 
-For term-llm's `agy-bin` provider, use the optional provider YAML shown with the
-launcher. For example:
+For term-llm's `agy-bin` provider, enable discovery for that provider with
+the global `proxy:` block, not `providers.agy-bin.proxy`. Use the discovery base URL (including a mount
+prefix if applicable) and the worker's scoped token, not a Google credential:
 
 ```yaml
-providers:
-  agy-bin:
-    proxy:
-      url: https://proxy.example.test/agy-bin/
-      token: file:///run/secrets/agy-proxy-token
+proxy:
+  url: https://proxy.example.test
+  token: file:///run/secrets/agy-proxy-token
+  providers: [agy-bin]
 ```
 
-Use the worker’s route URL and scoped proxy token, not the bare proxy origin or
-a Google credential. Once the operator has completed sign-in, run a prompt
-through the bound provider on Linux or macOS:
+The standalone `proxy run agy --url` instead takes the **scoped route** URL.
+After operator enrollment, try `term-llm ask -p agy-bin 'Hello'` on the worker.
+`term-llm agy-login` is for personal profiles, not shared subscriptions.
 
-```sh
-term-llm ask -p agy-bin 'Hello'
-```
-
-On macOS, the child uses a private OAuth file and can only connect over IP to
-loopback, where term-llm runs its rewrite proxy and tool bridge. It does not
-use your login Keychain. On Linux you can also run `term-llm proxy run agy`
-to start a standalone native worker.
+Bound ACP connects directly to the upstream credential proxy; there is no
+local request-rewriting proxy. On macOS, file-token storage and a mandatory
+sandbox keep the child out of the login Keychain. The sandbox permits
+loopback for the MCP bridge and outbound connections to the upstream port on
+**any host** (a port rule, not a host allowlist). On Linux you can also run
+`term-llm proxy run agy` to start a standalone native worker.
 
 The launcher isolates native credential state from normal `agy` use. The proxy
 handles the operator’s OAuth exchange and refresh through its provider-scoped
@@ -355,10 +354,12 @@ endpoint `GET /oauth2/v2/userinfo` on `www.googleapis.com`. It does not proxy
 arbitrary Google APIs or browser traffic. See [Forwarding behavior](#forwarding-behavior) for the worker
 isolation requirements.
 
-On Linux and macOS, `term-llm usage -p agy-bin` runs agy's read-only `/usage`
-command through the same bound worker path as inference, in a fresh private
-profile. It reports the shared subscription's quota and does not fall back to
-your local agy login.
+Before each bound ACP, usage, models or cleanup process starts, the scoped
+worker HOME is reseeded with a proxy-issued placeholder, not a real Google
+token. This file stays in place for concurrent workers. `term-llm usage -p
+agy-bin` runs `agy usage --json` in that same HOME; neither usage nor inference
+falls back to the local login. **Shared login is outside the personal ACP
+profile’s “designed to comply; not confirmed by Google” statement.**
 
 ### Upgrade an existing native route
 

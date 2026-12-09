@@ -18,7 +18,6 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/acp` — implements the client side of Agent Client Protocol v1.
 - `internal/agents` — provides named configuration bundles for term-llm.
 - `internal/agents/gist` — provides GitHub Gist operations through the gh CLI.
-- `internal/agyproxy` — is the loopback HTTPS proxy between agy and Cloud Code.
 - `internal/app/agent` — holds agent preference commands and model-selection logic extracted from cmd.
 - `internal/app/agylogin` — runs the official Antigravity safe-profile login on the user's terminal.
 - `internal/app/ask` — implements the `term-llm ask` command: prompt input, model execution and persistence.
@@ -165,9 +164,10 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/llm/filemime` — canonicalizes upload media types and defines accepted file MIME types.
 - `internal/llm/mockprovider` — provides a scripted provider for engine tests with recorded requests.
 - `internal/llm/providers/agyacp` — wraps the unmodified Antigravity harness through ACP, with isolated customization directories and term-llm tools exposed through MCP.
+- `internal/llm/providers/agyacp/agybound` — prepares direct upstream credential-proxy launches for explicitly bound Antigravity ACP profiles.
 - `internal/llm/providers/anthropic` — implements the Anthropic Messages API provider and model catalog.
 - `internal/llm/providers/bedrock` — implements the AWS Bedrock transport for Anthropic Messages.
-- `internal/llm/providers/clibin` — implements the CLI-binary providers claude-bin, cursor-bin, grok-bin, agy-bin and vibe-bin.
+- `internal/llm/providers/clibin` — implements the CLI-binary providers claude-bin, cursor-bin, grok-bin and vibe-bin.
 - `internal/llm/providers/gemini` — implements the Google Gemini generateContent provider and its wire types.
 - `internal/llm/providers/ollama` — implements the local Ollama chat provider and model cache.
 - `internal/llm/providers/opencompat` — implements OpenAI-compatible chat transports and their model caches.

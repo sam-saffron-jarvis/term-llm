@@ -49,7 +49,7 @@ func (p *Provider) ensureProcess(ctx context.Context, req core.Request, text str
 		return nil
 	}
 	p.stopProcess()
-	trace(req, "initialize (neutral git root, real HOME)")
+	trace(req, "initialize (neutral git root)")
 	proc, err := p.startProcess(ctx)
 	if err != nil {
 		if p.requireFork && ctx.Err() == nil && !authenticationRequired(err) {
@@ -210,8 +210,11 @@ func sessionMissing(err error) bool {
 	msg := strings.ToLower(strings.TrimSpace(rpc.Message))
 	return msg == "session not found" || msg == "conversation not found" || strings.HasPrefix(msg, "session not found:") || strings.HasPrefix(msg, "conversation not found:")
 }
+
+var effortLevels = []string{"xhigh", "medium", "high", "low", "max"}
+
 func parseEffort(model string) (string, string) {
-	for _, effort := range []string{"xhigh", "medium", "high", "low", "max"} {
+	for _, effort := range effortLevels {
 		if strings.HasSuffix(model, "-"+effort) {
 			return strings.TrimSuffix(model, "-"+effort), effort
 		}

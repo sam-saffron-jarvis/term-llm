@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
 // Provider availability answers one question for every provider picker (web
@@ -19,18 +20,8 @@ import (
 
 // ProviderHasLocalCredentials reports whether a built-in provider has local
 // login state: term-llm OAuth credentials on disk or a signed-in companion
-// CLI. For agy-bin (safe by default), availability checks only that `agy` is
-// on PATH; legacy credential probing runs only when safe: false or a proxy
-// binding is configured via ProviderHasLocalCredentialsForConfig.
+// CLI. Personal agy profiles only check PATH, never the credential store.
 func ProviderHasLocalCredentials(name string) bool {
-	if config.InferProviderType(name, "") == config.ProviderTypeAgyBin {
-		_, err := availabilityLookPath("agy")
-		return err == nil
-	}
-	return providerHasLocalCredentialsLegacy(name)
-}
-
-func providerHasLocalCredentialsLegacy(name string) bool {
 	spec, ok := providerspec.Lookup(name)
 	if !ok {
 		return false
@@ -57,7 +48,7 @@ var availabilityProbes = map[providerspec.Availability]func() bool{
 		return path != "" && err == nil
 	},
 	providerspec.AvailabilityCursorBin: clibin.CursorBinHasCredentials,
-	providerspec.AvailabilityAgyBin:    clibin.AgyBinHasCredentials,
+	providerspec.AvailabilityAgyBin:    func() bool { _, err := exec.LookPath("agy"); return err == nil },
 	// Vibe keeps its sign-in in its own home or the OS keyring; term-llm does
 	// not inspect it, so an installed vibe-acp is the signal.
 	providerspec.AvailabilityVibeBin: func() bool {
@@ -86,7 +77,7 @@ type ProviderCredentialCache struct {
 	Detect func(string) bool
 	// Now overrides the clock (tests); nil uses time.Now.
 	Now func() time.Time
-	// Config scopes availability; safe agy profiles only probe the binary.
+	// Config scopes availability to the selected account or proxy binding.
 	Config *config.Config
 
 	mu     sync.Mutex
@@ -110,31 +101,22 @@ func (c *ProviderCredentialCache) Has(name string) bool {
 }
 
 func (c *ProviderCredentialCache) hasLocked(cfg *config.Config, name string) bool {
-	if SuppressLegacyAgyDiscovery(cfg, name) {
-		return false
-	}
-	safeAgy := SafeAgyConfigured(cfg, name)
-	if safeAgy && c.Detect == nil {
-		_, err := availabilityLookPath("agy")
-		return err == nil
+	if available, isAgy := configuredAgyAvailable(cfg, name, c.Detect); isAgy {
+		return available
 	}
 	if c.values == nil || c.now().Sub(c.at) >= ProviderCredentialCacheTTL {
 		c.values = make(map[string]bool)
 		c.at = c.now()
 	}
-	cacheKey := name
-	if safeAgy {
-		cacheKey = "safe:" + name
-	}
-	if value, ok := c.values[cacheKey]; ok {
+	if value, ok := c.values[name]; ok {
 		return value
 	}
 	detect := c.Detect
 	if detect == nil {
-		detect = providerHasLocalCredentialsLegacy
+		detect = ProviderHasLocalCredentials
 	}
 	value := detect(name)
-	c.values[cacheKey] = value
+	c.values[name] = value
 	return value
 }
 
@@ -150,7 +132,7 @@ func (c *ProviderCredentialCache) Warm(cfg *config.Config) {
 	}
 	go func() {
 		for _, name := range config.GetBuiltInProviderNames() {
-			if cfg.ProviderDisabled(name) || SuppressLegacyAgyDiscovery(cfg, name) {
+			if cfg.ProviderDisabled(name) {
 				continue
 			}
 			c.HasForConfig(cfg, name)
@@ -162,58 +144,57 @@ func (c *ProviderCredentialCache) Warm(cfg *config.Config) {
 // do not own one.
 var DefaultProviderCredentials ProviderCredentialCache
 
-// Safe profiles are available when the official CLI is on PATH; no credential
-// probe is needed (configured profiles are already admitted by config discovery).
-func hasSafeAgyProvider(cfg *config.Config) bool {
-	if cfg == nil {
-		return false
-	}
-	for name, pc := range cfg.Providers {
-		if cfg.ProviderDisabled(name) {
-			continue
-		}
-		if config.InferProviderType(name, pc.Type) == config.ProviderTypeAgyBin && pc.AgySafeEnabled() {
-			return true
-		}
-	}
-	return false
-}
-
-var availabilityLookPath = exec.LookPath
-
-// SafeAgyConfigured reports whether name resolves to agy-bin safe mode under
-// cfg (defaulting to true except for proxy-bound configs or explicit safe: false).
-func SafeAgyConfigured(cfg *config.Config, name string) bool {
+// configuredAgyAvailable distinguishes an explicit, registered delegation from
+// a personal CLI on PATH. Never use either as a fallback for the other.
+func configuredAgyAvailable(cfg *config.Config, name string, detect func(string) bool) (available, isAgy bool) {
 	var pc *config.ProviderConfig
+	var typ config.ProviderType
 	if cfg != nil {
 		pc = cfg.GetProviderConfig(name)
 	}
-	if pc == nil {
-		return config.InferProviderType(name, "") == config.ProviderTypeAgyBin
+	if pc != nil {
+		typ = pc.Type
 	}
-	return config.InferProviderType(name, pc.Type) == config.ProviderTypeAgyBin && pc.AgySafeEnabled()
+	if config.InferProviderType(name, typ) != config.ProviderTypeAgyBin {
+		return false, false
+	}
+	if cfg.ProviderDisabled(name) || cfg.ProviderProxyUnavailable(name) {
+		return false, true
+	}
+	// As before, don't offer an implicit duplicate of a named agy profile.
+	// Loaded configs populate a defaults-only "agy-bin" entry (FromDefaults: true),
+	// so check declaration rather than map presence.
+	if name == "agy-bin" && cfg != nil && !cfg.ProviderDeclared(name) {
+		for alias, p := range cfg.Providers {
+			if alias != name && !cfg.ProviderDisabled(alias) && cfg.ProviderDeclared(alias) && config.InferProviderType(alias, p.Type) == config.ProviderTypeAgyBin {
+				return false, true
+			}
+		}
+	}
+	root, err := pc.AgyProxyRoot()
+	if err != nil {
+		return false, true
+	}
+	if root != "" {
+		_, err := proxyclient.ResolveAgyNativeBinding(root)
+		return err == nil, true
+	}
+	if detect == nil {
+		detect = ProviderHasLocalCredentials
+	}
+	return detect("agy-bin"), true
 }
+
 func ProviderHasLocalCredentialsForConfig(cfg *config.Config, name string) bool {
-	if SuppressLegacyAgyDiscovery(cfg, name) {
-		return false
+	if available, isAgy := configuredAgyAvailable(cfg, name, nil); isAgy {
+		return available
 	}
-	if SafeAgyConfigured(cfg, name) {
-		_, err := availabilityLookPath("agy")
-		return err == nil
-	}
-	return providerHasLocalCredentialsLegacy(name)
+	return ProviderHasLocalCredentials(name)
 }
 func (c *ProviderCredentialCache) HasForConfig(cfg *config.Config, name string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.hasLocked(cfg, name)
-}
-
-// SuppressLegacyAgyDiscovery reports whether a safe profile prevents implicit
-// discovery of an unconfigured or disabled legacy agy-bin. An enabled, explicit
-// agy-bin entry retains its own policy.
-func SuppressLegacyAgyDiscovery(cfg *config.Config, name string) bool {
-	return name == "agy-bin" && cfg != nil && (cfg.GetProviderConfig(name) == nil || cfg.ProviderDisabled(name)) && hasSafeAgyProvider(cfg)
 }
 
 // LocalCredentialsCheck binds picker credential checks to their current config,

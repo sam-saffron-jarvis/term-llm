@@ -189,7 +189,7 @@ func TestWizardTrimsAPIKeyEnvUniformly(t *testing.T) {
 }
 
 func TestWizardHasBinaryProbesForCompanionCLIs(t *testing.T) {
-	for _, name := range []string{"claude-bin", "grok-bin", "cursor-bin", "agy-bin"} {
+	for _, name := range []string{"claude-bin", "grok-bin", "cursor-bin", "vibe-bin"} {
 		if wizardBinaryProbes[name] == nil {
 			t.Errorf("missing binary probe for %s", name)
 		}
@@ -199,9 +199,6 @@ func TestWizardHasBinaryProbesForCompanionCLIs(t *testing.T) {
 func TestWizardSafeAgyAvailabilityUsesOnlyPath(t *testing.T) {
 	yes := true
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {Safe: &yes}}}
-	old := wizardBinaryProbes["agy-bin"]
-	wizardBinaryProbes["agy-bin"] = func() bool { t.Fatal("safe profile reached unscoped probe"); return false }
-	defer func() { wizardBinaryProbes["agy-bin"] = old }()
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "agy")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
@@ -217,50 +214,4 @@ func TestWizardSafeAgyAvailabilityUsesOnlyPath(t *testing.T) {
 		}
 	}
 	t.Fatal("agy option missing")
-}
-
-func TestWizardNamedSafeAgySuppressesLegacyBinaryProbe(t *testing.T) {
-	yes, no := true, false
-	old := wizardBinaryProbes["agy-bin"]
-	t.Cleanup(func() { wizardBinaryProbes["agy-bin"] = old })
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	for _, tc := range []struct {
-		name          string
-		configured    bool
-		legacy        *config.ProviderConfig
-		wantProbe     bool
-		wantAvailable bool
-	}{
-		{name: "unconfigured legacy", configured: true, wantProbe: false, wantAvailable: false},
-		{name: "disabled legacy", configured: true, legacy: &config.ProviderConfig{Enabled: &no}, wantProbe: false, wantAvailable: false},
-		{name: "explicit legacy", configured: true, legacy: &config.ProviderConfig{Safe: &no}, wantProbe: true, wantAvailable: true},
-		{name: "proxy-bound defaults legacy", configured: true, legacy: &config.ProviderConfig{ProxyBinding: "https://proxy.example.test/agy"}, wantProbe: true, wantAvailable: true},
-		{name: "nil config defaults safe", wantProbe: false, wantAvailable: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var cfg *config.Config
-			if tc.configured {
-				cfg = &config.Config{Providers: map[string]config.ProviderConfig{"agy-safe": {Type: config.ProviderTypeAgyBin, Safe: &yes}}}
-				if tc.legacy != nil {
-					cfg.Providers["agy-bin"] = *tc.legacy
-				}
-			}
-			calls := 0
-			wizardBinaryProbes["agy-bin"] = func() bool { calls++; return true }
-			for _, option := range detectAvailableProviders(cfg) {
-				if option.value != "agy-bin" {
-					continue
-				}
-				if option.available != tc.wantAvailable || (calls == 1) != tc.wantProbe || calls > 1 {
-					t.Fatalf("agy-bin available = %v (want %v), binary probes = %d (wantProbe %v)", option.available, tc.wantAvailable, calls, tc.wantProbe)
-				}
-				return
-			}
-			t.Fatal("agy-bin option missing")
-		})
-	}
 }

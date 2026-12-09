@@ -310,7 +310,7 @@ func TestEnvironmentRefusesInterception(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")
 			_, err := New("", map[string]string{key: "bound"})
-			if err == nil || !strings.Contains(err.Error(), "safe: false") {
+			if err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("%v", err)
 			}
 		})

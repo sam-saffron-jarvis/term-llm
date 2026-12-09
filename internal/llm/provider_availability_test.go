@@ -1,11 +1,14 @@
 package llm
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
-	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
 func clearProviderEnv(t *testing.T) {
@@ -112,121 +115,58 @@ func TestCredentialCacheDoesNotProbeAgyIncidentally(t *testing.T) {
 	if calls["agy-bin"] != 0 {
 		t.Fatal("other provider lookup inspected agy credentials")
 	}
-	yes := true
-	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"safe-work": {Type: config.ProviderTypeAgyBin, Safe: &yes}}}
-	if !hasSafeAgyProvider(cfg) {
-		t.Fatal("safe alias not recognized for credential-free warmup")
-	}
 }
 
-func TestSafeAgyAvailabilityNeverProbesCredentials(t *testing.T) {
-	yes := true
-	old := availabilityLookPath
-	availabilityLookPath = func(name string) (string, error) {
-		if name != "agy" {
-			t.Fatal(name)
-		}
-		return "/synthetic/agy", nil
+func TestAgyAvailabilityUsesBindingOrPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	binary := "agy"
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
 	}
-	defer func() { availabilityLookPath = old }()
-	oldProbe := availabilityProbes[providerspec.AvailabilityAgyBin]
-	availabilityProbes[providerspec.AvailabilityAgyBin] = func() bool { t.Fatal("legacy credential probe called"); return false }
-	defer func() { availabilityProbes[providerspec.AvailabilityAgyBin] = oldProbe }()
-
-	// Both explicit safe: true and default (nil/empty) configs check only PATH.
-	for _, cfg := range []*config.Config{
-		nil,
-		{},
-		{Providers: map[string]config.ProviderConfig{"agy-bin": {}}},
-		{Providers: map[string]config.ProviderConfig{"agy-bin": {Safe: &yes}}},
+	if err := os.WriteFile(filepath.Join(dir, binary), []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	root := "https://availability.example.test/agy"
+	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-available"}}); err != nil {
+		t.Fatal(err)
+	}
+	yes, no := true, false
+	for _, tc := range []struct {
+		pc   config.ProviderConfig
+		want bool
+	}{
+		{config.ProviderConfig{}, true},
+		{config.ProviderConfig{Safe: &no}, true},
+		{config.ProviderConfig{Safe: &yes, ProxyBinding: root}, true},
+		{config.ProviderConfig{Env: map[string]string{"TERM_LLM_AGY_PROXY_ROOT": root}}, true},
+		{config.ProviderConfig{ProxyBinding: root + "/sub"}, false},
+		{config.ProviderConfig{Enabled: &no}, false},
 	} {
-		cache := ProviderCredentialCache{Config: cfg}
-		if !cache.Has("agy-bin") || !cache.HasForConfig(cfg, "agy-bin") {
-			t.Fatalf("installed binary not available for cfg=%+v", cfg)
-		}
-		if !ProviderHasLocalCredentialsForConfig(cfg, "agy-bin") {
-			t.Fatalf("config-aware probe failed for cfg=%+v", cfg)
+		cfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": tc.pc}}
+		var cache ProviderCredentialCache
+		if got := cache.HasForConfig(cfg, "agy-bin"); got != tc.want || ProviderHasLocalCredentialsForConfig(cfg, "agy-bin") != tc.want {
+			t.Errorf("got %v, want %v", got, tc.want)
 		}
 	}
-	if !ProviderHasLocalCredentials("agy-bin") {
-		t.Fatal("default unscoped probe failed")
+	// A defaults-only canonical agy-bin entry alongside a declared named alias
+	// must not offer a duplicate implicit personal provider.
+	defaultsCfg := &config.Config{Providers: map[string]config.ProviderConfig{
+		"agy-bin": {FromDefaults: true},
+		"shared":  {Type: config.ProviderTypeAgyBin, ProxyBinding: root},
+	}}
+	if ProviderHasLocalCredentialsForConfig(defaultsCfg, "agy-bin") || !ProviderHasLocalCredentialsForConfig(defaultsCfg, "shared") {
+		t.Fatal("defaults-only agy-bin was not suppressed when a named alias is declared")
 	}
-
-	// Proxy-bound with unset safe defaults to legacy; explicit safe: true wins.
-	proxyDefault := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {ProxyBinding: "https://proxy.example.test/agy"}}}
-	if SafeAgyConfigured(proxyDefault, "agy-bin") {
-		t.Fatal("proxy-bound agy-bin with unset safe must default to legacy")
-	}
-	proxySafe := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {Safe: &yes, ProxyBinding: "https://proxy.example.test/agy"}}}
-	if !SafeAgyConfigured(proxySafe, "agy-bin") {
-		t.Fatal("explicit safe: true must win over proxy binding")
+	t.Setenv("PATH", t.TempDir())
+	if ProviderHasLocalCredentials("agy-bin") || !ProviderHasLocalCredentialsForConfig(&config.Config{Providers: map[string]config.ProviderConfig{"shared": {Type: config.ProviderTypeAgyBin, ProxyBinding: root}}}, "shared") {
+		t.Fatal("bound availability should depend on registration, personal on PATH")
 	}
 }
 
-func TestExplicitLegacyAvailabilityDoesNotInheritCachedSafeMode(t *testing.T) {
-	yes, no := true, false
-	oldCfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {Safe: &yes}}}
-	newCfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {Safe: &no}}}
-	probes := 0
-	cache := ProviderCredentialCache{Config: oldCfg, Detect: func(string) bool { probes++; return true }}
-	if !cache.HasForConfig(newCfg, "agy-bin") || probes != 1 {
-		t.Fatal("explicit legacy availability inherited stale safe config")
-	}
-}
-
-func TestNamedSafeAgySuppressesUnconfiguredLegacyDiscovery(t *testing.T) {
-	yes, no := true, false
-	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"safe-agy": {Type: config.ProviderTypeAgyBin, Safe: &yes}}}
-	probes := 0
-	cache := ProviderCredentialCache{Detect: func(name string) bool {
-		if name == "agy-bin" {
-			probes++
-		}
-		return true
-	}}
-	old := availabilityProbes[providerspec.AvailabilityAgyBin]
-	availabilityProbes[providerspec.AvailabilityAgyBin] = func() bool { probes++; return true }
-	t.Cleanup(func() { availabilityProbes[providerspec.AvailabilityAgyBin] = old })
-	if cache.HasForConfig(cfg, "agy-bin") || ProviderHasLocalCredentialsForConfig(cfg, "agy-bin") || probes != 0 {
-		t.Fatalf("named safe profile probed/discovered legacy agy: %d probes", probes)
-	}
-	// Even a previously cached login must not bypass safe-mode suppression.
-	if !cache.Has("agy-bin") || !cache.HasForConfig(nil, "agy-bin") {
-		t.Fatal("legacy probe fixture")
-	}
-	if cache.HasForConfig(cfg, "agy-bin") {
-		t.Fatal("cached legacy login bypassed suppression")
-	}
-	cfg.Providers["agy-bin"] = config.ProviderConfig{Safe: &no}
-	if !cache.HasForConfig(cfg, "agy-bin") || !ProviderHasLocalCredentialsForConfig(cfg, "agy-bin") {
-		t.Fatal("explicit legacy entry suppressed")
-	}
-}
-
-func TestNamedSafeAgySuppressesDisabledLegacyDiscovery(t *testing.T) {
-	yes, no := true, false
-	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
-		"safe-agy": {Type: config.ProviderTypeAgyBin, Safe: &yes},
-		"agy-bin":  {Enabled: &no},
-		"copilot":  {Enabled: &no},
-	}}
-	old := availabilityProbes[providerspec.AvailabilityAgyBin]
-	availabilityProbes[providerspec.AvailabilityAgyBin] = func() bool {
-		t.Error("config-aware lookup probed legacy agy credentials")
-		return true
-	}
-	t.Cleanup(func() { availabilityProbes[providerspec.AvailabilityAgyBin] = old })
-	if ProviderHasLocalCredentialsForConfig(cfg, "agy-bin") {
-		t.Error("disabled legacy agy reported available")
-	}
-	cache := ProviderCredentialCache{Detect: func(name string) bool {
-		t.Errorf("HasForConfig probed %s", name)
-		return true
-	}}
-	if cache.HasForConfig(cfg, "agy-bin") {
-		t.Error("disabled legacy agy was cached as available")
-	}
-
+func TestCredentialWarmSkipsDisabledProviders(t *testing.T) {
+	no := false
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {Enabled: &no}, "copilot": {Enabled: &no}}}
 	builtins := config.GetBuiltInProviderNames()
 	last := builtins[len(builtins)-1] // Wait for warmup to reach the last enabled entry.
 	if cfg.ProviderDisabled(last) {

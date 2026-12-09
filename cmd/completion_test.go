@@ -90,10 +90,10 @@ func TestRefreshAgyBinCompletionCache(t *testing.T) {
 	var calls int
 	var gotModel string
 	var gotEnv map[string]string
-	refreshAgyBinModelsForCompletion = func(ctx context.Context, model string, env map[string]string) error {
+	var gotRoot string
+	refreshAgyBinModelsForCompletion = func(ctx context.Context, pc config.ProviderConfig) error {
 		calls++
-		gotModel = model
-		gotEnv = env
+		gotModel, gotEnv, gotRoot = pc.Model, pc.Env, pc.ProxyBinding
 		if _, ok := ctx.Deadline(); !ok {
 			t.Fatal("completion refresh context has no deadline")
 		}
@@ -125,9 +125,9 @@ func TestRefreshAgyBinCompletionCache(t *testing.T) {
 		t.Fatalf("refresh calls/model/env = %d/%q/%v", calls, gotModel, gotEnv)
 	}
 
-	// Proxy-bound agy-bin with unset safe defaults to legacy refresh.
+	// Preserve the binding even without an environment marker.
 	refreshAgyBinCompletionCache("proxy-agy:", cfg)
-	if calls != 2 {
+	if calls != 2 || gotRoot != cfg.Providers["proxy-agy"].ProxyBinding {
 		t.Fatalf("proxy-bound agy-bin refresh calls = %d, want 2", calls)
 	}
 

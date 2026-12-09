@@ -2,7 +2,13 @@
 
 Status: in-progress
 
-Phases 1–5 are implemented: `safe` defaults to `true` when unset, except for
+**Superseded rollout:** [agy-bin legacy removal](agy-bin-remove-legacy.md)
+removed the legacy mode and the phase-5 default-flip gates. Personal ACP
+retains the invariants below; explicitly bound ACP uses a separate upstream
+proxy route and is outside the personal compliance statement. The following
+records the original rollout.
+
+Phases 1–5 were implemented: `safe` defaults to `true` when unset, except for
 proxy-bound `agy-bin` configs where unset `safe` defaults to `false`; an
 explicit `safe: true` always wins (and refuses proxy bindings), and explicit
 `safe: false` retains the unchanged legacy implementation. Review hardening is

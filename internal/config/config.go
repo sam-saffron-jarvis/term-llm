@@ -126,7 +126,7 @@ type ProviderConfig struct {
 	Env                       map[string]string     `mapstructure:"env"`                         // Extra subprocess env vars for providers that shell out (e.g. claude-bin)
 	Headers                   map[string]string     `mapstructure:"headers"`                     // Extra endpoint-scoped HTTP headers for term-llm-owned transports (values support ${ENV}, $(), op://, file://)
 	EnableHooks               bool                  `mapstructure:"enable_hooks"`                // Opt in to Claude Code hooks for claude-bin (disabled by default)
-	Safe                      *bool                 `mapstructure:"safe"`                        // agy-bin: unmodified ACP harness; nil defaults to true except for proxy-bound configs
+	Safe                      *bool                 `mapstructure:"safe"`                        // agy-bin only: deprecated; ACP is always used
 	ThinkingSummaries         *bool                 `mapstructure:"thinking_summaries"`          // claude-bin: nil streams Claude's thinking summaries; false opts out
 	UseWebSocket              bool                  `mapstructure:"use_websocket"`               // Enable Responses-over-WebSocket for providers that support it
 	Enabled                   *bool                 `mapstructure:"enabled"`                     // false disables the provider even when credentials are detected; nil means enabled
@@ -1630,9 +1630,6 @@ func needsLazyResolve(value string) bool {
 // Expensive operations (op://, file://, srv://, $()) are deferred - call ResolveForInference() before use.
 func resolveProviderCredentials(name string, cfg *ProviderConfig) error {
 	cfg.headerProviderType = InferProviderType(name, cfg.Type)
-	if err := validateSafeProxy(cfg); err != nil {
-		return err
-	}
 	if cfg.ProxyBinding != "" {
 		return cfg.resolveProxyCredentials(name)
 	}
@@ -1737,9 +1734,6 @@ func resolveProviderEnv(cfg *ProviderConfig) {
 // ResolveForInference performs lazy resolution of expensive config values (op://, file://, srv://, $()).
 // Call this before creating a provider for inference.
 func (cfg *ProviderConfig) ResolveForInference() error {
-	if err := validateSafeProxy(cfg); err != nil {
-		return err
-	}
 	if cfg.ProxyBinding != "" {
 		return cfg.inferenceReadyError()
 	}

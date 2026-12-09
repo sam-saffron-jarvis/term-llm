@@ -11,7 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/factory"
-	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
+	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 )
 
 // spawnModelCredentials memoizes the local login probes behind provider
@@ -65,7 +65,7 @@ func (c SpawnModelCatalog) ResolveSpawnModel(ctx context.Context, model string) 
 	provider, modelName, err := llm.ParseProviderModel(model, c.cfg)
 	if err == nil && !c.cfg.ProviderDisabled(provider) && (provider == "debug" || slices.Contains(enabled, provider)) {
 		pc := c.cfg.Providers[provider]
-		if config.InferProviderType(provider, pc.Type) == config.ProviderTypeAgyBin && clibin.IsAgyModelShorthand(modelName) {
+		if config.InferProviderType(provider, pc.Type) == config.ProviderTypeAgyBin && agyacp.IsModelShorthand(modelName) {
 			modelName, err = c.resolveAgyShorthand(ctx, provider, modelName, pc)
 			if err != nil {
 				return "", fmt.Errorf("model %q: %w", model, err)
@@ -105,7 +105,7 @@ func (c SpawnModelCatalog) resolveAgyShorthand(ctx context.Context, provider, mo
 	if err := pc.ResolveForInference(); err != nil {
 		return "", fmt.Errorf("resolve provider %q configuration: %w", provider, err)
 	}
-	p, err := factory.NewAgyProvider(&pc)
+	p, err := factory.NewAgyProviderFor(provider, &pc)
 	if err != nil {
 		return "", err
 	}

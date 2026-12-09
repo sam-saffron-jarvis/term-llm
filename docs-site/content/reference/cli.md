@@ -101,7 +101,7 @@ Display agent configuration
 
 ### `term-llm agy-login`
 
-Sign in with agy's official safe-profile login flow
+Sign in to a personal Antigravity profile using agy's own login flow
 
 | Flag | Type | Description |
 |---|---|---|

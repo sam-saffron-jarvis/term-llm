@@ -26,6 +26,7 @@ func (p *Provider) cloneHelperProvider() *Provider {
 		model:        p.model,
 		env:          copyEnv,
 		root:         p.root,
+		route:        p.route,
 		skipManifest: true,
 		noTools:      true,
 		temporary:    true,

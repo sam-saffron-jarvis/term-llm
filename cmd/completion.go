@@ -10,6 +10,7 @@ import (
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/llm/factory"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
 	"github.com/term-llm/term-llm/internal/llm/providers/ollama"
@@ -32,7 +33,7 @@ const (
 )
 
 var (
-	refreshAgyBinModelsForCompletion    = clibin.RefreshAgyBinModelsIfStale
+	refreshAgyBinModelsForCompletion    = factory.RefreshAgyModelsIfStale
 	refreshGrokBinModelsForCompletion   = clibin.RefreshGrokBinModelsIfStale
 	refreshClaudeBinModelsForCompletion = clibin.RefreshClaudeBinModelsIfStale
 	refreshVibeBinModelsForCompletion   = clibin.RefreshVibeBinModelsIfStale
@@ -47,8 +48,10 @@ var (
 // ProviderFlagCompletion handles --provider flag completion for LLM commands
 func ProviderFlagCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	// Load provider aliases and reasoning metadata for effort completion.
-	cfg, _ := loadConfig()
-	refreshProviderCompletionCaches(toComplete, cfg)
+	cfg, err := loadConfig()
+	if err == nil {
+		refreshProviderCompletionCaches(toComplete, cfg)
+	}
 	completions := llm.GetProviderCompletions(toComplete, false, cfg)
 
 	// A bare provider may still be extended with ":model", so suppress the
@@ -149,7 +152,20 @@ func configModelCandidates(provider string, cfg *config.Config) []string {
 }
 
 func refreshAgyBinCompletionCache(toComplete string, cfg *config.Config) {
-	refreshModeAwareAgyCompletionCache(toComplete, cfg)
+	name, _, ok := strings.Cut(toComplete, ":")
+	if !ok {
+		return
+	}
+	var pc config.ProviderConfig
+	if cfg != nil {
+		pc = cfg.Providers[name]
+	}
+	if config.InferProviderType(name, pc.Type) != config.ProviderTypeAgyBin || len(pc.Models) > 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agyBinCompletionRefreshTimeout)
+	defer cancel()
+	_ = refreshAgyBinModelsForCompletion(ctx, pc)
 }
 
 func refreshGrokBinCompletionCache(toComplete string, cfg *config.Config) {

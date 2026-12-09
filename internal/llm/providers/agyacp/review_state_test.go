@@ -282,7 +282,7 @@ func TestReviewIdentityAndLegacyHint(t *testing.T) {
 	if !strings.Contains(logText(t), "test-build-123") {
 		t.Fatal("ClientInfo version is not build identity")
 	}
-	if authError(&acp.RPCError{Code: -32000, Message: "AUTHENTICATION REQUIRED"}).Error() == "" {
+	if (&Provider{}).processError(&acp.RPCError{Code: -32000, Message: "AUTHENTICATION REQUIRED"}).Error() == "" {
 		t.Fatal("missing guidance")
 	}
 }

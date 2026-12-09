@@ -331,7 +331,7 @@ func mergeDiscoveredCoreFields(pc *ProviderConfig, discovered proxyprofile.Clien
 }
 
 func mergeDiscoveredProtocolFields(pc *ProviderConfig, discovered proxyprofile.ClientProviderConfig, localSet func(string, bool) bool) {
-	// Safe is local-only: discovered profiles must never select or downgrade it.
+	// The deprecated Safe compatibility field is local-only.
 	setBoolPtr(&pc.ThinkingSummaries, discovered.ThinkingSummaries, "thinking_summaries", localSet)
 	setBoolVal(&pc.UseWebSocket, discovered.UseWebSocket, "use_websocket", localSet)
 	setBoolPtr(&pc.UsePreviousResponseID, discovered.UsePreviousResponseID, "use_previous_response_id", localSet)

@@ -64,7 +64,7 @@ func (p *Provider) gcOwnerless(ctx context.Context) {
 		if state.Owner != "" {
 			continue
 		}
-		if err := p.removeSessionDir(ctx, path, state.SessionID); err != nil && !errors.Is(err, filelock.ErrContended) {
+		if err := p.removeSessionDirWithPolicy(ctx, path, state.SessionID, p.route != nil); err != nil && !errors.Is(err, filelock.ErrContended) {
 			runtimeoutput.Warn("could not collect ownerless agy profile", "error", err)
 		}
 	}

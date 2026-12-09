@@ -7,6 +7,6 @@ import (
 
 func trace(req core.Request, method string) {
 	if req.Debug || req.DebugRaw {
-		runtimeoutput.Printf("[agy ACP safe] %s\n", method)
+		runtimeoutput.Printf("[agy ACP] %s\n", method)
 	}
 }

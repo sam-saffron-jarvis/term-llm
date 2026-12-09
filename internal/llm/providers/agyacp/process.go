@@ -14,7 +14,9 @@ import (
 	"github.com/term-llm/term-llm/internal/acp"
 	"github.com/term-llm/term-llm/internal/buildinfo"
 	"github.com/term-llm/term-llm/internal/filelock"
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/secrettext"
 )
 
 const stopTimeout = 5 * time.Second
@@ -209,10 +211,6 @@ func (p *Provider) startProcess(ctx context.Context) (_ *process, retErr error) 
 	if err := validateNeutral(filepath.Join(p.root, "neutral")); err != nil {
 		return nil, err
 	}
-	env, err := inferenceEnv(p.env)
-	if err != nil {
-		return nil, err
-	}
 	if p.ephemeral {
 		select {
 		case ephemeralSlots <- struct{}{}:
@@ -234,7 +232,11 @@ func (p *Provider) startProcess(ctx context.Context) (_ *process, retErr error) 
 	}()
 	// Fixed allowlist. These paths configure agy through its public interfaces;
 	// no user workspace, endpoint override or permission-bypass flag is accepted.
-	cmd := p.command("agy", "acp", "--agent", "term-llm", "--gemini-dir", p.state.SessionDir, "--app-data-dir", "../../home/.gemini/antigravity-cli")
+	binary, args, env, err := p.launch(ctx, []string{"acp", "--agent", "term-llm", "--gemini-dir", p.state.SessionDir, "--app-data-dir", "../../home/.gemini/antigravity-cli"})
+	if err != nil {
+		return nil, err
+	}
+	cmd := p.command(binary, args...)
 	cmd.Dir = filepath.Join(p.root, "neutral")
 	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
@@ -318,11 +320,39 @@ func authenticationRequired(err error) bool {
 	return errors.As(err, &rpc) && rpc.Code == -32000 && strings.Contains(strings.ToLower(rpc.Message), "authentication required")
 }
 
-func authError(err error) error {
+func (p *Provider) processError(err error) error {
+	if err == nil {
+		return nil
+	}
 	if authenticationRequired(err) {
+		if p.route != nil {
+			const msg = "agy-bin: authentication required; ask the proxy operator to enroll or renew the shared login"
+			if errors.Is(err, core.ErrHelperForkUnavailable) {
+				return fmt.Errorf("%w: %s", core.ErrHelperForkUnavailable, msg)
+			}
+			return errors.New(msg)
+		}
 		return fmt.Errorf("agy-bin safe mode: authentication required; run `term-llm agy-login`: %w", err)
 	}
-	return err
+	return p.redactError(err)
+}
+
+// redactError removes proxy credentials from any bound diagnostic—RPC or
+// non-RPC—while preserving core.ErrHelperForkUnavailable for fork fallbacks.
+func (p *Provider) redactError(err error) error {
+	if err == nil || p.route == nil {
+		return err
+	}
+	orig := err.Error()
+	redacted := secrettext.Redact(p.route.Redact(orig))
+	if redacted == orig {
+		return err
+	}
+	if errors.Is(err, core.ErrHelperForkUnavailable) {
+		detail := strings.TrimPrefix(redacted, core.ErrHelperForkUnavailable.Error()+": ")
+		return fmt.Errorf("%w: %s", core.ErrHelperForkUnavailable, detail)
+	}
+	return errors.New(redacted)
 }
 
 func (p *Provider) lockNative(proc *process, id string) error {

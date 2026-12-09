@@ -128,7 +128,7 @@ func (o *Options) Run(cmd *cobra.Command, args []string) error {
 	} else {
 		models, err = lister.ListModels(ctx)
 	}
-	if err == nil && (providerType != config.ProviderTypeAgyBin || !providerCfg.AgySafeEnabled()) {
+	if err == nil {
 		refreshModelListCaches(providerType, models)
 	}
 	if err != nil {
@@ -213,7 +213,7 @@ var modelListerConstructors = map[providerspec.ModelListing]modelListerConstruct
 		return clibin.NewGrokBinProvider(providerCfg.Model, providerCfg.Env), nil
 	},
 	providerspec.ModelListingAgyBin: func(providerName string, providerType config.ProviderType, providerCfg config.ProviderConfig, configured bool) (ModelLister, error) {
-		return factory.NewAgyProvider(&providerCfg)
+		return factory.NewAgyProviderFor(providerName, &providerCfg)
 	},
 	providerspec.ModelListingClaudeBin: func(providerName string, providerType config.ProviderType, providerCfg config.ProviderConfig, configured bool) (ModelLister, error) {
 		lister := liveCLIBinModelLister{list: clibin.NewClaudeBinProvider(providerCfg.Model, providerCfg.Env).ListModels, providerName: providerName}
@@ -306,8 +306,6 @@ func refreshModelListCaches(providerType config.ProviderType, models []core.Mode
 		clibin.RefreshCursorBinCacheSync(models)
 	case config.ProviderTypeGrokBin:
 		clibin.RefreshGrokBinCacheSync(models)
-	case config.ProviderTypeAgyBin:
-		clibin.RefreshAgyBinCacheSync(models)
 	}
 }
 

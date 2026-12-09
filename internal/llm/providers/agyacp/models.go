@@ -2,7 +2,9 @@ package agyacp
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,23 +17,39 @@ const ModelCacheKey = "agy-bin-safe"
 func (p *Provider) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	cmd, err := p.auxiliaryCommand(ctx, "models")
 	if err != nil {
-		return nil, err
+		return nil, p.redactError(err)
 	}
 	p.useAccountHome(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("list agy models: %w", err)
+		return nil, p.redactError(fmt.Errorf("list agy models: %w", err))
 	}
 	models := parseModels(string(out))
 	if len(models) == 0 {
 		return nil, fmt.Errorf("agy returned no models")
 	}
+	// Shared-login catalogs are scoped to their bound store, never the personal cache.
 	cached := make([]cache.CachedModel, 0, len(models))
 	for _, model := range models {
 		cached = append(cached, cache.CachedModel{ID: model.ID, DisplayName: model.DisplayName, ReasoningEfforts: model.ReasoningEfforts})
 	}
-	_ = cache.WriteModelInfoCache(ModelCacheKey, cached)
+	_ = cache.WriteModelInfoCache(p.CatalogCacheKey(), cached)
 	return models, nil
+}
+
+// BoundModelCacheKey scopes a shared-login catalog to one bound ACP store,
+// whose path already identifies the proxy route and caller.
+func BoundModelCacheKey(storeRoot string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(storeRoot)))
+	return fmt.Sprintf("%s-bound-%x", ModelCacheKey, sum[:12])
+}
+
+// CatalogCacheKey is the model cache key for this provider's account.
+func (p *Provider) CatalogCacheKey() string {
+	if p.route == nil {
+		return ModelCacheKey
+	}
+	return BoundModelCacheKey(p.root)
 }
 func parseModels(output string) []core.ModelInfo {
 	var models []core.ModelInfo
@@ -90,15 +108,22 @@ func sortEfforts(efforts []string) {
 		}
 	})
 }
+
+// IsModelShorthand reports whether selector needs the account's live catalog.
+func IsModelShorthand(selector string) bool {
+	family, _ := parseEffort(selector)
+	return strings.EqualFold(family, "opus") || strings.EqualFold(family, "sonnet")
+}
+
 func (p *Provider) ResolveModelShorthand(ctx context.Context, selector string) (string, error) {
-	family, effort := parseEffort(selector)
-	if !strings.EqualFold(family, "opus") && !strings.EqualFold(family, "sonnet") {
+	if !IsModelShorthand(selector) {
 		return selector, nil
 	}
 	models, err := p.ListModels(ctx)
 	if err != nil {
 		return "", err
 	}
+	family, effort := parseEffort(selector)
 	family = strings.ToLower(family)
 	var matches []core.ModelInfo
 	for _, model := range models {
@@ -130,7 +155,12 @@ func (p *Provider) ResolveModelShorthand(ctx context.Context, selector string) (
 
 // CachedModels never consults the legacy/intercepted catalog.
 func CachedModels() []core.ModelInfo {
-	stored, err := cache.ReadModelCache(ModelCacheKey)
+	return CachedModelsForKey(ModelCacheKey)
+}
+
+// CachedModelsForKey reads one account's catalog without spawning agy.
+func CachedModelsForKey(key string) []core.ModelInfo {
+	stored, err := cache.ReadModelCache(key)
 	if err != nil {
 		return nil
 	}

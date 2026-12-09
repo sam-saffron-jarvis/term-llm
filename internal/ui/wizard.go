@@ -38,9 +38,7 @@ func detectAvailableProviders(configs ...*config.Config) []providerOption {
 			continue
 		}
 		available := spec.APIKeyEnv != "" && strings.TrimSpace(os.Getenv(spec.APIKeyEnv)) != ""
-		if llm.SafeAgyConfigured(cfg, spec.Name) || llm.SuppressLegacyAgyDiscovery(cfg, spec.Name) {
-			available = llm.ProviderHasLocalCredentialsForConfig(cfg, spec.Name)
-		} else if probe := wizardBinaryProbes[spec.Name]; probe != nil {
+		if probe := wizardBinaryProbes[spec.Name]; probe != nil {
 			available = probe()
 		} else if spec.Availability != "" {
 			available = llm.ProviderHasLocalCredentialsForConfig(cfg, spec.Name)
@@ -57,7 +55,6 @@ var wizardBinaryProbes = map[string]func() bool{
 	"claude-bin": isClaudeBinaryAvailable,
 	"grok-bin":   isGrokBinaryAvailable,
 	"cursor-bin": isCursorBinaryAvailable,
-	"agy-bin":    isAgyBinaryAvailable,
 	"vibe-bin":   isVibeBinaryAvailable,
 }
 
@@ -79,11 +76,6 @@ func isGrokBinaryAvailable() bool {
 
 func isCursorBinaryAvailable() bool {
 	_, err := exec.LookPath("cursor-agent")
-	return err == nil
-}
-
-func isAgyBinaryAvailable() bool {
-	_, err := exec.LookPath("agy")
 	return err == nil
 }
 

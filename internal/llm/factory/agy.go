@@ -2,74 +2,72 @@ package factory
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"strings"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
-	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
+	"github.com/term-llm/term-llm/internal/llm/providers/agyacp/agybound"
 )
 
-// AgyProvider is the common surface for inference and account-specific catalog
-// lookup. All app construction routes use NewAgyProvider to select the mode.
-type AgyProvider interface {
-	core.Provider
-	ListModels(context.Context) ([]core.ModelInfo, error)
-	ResolveModelShorthand(context.Context, string) (string, error)
+// NewAgyProvider always uses the official ACP harness. Only an explicitly
+// bound configuration delegates its launches to a shared-login proxy.
+func NewAgyProvider(cfg *config.ProviderConfig) (*agyacp.Provider, error) {
+	return NewAgyProviderFor("agy-bin", cfg)
 }
 
-func NewAgyProvider(cfg *config.ProviderConfig) (AgyProvider, error) {
+// NewAgyProviderFor is NewAgyProvider with the configured profile name for
+// compatibility diagnostics.
+func NewAgyProviderFor(name string, cfg *config.ProviderConfig) (*agyacp.Provider, error) {
 	if cfg == nil {
 		cfg = &config.ProviderConfig{}
 	}
-	if err := clibin.ValidateAgyBinModel(cfg.Model); err != nil {
+	if name == "" {
+		name = "agy-bin"
+	}
+	validateCfg := *cfg
+	if validateCfg.Type == "" {
+		validateCfg.Type = config.ProviderTypeAgyBin
+	}
+	if err := config.ValidateProviderCompatibility(name, &validateCfg); err != nil {
 		return nil, err
 	}
-	if cfg.AgySafeEnabled() {
-		if strings.TrimSpace(cfg.ProxyBinding) != "" || cfg.Proxy != nil {
-			return nil, fmt.Errorf("agy-bin safe mode refuses shared-login proxy bindings; remove the binding or configure safe: false")
-		}
+	root, err := cfg.AgyProxyRoot()
+	if err != nil {
+		return nil, err
+	}
+	if root == "" {
 		return agyacp.New(cfg.Model, cfg.Env)
 	}
-	return &legacyAgyStateAdapter{clibin.NewAgyBinProvider(cfg.Model, cfg.Env)}, nil
+	route, err := agybound.New(root)
+	if err != nil {
+		return nil, err
+	}
+	return agyacp.NewWithRoute(cfg.Model, cfg.Env, route)
 }
 
-// State compatibility belongs at dispatch, not in the unchanged legacy provider.
-// Embedding preserves every optional legacy provider interface.
-type legacyAgyStateAdapter struct{ *clibin.AgyBinProvider }
+// agyRefreshRetryInterval stops a failing catalog refresh (for example an
+// unreachable credential proxy) from delaying every shell completion.
+const agyRefreshRetryInterval = 10 * time.Minute
 
-func (p *legacyAgyStateAdapter) ImportProviderState(data []byte) error {
-	var envelope struct {
-		Format json.RawMessage `json:"format"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return p.AgyBinProvider.ImportProviderState(data)
-	}
-	var foreign string
-	if json.Unmarshal(envelope.Format, &foreign) == nil && foreign != "" {
-		p.ResetConversation()
-		return nil
-	}
-	return p.AgyBinProvider.ImportProviderState(data)
-}
-
-// RefreshAgyModelsIfStale uses the same mode-aware constructor as inference.
-// Legacy callers keep their existing cache/proxy semantics.
+// RefreshAgyModelsIfStale refreshes the selected account's catalog. Bound
+// accounts use a cache scoped to their proxy route and caller, never the
+// personal catalog.
 func RefreshAgyModelsIfStale(ctx context.Context, cfg config.ProviderConfig) error {
-	if !cfg.AgySafeEnabled() {
-		return clibin.RefreshAgyBinModelsIfStale(ctx, cfg.Model, cfg.Env)
-	}
 	p, err := NewAgyProvider(&cfg)
 	if err != nil {
 		return err
 	}
-	cached, err := cache.ReadModelCache(agyacp.ModelCacheKey)
+	key := p.CatalogCacheKey()
+	cached, err := cache.ReadModelCache(key)
 	if err == nil && cache.IsCacheValid(cached) && (len(cached.Models) > 0 || len(cached.ModelInfos) > 0) {
 		return nil
 	}
+	attemptKey := key + "-refresh-attempt"
+	if attempt, err := cache.ReadModelCache(attemptKey); err == nil && time.Since(attempt.FetchedAt) < agyRefreshRetryInterval {
+		return nil
+	}
+	_ = cache.WriteModelCache(attemptKey, nil)
 	_, err = p.ListModels(ctx)
 	return err
 }

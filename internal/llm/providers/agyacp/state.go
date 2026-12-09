@@ -103,14 +103,9 @@ func (p *Provider) ImportProviderState(data []byte) error {
 		return fmt.Errorf("decode agy ACP state: %w", err)
 	}
 	if string(envelope.Format) != `"acp"` {
-		p.stopProcess()
-		p.releaseProfile()
-		p.mu.Lock()
-		p.state = providerState{}
-		p.skipManifest = true
-		p.mu.Unlock()
+		p.resetImportedState() // Foreign and legacy envelopes intentionally replay.
 		return nil
-	} // Legacy blobs intentionally replay.
+	}
 	var state providerState
 	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("decode agy ACP state: %w", err)
@@ -248,24 +243,38 @@ func (p *Provider) saveManifest(owner string) error {
 // DeleteSession removes only term-llm-owned config/spills and asks agy to delete
 // its own conversations. It never walks, opens or interprets agy's app data.
 func DeleteSession(ctx context.Context, owner string) error {
-	if owner == "" {
-		return nil
-	}
 	root, err := Root()
 	if err != nil {
 		return err
 	}
-	// Do not validate a safe inference environment merely to delete a legacy
-	// session. The guarded official command is reached only for a matching safe
-	// manifest, preserving legacy deletion when wire/proxy settings are present.
-	p := &Provider{root: root, auxiliary: exec.CommandContext}
-	return p.deleteSession(ctx, owner)
+	// Validate the launch environment only if a matching manifest needs cleaning.
+	return (&Provider{root: root, auxiliary: exec.CommandContext}).deleteSession(ctx, owner)
 }
+
+// DeleteSessionWithRoute cleans only the registered route's ACP store. It does
+// not bootstrap, seed, or run a process unless there is an owned conversation.
+func DeleteSessionWithRoute(ctx context.Context, owner string, route LaunchRoute) error {
+	return (&Provider{root: route.Root(), route: route, auxiliary: exec.CommandContext}).deleteSession(ctx, owner)
+}
+
 func (p *Provider) deleteSession(ctx context.Context, owner string) error {
 	if owner == "" {
 		return nil
 	}
-	dirs, err := os.ReadDir(filepath.Join(p.root, "sessions"))
+	sessionsDir := filepath.Join(p.root, "sessions")
+	for _, dir := range []string{p.root, sessionsDir} {
+		info, err := os.Lstat(dir)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("agy ACP store directory must be a real directory: %s", dir)
+		}
+	}
+	dirs, err := os.ReadDir(sessionsDir)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -274,10 +283,10 @@ func (p *Provider) deleteSession(ctx context.Context, owner string) error {
 	}
 	var failures []error
 	for _, dir := range dirs {
-		if !dir.IsDir() || !validID(dir.Name()) {
+		if !dir.IsDir() || dir.Type()&os.ModeSymlink != 0 || !validID(dir.Name()) {
 			continue
 		}
-		path := filepath.Join(p.root, "sessions", dir.Name())
+		path := filepath.Join(sessionsDir, dir.Name())
 		data, err := os.ReadFile(filepath.Join(path, "term-llm-state.json"))
 		if err != nil {
 			continue
@@ -297,6 +306,16 @@ func (p *Provider) removeSessionDir(ctx context.Context, path, id string) error 
 }
 
 func (p *Provider) removeSessionDirWithPolicy(ctx context.Context, path, id string, keepOnCleanError bool) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("agy ACP session path must be a real directory: %s", path)
+	}
 	release, err := filelock.TryLock(filepath.Join(path, "owner.lock"))
 	if err != nil {
 		return fmt.Errorf("stop the active agy safe-mode profile before deleting: %w", err)
@@ -351,11 +370,11 @@ func (p *Provider) cleanConversations(ctx context.Context, ids []string) error {
 	}
 	cmd, err := p.auxiliaryCommand(ctx, append([]string{"conversations", "clean", "-y"}, ids...)...)
 	if err != nil {
-		return err
+		return p.redactError(err)
 	}
 	cmd.Env = replaceHomeEnv(cmd.Env, filepath.Join(p.root, "home"), runtime.GOOS)
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("agy conversations clean: %w", err)
+		return p.redactError(fmt.Errorf("agy conversations clean: %w", err))
 	}
 	return nil
 }

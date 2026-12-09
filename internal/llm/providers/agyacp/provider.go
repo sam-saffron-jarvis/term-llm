@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,7 @@ type Provider struct {
 	turnMu          sync.Mutex
 	mu              sync.Mutex
 	model           string
+	route           LaunchRoute
 	env             map[string]string
 	root            string
 	state           providerState
@@ -57,33 +59,60 @@ type Provider struct {
 	timers    clock
 }
 
+// LaunchRoute prepares each command for an explicitly bound account. A route
+// owns the entire child environment; personal settings are never merged into it.
+type LaunchRoute interface {
+	Root() string
+	Prepare(ctx context.Context, args []string) (binary string, argv, env []string, err error)
+	Redact(text string) string
+}
+
 func New(model string, env map[string]string) (*Provider, error) {
+	return NewWithRoute(model, env, nil)
+}
+
+// NewWithRoute uses the supplied launch boundary for every agy command,
+// including disposable helpers. A nil route selects the personal profile.
+func NewWithRoute(model string, env map[string]string, route LaunchRoute) (*Provider, error) {
 	if err := ValidateEnvironment(env); err != nil {
 		return nil, err
 	}
 	if strings.ContainsAny(model, "\r\n") {
 		return nil, fmt.Errorf("agy-bin model contains a newline")
 	}
-	if _, err := inferenceEnv(env); err != nil {
-		return nil, err
+	if slices.Contains(effortLevels, strings.ToLower(strings.TrimSpace(model))) {
+		return nil, fmt.Errorf("agy-bin model %q is an effort level, not a model", model)
 	}
-	root, err := Root()
-	if err != nil {
-		return nil, err
+	var root string
+	if route != nil {
+		root = route.Root()
+	} else {
+		if _, err := inferenceEnv(env); err != nil {
+			return nil, err
+		}
+		var err error
+		root, err = Root()
+		if err != nil {
+			return nil, err
+		}
 	}
 	copyEnv := make(map[string]string, len(env))
 	for k, v := range env {
 		copyEnv[k] = v
 	}
-	p := &Provider{model: model, env: copyEnv, root: root, command: exec.Command, auxiliary: exec.CommandContext, timers: realClock{}}
+	p := &Provider{model: model, env: copyEnv, root: root, route: route, command: exec.Command, auxiliary: exec.CommandContext, timers: realClock{}}
 	p.outputBudget.Store(resultBudget)
 	return p, nil
 }
 func (p *Provider) Name() string {
-	if p.model == "" {
-		return "agy CLI ACP (safe)"
+	profile := "safe"
+	if p.route != nil {
+		profile = "credential proxy"
 	}
-	return "agy CLI ACP (safe, " + p.model + ")"
+	if p.model != "" {
+		profile += ", " + p.model
+	}
+	return "agy CLI ACP (" + profile + ")"
 }
 func (p *Provider) Credential() string { return "agy-bin" }
 func (p *Provider) Capabilities() core.Capabilities {
@@ -108,7 +137,7 @@ func (p *Provider) Stream(ctx context.Context, req core.Request) (core.Stream, e
 		return nil, err
 	}
 	if req.Ephemeral {
-		other, err := New(p.model, p.env)
+		other, err := NewWithRoute(p.model, p.env, p.route)
 		if err != nil {
 			return nil, err
 		}
@@ -185,13 +214,13 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 	if err := p.prepareBridge(req); err != nil {
 		return err
 	}
-	if !req.Ephemeral && !p.noTools && !p.legacyHintShown && legacyCacheExists() {
+	if !req.Ephemeral && !p.noTools && p.route == nil && !p.legacyHintShown && legacyCacheExists() {
 		p.legacyHintShown = true
 		_ = send.Send(core.Event{Type: core.EventPhase, Text: "Safe mode leaves legacy cached login copies untouched. Optional cleanup: term-llm agy-login --purge-legacy-copies"})
 	}
 	appendText := systemAppend(req)
 	if err := p.ensureProcess(ctx, req, appendText); err != nil {
-		return authError(err)
+		return p.processError(err)
 	}
 	proc := p.process
 	defer processes.idle(proc)
@@ -203,7 +232,7 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 		model = p.model
 	}
 	if err := p.configure(ctx, proc, model, req.ReasoningEffort); err != nil {
-		return err
+		return p.processError(err)
 	}
 	blocks, err := p.promptBlocks(req)
 	if err != nil {
@@ -227,7 +256,7 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 				return fmt.Errorf("persist rejected prompt: %w", saveErr)
 			}
 		}
-		return authError(err)
+		return p.processError(err)
 	}
 	if response.StopReason == "" {
 		return fmt.Errorf("agy ACP prompt response has no stop reason")

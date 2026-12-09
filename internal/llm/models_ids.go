@@ -42,10 +42,7 @@ var cachedProviderModels = map[string]func(string) []string{
 		return nil
 	},
 	"agy-bin": func(provider string) []string {
-		if ids := clibin.GetCachedAgyBinModels(); len(ids) > 0 {
-			return ids
-		}
-		return nil
+		return delegatedModelIDs(cachedAgyModels(nil), "")
 	},
 	"claude-bin": func(provider string) []string {
 		if ids := clibin.GetCachedClaudeBinModels(); len(ids) > 0 {

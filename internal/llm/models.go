@@ -396,7 +396,7 @@ func resolveProviderModelEntries(provider string) []ModelEntry {
 			return mergeLiveModelEntries(models, entries)
 		}
 	case "agy-bin":
-		if models := clibin.GetCachedAgyBinModelInfos(); len(models) > 0 {
+		if models := cachedAgyModels(nil); len(models) > 0 {
 			return mergeLiveModelEntries(models, entries)
 		}
 	}

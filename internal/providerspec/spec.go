@@ -374,10 +374,10 @@ var specs = []Spec{
 		Credential:  CredentialOAuth, APIKeyEnv: "CURSOR_API_KEY", Setup: "run cursor-agent login or set CURSOR_API_KEY",
 	},
 	{
-		Name: "agy-bin", FixedToolBridge: true, ModelListTimeoutSeconds: 45, CredentialLabel: "agy Antigravity login (no key needed)", Aliases: []string{"agy cli"}, Type: TypeAgyBin, HeaderPolicy: HeaderPolicyExternal, ModelListing: ModelListingAgyBin, Availability: AvailabilityAgyBin, Wizard: WizardSpec{Order: 8, Label: "Antigravity agy CLI - Google subscription", Hint: "install agy and complete its Antigravity login"},
+		Name: "agy-bin", FixedToolBridge: true, ModelListTimeoutSeconds: 45, CredentialLabel: "agy Antigravity login (no key needed)", Aliases: []string{"agy cli"}, Type: TypeAgyBin, HeaderPolicy: HeaderPolicyExternal, ModelListing: ModelListingAgyBin, Availability: AvailabilityAgyBin, Wizard: WizardSpec{Order: 8, Label: "Antigravity agy CLI - Google subscription", Hint: "install agy; use term-llm agy-login for a personal profile"},
 		Defaults:    []DefaultField{{"model", "gemini-3.6-flash-high"}, {"fast_model", "gemini-3.6-flash-low"}},
 		Description: "Antigravity subscription through the local agy CLI",
-		Credential:  CredentialOAuth, Setup: "install agy and complete its login",
+		Credential:  CredentialOAuth, Setup: "install agy; use term-llm agy-login or a shared-login proxy",
 	},
 	{
 		Name: "vibe-bin", FixedToolBridge: true, ModelListTimeoutSeconds: 90, CredentialLabel: "Mistral Vibe CLI sign-in (no key needed)", Aliases: []string{"vibe cli", "mistral vibe"}, Type: TypeVibeBin, HeaderPolicy: HeaderPolicyExternal, ModelListing: ModelListingVibeBin, Availability: AvailabilityVibeBin, Wizard: WizardSpec{Order: 18, Label: "Mistral Vibe CLI - Vibe subscription", Hint: "install Mistral Vibe and sign in with 'vibe'"},
@@ -425,7 +425,7 @@ var fields = []FieldSpec{
 	{Path: "env", Placeholder: map[string]any{}},
 	{Path: "headers", Placeholder: map[string]any{}},
 	{Path: "enable_hooks", Placeholder: false},
-	{Path: "safe", Placeholder: true, Description: "agy-bin: use the unmodified ACP harness without traffic interception (default true; defaults to false for proxy-bound configs; explicit true always wins)"},
+	{Path: "safe", Placeholder: true, Description: "agy-bin only: deprecated and ignored; the unmodified ACP harness is always used (false warns once)"},
 	{Path: "thinking_summaries", Placeholder: true, Description: "claude-bin: stream Claude's thinking summaries (default true); false keeps them hidden and Claude Code's experimental betas off"},
 	{Path: "use_websocket", Placeholder: false},
 	{Path: "use_previous_response_id", Placeholder: true, Description: "OpenAI Responses: use server-state continuation (default true)"},

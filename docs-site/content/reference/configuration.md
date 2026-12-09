@@ -1216,27 +1216,17 @@ token in `env` for interactive use. With the proxy block, the launcher replaces
 vendor credentials, cloud auth switches, proxy variables and `CLAUDE_CONFIG_DIR`
 regardless of `env` values, so do not set a vendor token alongside it.
 
-For Antigravity, `providers.<name>.safe` is an optional boolean accepted only
-with `type: agy-bin`. It is **true when unset**, except for shared-login proxy
-configurations where unset `safe` defaults to **false**; an explicit `safe: true`
-always wins (and refuses shared-login proxy bindings). `safe: true` selects the
-unmodified ACP harness, uses real HOME for inference, keeps agy's harness prompt,
-and isolates launch/customizations from the user's workspace using a validated
-neutral git root (`.git` only; git must be installed). It refuses
-shared-login proxies and wire audit; it never silently falls back to legacy.
-The setting is local-only and is never merged from discovered proxy profiles.
-Set `safe: false` to select the legacy implementation on non-proxy profiles.
+Antigravity (`type: agy-bin`) always runs `agy acp`. The local `safe` boolean
+is deprecated: omit it. `safe: true` is a no-op; `safe: false` warns once and
+also uses ACP. Other provider types reject this field. It is not merged from
+discovered proxy profiles.
 
-```yaml
-providers:
-  agy-bin:
-    type: agy-bin
-    # safe: true is the default for non-proxy profiles; set safe: false for legacy.
-```
-
-This mode is designed to comply with the Antigravity terms; not confirmed by
-Google. See [Antigravity safe mode](/reference/providers-and-models/#antigravity-safe-mode-default-acp)
-for the operating contract, login command, durable state paths and loss table.
+An unbound profile uses agy's own login and real HOME for inference. An
+explicit [shared-login binding](/guides/credential-proxy/#run-personal-antigravity-through-the-proxy)
+uses the same harness with a private HOME and the proxy's identity. Neither
+profile supports CLI wire audit or falls back to the removed legacy provider.
+See [Antigravity (ACP)](/reference/providers-and-models/#antigravity-acp) for
+login, storage, and the scope of the personal-profile compliance statement.
 
 `providers.<name>.env` values support the same resolution rules as other deferred config values:
 

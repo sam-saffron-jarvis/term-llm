@@ -202,9 +202,6 @@ exit 1
 	if !slices.Equal(cached, want) {
 		t.Fatalf("cached safe models = %v, want %v", cached, want)
 	}
-	if legacy := clibin.GetCachedAgyBinModels(); len(legacy) != 0 {
-		t.Fatalf("default safe listing contaminated legacy cache: %v", legacy)
-	}
 }
 
 func TestRunModelsQueriesConfiguredOllamaEndpoint(t *testing.T) {

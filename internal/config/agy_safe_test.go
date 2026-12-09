@@ -4,9 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/runtimeoutput"
 )
 
 func TestAgySafeCompatibilityAndProxyMerge(t *testing.T) {
@@ -26,37 +28,30 @@ func TestAgySafeCompatibilityAndProxyMerge(t *testing.T) {
 			t.Fatal("discovery changed local safe mode")
 		}
 	}
-	pc := ProviderConfig{Type: ProviderTypeAgyBin, Safe: &yes, ProxyBinding: "bound"}
+	pc := ProviderConfig{Type: ProviderTypeAgyBin, Safe: &yes, ProxyBinding: "https://proxy.example/work"}
 	for _, err := range []error{ValidateProviderCompatibility("work", &pc), pc.ResolveCredentials("work"), pc.ResolveForInference()} {
-		if err == nil || !strings.Contains(err.Error(), "safe: false") {
-			t.Fatalf("%v", err)
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	// Proxy-bound configs with unset safe default to legacy (false) and remain valid.
-	proxyDefault := ProviderConfig{Type: ProviderTypeAgyBin, ProxyBinding: "bound"}
-	if proxyDefault.AgySafeEnabled() {
-		t.Fatal("proxy-bound config with unset safe must default to false")
+}
+
+func TestRemovedAgyModeWarnsOnlyOnce(t *testing.T) {
+	warnLegacyAgy = sync.Once{}
+	log := t.TempDir()
+	closeLog, err := runtimeoutput.Start(log)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := ValidateProviderCompatibility("work", &proxyDefault); err != nil {
-		t.Fatalf("proxy-bound unset safe rejected: %v", err)
+	defer closeLog()
+	for _, value := range []bool{true, false, false} {
+		if err := ValidateProviderCompatibility("agy-bin", &ProviderConfig{Safe: &value}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Explicit safe: true always wins over proxy bindings.
-	if !pc.AgySafeEnabled() {
-		t.Fatal("explicit safe: true must win even when proxy-bound")
-	}
-	// Non-proxy configs default to safe: true, including nil receiver.
-	var nilPC *ProviderConfig
-	if !nilPC.AgySafeEnabled() || !(&ProviderConfig{Type: ProviderTypeAgyBin}).AgySafeEnabled() {
-		t.Fatal("non-proxy agy-bin must default to safe: true")
-	}
-	if (&ProviderConfig{Type: ProviderTypeAgyBin, Safe: &no}).AgySafeEnabled() {
-		t.Fatal("explicit safe: false must disable safe mode")
-	}
-	if (&ProviderConfig{Type: ProviderTypeAgyBin, Env: map[string]string{"TERM_LLM_AGY_PROXY_ROOT": "https://proxy.example.test/agy"}}).AgySafeEnabled() {
-		t.Fatal("env proxy root with unset safe must default to false")
-	}
-	if !(&ProviderConfig{Type: ProviderTypeAgyBin, Safe: &yes, Env: map[string]string{"TERM_LLM_AGY_PROXY_ROOT": "https://proxy.example.test/agy"}}).AgySafeEnabled() {
-		t.Fatal("explicit safe: true must win over env proxy root")
+	data, err := os.ReadFile(filepath.Join(log, "tui.log"))
+	if err != nil || strings.Count(string(data), "legacy mode was removed and ACP is used") != 1 {
+		t.Fatalf("warnings: %s (%v)", data, err)
 	}
 }
 
@@ -94,9 +89,6 @@ func TestAgySafeConfigLoadsOptInAndNilDefault(t *testing.T) {
 	omitted := cfg.Providers["omitted"]
 	if omitted.Safe != nil {
 		t.Fatal("nil default changed")
-	}
-	if !omitted.AgySafeEnabled() {
-		t.Fatal("omitted safe must default to true for non-proxy config")
 	}
 	if err := Save(cfg); err != nil {
 		t.Fatalf("Save: %v", err)

@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// Guard the provider's import boundary. Shared core already depends on config,
-// which links legacy proxy support elsewhere; safe code must never call it.
+// Guard the personal ACP implementation: only the injected launch route
+// may configure interception trust, routing, or the shared worker identity.
 func TestSafeImportGuard(t *testing.T) {
 	files, err := os.ReadDir(".")
 	if err != nil {
@@ -29,7 +29,7 @@ func TestSafeImportGuard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, forbidden := range []string{"agyproxy", "cliwire", "proxyclient", "mitmca"} {
+			for _, forbidden := range []string{"cliwire", "proxyclient", "mitmca", "llm/providers/agyacp/agybound"} {
 				prefix := "github.com/term-llm/term-llm/internal/" + forbidden
 				if path == prefix || strings.HasPrefix(path, prefix+"/") {
 					t.Fatalf("safe provider imports %s", path)

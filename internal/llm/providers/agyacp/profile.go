@@ -39,7 +39,7 @@ func Root() (string, error) {
 func ValidateEnvironment(extra map[string]string) error {
 	for _, key := range RefusedRouteEnvironmentNames() {
 		if strings.TrimSpace(os.Getenv(key)) != "" || hasEnvFold(extra, key) {
-			return fmt.Errorf("agy-bin safe mode refuses %s; remove it or explicitly configure safe: false", key)
+			return fmt.Errorf("agy-bin ACP refuses %s; unset it before starting agy", key)
 		}
 	}
 	return nil
@@ -58,12 +58,15 @@ func inferenceEnv(extra map[string]string) ([]string, error) {
 	}
 	for k, v := range extra {
 		key := strings.ToUpper(k)
+		if key == "TERM_LLM_AGY_PROXY_ROOT" {
+			return nil, fmt.Errorf("agy-bin %s requires a registered launch route", k)
+		}
 		if refusedProviderEnv(key) {
-			return nil, fmt.Errorf("agy-bin safe mode refuses environment override %s; use safe: false for legacy environment routing", k)
+			return nil, fmt.Errorf("agy-bin ACP refuses environment override %s", k)
 		}
 		// Environment is not another route to agy's configuration or login store.
 		if key == "SSH_CLIENT" || strings.HasPrefix(key, "XDG_") || strings.HasPrefix(key, "GEMINI_") || strings.HasPrefix(key, "AGY_") {
-			return nil, fmt.Errorf("agy-bin safe mode refuses environment override %s; use safe: false for legacy environment routing", k)
+			return nil, fmt.Errorf("agy-bin ACP refuses environment override %s", k)
 		}
 		values[k] = v
 	}
@@ -71,7 +74,7 @@ func inferenceEnv(extra map[string]string) ([]string, error) {
 	// Git environment selectors must not redirect agy's repository boundary away
 	// from neutral. This does not alter ambient HTTP/TLS network settings.
 	for key := range values {
-		if strings.HasPrefix(strings.ToUpper(key), "GIT_") {
+		if strings.HasPrefix(strings.ToUpper(key), "GIT_") || strings.EqualFold(key, "TERM_LLM_AGY_PROXY_ROOT") {
 			delete(values, key)
 		}
 	}
@@ -99,7 +102,7 @@ func privateDir(path string) error {
 }
 
 func prepareRoot(root string) error {
-	for _, path := range []string{root, filepath.Join(root, "home"), filepath.Join(root, "home", ".gemini"), filepath.Join(root, "home", ".gemini", "antigravity-cli"), filepath.Join(root, "sessions"), filepath.Join(root, "neutral")} {
+	for _, path := range []string{root, filepath.Join(root, "home"), filepath.Join(root, "home", ".gemini"), filepath.Join(root, "home", ".gemini", "antigravity-cli"), filepath.Join(root, "sessions"), filepath.Join(root, "locks"), filepath.Join(root, "neutral")} {
 		if err := privateDir(path); err != nil {
 			return fmt.Errorf("prepare safe-mode directory: %w", err)
 		}
@@ -154,12 +157,12 @@ func LoginCommand(ctx context.Context) (*exec.Cmd, error) {
 func (p *Provider) ReadUsage(ctx context.Context) ([]byte, error) {
 	cmd, err := p.auxiliaryCommand(ctx, "usage", "--json")
 	if err != nil {
-		return nil, err
+		return nil, p.redactError(err)
 	}
 	p.useAccountHome(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("agy usage: %w", err)
+		return nil, p.redactError(fmt.Errorf("agy usage: %w", err))
 	}
 	return out, nil
 }
@@ -167,7 +170,7 @@ func (p *Provider) ReadUsage(ctx context.Context) ([]byte, error) {
 // The catalog and quota subcommands have no --gemini-dir switch. On file-token
 // platforms their home directory must select the same agy-owned login as inference.
 func (p *Provider) useAccountHome(cmd *exec.Cmd) {
-	if runtime.GOOS != "darwin" {
+	if p.route != nil || runtime.GOOS != "darwin" {
 		cmd.Env = replaceHomeEnv(cmd.Env, filepath.Join(p.root, "home"), runtime.GOOS)
 	}
 }
@@ -197,17 +200,28 @@ entries:
 }
 
 func (p *Provider) auxiliaryCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
-	env, err := inferenceEnv(p.env)
-	if err != nil {
-		return nil, err
-	}
 	if err := prepareRoot(p.root); err != nil {
 		return nil, err
 	}
-	cmd := p.auxiliary(ctx, "agy", args...)
+	binary, argv, env, err := p.launch(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	cmd := p.auxiliary(ctx, binary, argv...)
 	cmd.Env = env
 	cmd.Dir = filepath.Join(p.root, "neutral")
 	return cmd, nil
+}
+
+func (p *Provider) launch(ctx context.Context, args []string) (string, []string, []string, error) {
+	if p.route != nil {
+		if err := ValidateEnvironment(p.env); err != nil {
+			return "", nil, nil, err
+		}
+		return p.route.Prepare(ctx, args)
+	}
+	env, err := inferenceEnv(p.env)
+	return "agy", args, env, err
 }
 
 func refusedProviderEnv(key string) bool {
@@ -223,9 +237,9 @@ func refusedProviderEnv(key string) bool {
 }
 
 // RefusedRouteEnvironmentNames exposes the boundary names for cross-package
-// compatibility guards without importing legacy proxy/wire packages here.
+// compatibility guards without importing wire-audit code here.
 func RefusedRouteEnvironmentNames() []string {
-	return []string{"TERM_LLM_AGY_PROXY_ROOT", "TERM_LLM_CLI_WIRE_TRACE"}
+	return []string{"TERM_LLM_CLI_WIRE_TRACE"}
 }
 func hasEnvFold(env map[string]string, key string) bool {
 	for k, v := range env {

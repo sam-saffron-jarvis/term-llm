@@ -6,6 +6,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
+	"github.com/term-llm/term-llm/internal/llm/providers/agyacp/agybound"
 	"github.com/term-llm/term-llm/internal/llm/providers/ollama"
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 )
@@ -88,14 +89,13 @@ func expandModelIDsForDiscovery(cfg *config.Config, provider string, ids []strin
 }
 
 func scopedDiscoveryCatalog(cfg *config.Config, provider string) ([]core.ModelInfo, bool) {
-	if SafeAgyConfigured(cfg, provider) {
-		return agyacp.CachedModels(), true
-	}
 	if catalog, _, delegated := DelegatedModelCatalog(cfg, provider); delegated {
 		return catalog, true
 	}
 	pc := providerConfigForCompletion(provider, false, cfg)
 	switch config.InferProviderType(provider, pc.Type) {
+	case config.ProviderTypeAgyBin:
+		return cachedAgyModels(&pc), true
 	case config.ProviderTypeOllama:
 		return cachedOllamaDiscoveryInfos(provider, pc), true
 	case config.ProviderTypeOpenCodeGo:
@@ -113,6 +113,22 @@ func scopedDiscoveryCatalog(cfg *config.Config, provider string) ([]core.ModelIn
 		return cachedOAuthDiscoveryInfos(provider, pc), true
 	}
 	return nil, false
+}
+
+func cachedAgyModels(pc *config.ProviderConfig) []core.ModelInfo {
+	root, err := pc.AgyProxyRoot()
+	if err != nil {
+		return nil
+	}
+	if root == "" {
+		return agyacp.CachedModels()
+	}
+	// A bound account reads only its own route-and-caller catalog.
+	store, err := agybound.StoreRoot(root)
+	if err != nil {
+		return nil
+	}
+	return agyacp.CachedModelsForKey(agyacp.BoundModelCacheKey(store))
 }
 
 func cachedOAuthDiscoveryInfos(provider string, pc config.ProviderConfig) []core.ModelInfo {

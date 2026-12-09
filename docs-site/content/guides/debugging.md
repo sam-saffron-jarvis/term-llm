@@ -99,7 +99,7 @@ term-llm chat --provider debug:compaction \
 
 ## Audit CLI provider wire traffic
 
-`claude-bin`, `grok-bin`, `cursor-bin`, and `agy-bin` delegate authenticated requests to local CLI binaries whose behavior can change independently of term-llm. Set `TERM_LLM_CLI_WIRE_TRACE` to enable an authenticated, loopback-only TLS audit proxy and capture the decrypted traffic sent by those binaries:
+`claude-bin`, `grok-bin`, and `cursor-bin` delegate authenticated requests to local CLI binaries whose behavior can change independently of term-llm. Set `TERM_LLM_CLI_WIRE_TRACE` to enable an authenticated, loopback-only TLS audit proxy and capture the decrypted traffic sent by those binaries:
 
 ```bash
 TRACE_ROOT="$(mktemp -d /tmp/term-llm-wire.XXXXXX)"
@@ -144,7 +144,9 @@ Claude and Grok generation calls are generally readable HTTP/1.1 JSON. Cursor's 
 
 Those files preserve the decoded protobuf bytes without rewriting them; `strings`, `rg -a`, or a protobuf wire decoder can inspect prompt, tool, skill, path, and continuation markers. The original HTTP/2 stream remains alongside them.
 
-`agy-bin` retains its mandatory request-filtering proxy, which keeps only term-llm's tools in agent requests and restores tool output that agy truncates. In audit mode that proxy is chained through the wire proxy, and its CA bundle trusts both ephemeral authorities. This preserves agy's fail-closed tool filtering while allowing the forwarded traffic and all other agy HTTPS connections to be captured. The specialized `TERM_LLM_AGY_PROXY_TRACE_FILE` described below remains useful when you specifically need agy's original request next to term-llm's filtered request.
+`agy-bin` does not support wire audit. Unset `TERM_LLM_CLI_WIRE_TRACE` and
+use `--debug` for ACP lifecycle and bridge diagnostics. This does not capture
+or rewrite model requests, including on shared-login proxy profiles.
 
 The audit proxy overrides inherited `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, and `NODE_EXTRA_CA_CERTS` **only in the audited CLI child**. Localhost remains excluded so CLI-to-term-llm MCP traffic does not loop through the proxy. An existing `SSL_CERT_FILE` is included in the generated bundle so private enterprise roots continue to work. The trace-root variable itself is removed from the child environment.
 
@@ -155,18 +157,6 @@ The audit proxy overrides inherited `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `N
 > ```
 
 A successful provider response proves that the observed request passed through the proxy, but this mode is an audit recorder rather than an OS network sandbox. It does not prevent a binary from opening an additional direct socket through a transport that ignores proxy environment variables. Compare expected generation requests with all destinations in `events.jsonl`, and investigate successful turns with no matching generation capture.
-
-## Trace agy-bin generation requests
-
-To inspect the exact generation payload that `agy` sends through term-llm's compatibility proxy, set `TERM_LLM_AGY_PROXY_TRACE_FILE` to a JSONL file in a private directory:
-
-```bash
-mkdir -m 700 /tmp/term-llm-agy-trace
-TERM_LLM_AGY_PROXY_TRACE_FILE=/tmp/term-llm-agy-trace/requests.jsonl term-llm chat --provider agy-bin
-rg 'output\.txt|brain/' /tmp/term-llm-agy-trace/requests.jsonl
-```
-
-Each record contains both `original_request` from agy and `forwarded_request` after term-llm restores tool output that agy truncated or spilled to private artifact files removes every tool declaration except term-llm's own `mcp_term-llm_*` tools, and strips agy harness chatter (tool-result timestamps, model-selection notices, and the restart notice on resumed conversations). The trace writer rejects symlink targets and creates the file with mode `0600`. It contains complete prompts and conversation content, so enable it only while diagnosing a problem and delete it afterward.
 
 ## Live voice diagnostics
 
