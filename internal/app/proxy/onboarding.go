@@ -50,7 +50,7 @@ func (s *Service) printStartup(out io.Writer, address string) {
 		adminURL = "http://" + address
 	}
 	fmt.Fprintf(out, "Proxy ready · %s\n", adminURL)
-	if s.opts.DebugPayloadDir != "" {
+	if status, _ := s.payloadDebugStatus(); status.Enabled {
 		fmt.Fprintln(out, "Debug capture on · raw payloads may contain secrets.")
 	}
 	if s.passkey == nil || s.passkey.store.CredentialCount() != 0 {

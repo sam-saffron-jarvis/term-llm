@@ -94,7 +94,7 @@ func (s *Service) clientProviders(w http.ResponseWriter, caller Caller, classifi
 			continue
 		}
 		routes := byProvider[id]
-		providers = append(providers, clientProviderInfo{id, family, routes, p.Client})
+		providers = append(providers, clientProviderInfo{id, family, routes, p.Client.Advertised()})
 		for _, r := range routes {
 			granted[r.Name] = id
 		}

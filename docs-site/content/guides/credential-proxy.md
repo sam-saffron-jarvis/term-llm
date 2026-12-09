@@ -1204,6 +1204,12 @@ administration; network/rate limits still matter. Protect machine traffic with T
 
 ## Forwarding behavior
 
+A provider's client config may list non-secret `headers` (for example
+`X-Discourse-AI-Site: sam`). The proxy adds them to every upstream request on
+that provider's routes and does not advertise them to clients. Route header
+substitutions win on a name clash; credential headers such as `Authorization`
+or `x-api-key` must be stored secrets on the route instead.
+
 Headers replace rather than append. Duplicate credentials are rejected. Client
 auth, cookies, forwarding/rewrite/proxy and hop-by-hop headers are stripped;
 upstream Host is fixed and Set-Cookie removed. Opaque bodies, escaped identifiers
@@ -1307,8 +1313,8 @@ Back up state before upgrading; a v11 proxy will not open v12 state for writes.
 Capture is **off by default**. Open **Debug** in the signed-in proxy UI to enable
 or disable it without restarting, and inspect captured request/response payloads.
 Enabling requires confirmation that raw data may contain secrets. Disabling stops
-capture, including active streams, without interrupting forwarding. Toggle changes
-apply only until restart; startup follows the CLI options.
+capture, including active streams, without interrupting forwarding. The toggle
+persists across restarts; `--debug-payload-dir` always starts with capture on.
 
 Without a directory flag, captures use `<state-dir>/debug-payloads`. To choose
 another private archive and start with capture enabled, keep your other startup
@@ -1375,8 +1381,8 @@ without interrupting proxy traffic. The request ledger is unaffected. The raw
 preview reads at most 64 KiB per page and indicates separately when a capture
 lost the tail. For a one-off larger capture, use `--debug-payload-max-bytes
 8388608` (8 MiB per body or direction); this does not restore data omitted from
-an existing capture. Disable capture after debugging. Restart without `--debug-payload-dir` to leave startup
-capture off.
+an existing capture. Disable capture after debugging; an enabled toggle stays on
+across restarts until you turn it off.
 
 ### What is and is not verified
 

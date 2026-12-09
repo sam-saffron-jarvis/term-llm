@@ -130,14 +130,9 @@ func Origin(raw string) (string, error) {
 	return (&url.URL{Scheme: u.Scheme, Host: net.JoinHostPort(host, strconv.Itoa(n))}).String(), nil
 }
 
-func forbiddenHeader(name string) bool {
-	switch strings.ToLower(name) {
-	case "host", "connection", "proxy-connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "content-length", "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "x-original-url", "x-rewrite-url", "cookie":
-		return true
-	}
-	return strings.HasPrefix(strings.ToLower(name), "x-term-llm-proxy-")
+func validHeader(h string) bool {
+	return httpguts.ValidHeaderFieldName(h) && !proxyprofile.ForbiddenUpstreamHeader(h)
 }
-func validHeader(h string) bool { return httpguts.ValidHeaderFieldName(h) && !forbiddenHeader(h) }
 func decodeConfig(data []byte) (Config, error) {
 	var c Config
 	if len(data) > maxConfig {
@@ -279,6 +274,11 @@ func compileWithDiscovery(c Config, revision int64, secrets map[string]material,
 		ar, err := compileRoute(r, secrets, &discovery)
 		if err != nil {
 			return nil, fmt.Errorf("route %s: %w", r.Name, err)
+		}
+		client := c.Providers[r.Provider].Client // static provider headers; route substitutions win
+		ar.headers = client.MergeUpstreamHeaders(ar.headers)
+		for i := range ar.rules {
+			ar.rules[i].headers = client.MergeUpstreamHeaders(ar.rules[i].headers)
 		}
 		s.routes = append(s.routes, ar)
 	}

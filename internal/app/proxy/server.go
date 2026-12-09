@@ -20,9 +20,11 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/adminauth"
+	"github.com/term-llm/term-llm/internal/app/proxy/copybuf"
 	"github.com/term-llm/term-llm/internal/app/proxy/nativeusage/poll"
 	"github.com/term-llm/term-llm/internal/modelsdev"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/proxyprofile"
 	"github.com/term-llm/term-llm/internal/secrettext"
 )
 
@@ -57,7 +59,7 @@ type Service struct {
 	adminHash         string
 	passkey           *proxyPasskeys
 	transport         *http.Transport
-	copyBuffers       *copyBufferPool
+	copyBuffers       *copybuf.Pool
 	slots             chan struct{}
 	active            sync.Map
 	sockets           sync.Map
@@ -129,14 +131,14 @@ func Open(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("load proxy admin API keys: %w", err), st.close())
 	}
-	s := &Service{store: st, opts: opts, adminHash: adminHash, copyBuffers: newCopyBufferPool(opts.MaxConcurrent), slots: make(chan struct{}, opts.MaxConcurrent), sessions: map[string]session{}, adminKeyUses: adminKeyRegistry{uses: keyUses}}
+	s := &Service{store: st, opts: opts, adminHash: adminHash, copyBuffers: copybuf.New(opts.MaxConcurrent), slots: make(chan struct{}, opts.MaxConcurrent), sessions: map[string]session{}, adminKeyUses: adminKeyRegistry{uses: keyUses}}
 	s.transport = &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext, DisableCompression: true, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: opts.MaxConcurrent, MaxResponseHeaderBytes: 1 << 20}
 	s.payloadDebug, err = openPayloadDebugger(opts)
 	if err != nil {
 		s.Close()
 		return nil, err
 	}
-
+	s.restorePayloadDebug()
 	if opts.Auth == "passkey" {
 		s.passkey, err = openProxyPasskeys(opts, adminHash)
 		if err != nil {
@@ -493,7 +495,7 @@ func stripHeaders(h http.Header, auth string) {
 	h.Del(auth)
 	for key := range h {
 		lower := strings.ToLower(key)
-		if forbiddenHeader(key) || lower == "authorization" || lower == "proxy-authorization" {
+		if proxyprofile.ForbiddenUpstreamHeader(key) || lower == "authorization" || lower == "proxy-authorization" {
 			h.Del(key)
 		}
 	}
