@@ -124,18 +124,16 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('heading', { name: 'Add a provider' })).toBeFocused();
     // The standalone proxy deliberately keeps its existing light palette.
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    const buttons = await page
-      .locator('.route-preset-choice, .route-preset-custom')
-      .evaluateAll((items) =>
-        items.map((item) => {
-          const rect = item.getBoundingClientRect();
-          return { x: rect.x, width: rect.width };
-        }),
-      );
-    expect(buttons).toHaveLength(1);
-    for (const button of buttons) {
-      expect(button.x).toBeCloseTo(buttons[0].x, 0);
-      if (page.viewportSize()!.width > 640) expect(button.width).toBeCloseTo(buttons[0].width, 0);
+    const picker = page.locator('.route-picker');
+    const relay = picker.getByRole('button', { name: 'Relay to an HTTPS API' });
+    const custom = picker.getByRole('button', { name: 'Custom endpoint' });
+    await expect(relay).toBeVisible();
+    await expect(custom).toBeVisible();
+    const bounds = (await picker.boundingBox())!;
+    for (const choice of [relay, custom]) {
+      const button = (await choice.boundingBox())!;
+      expect(button.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(button.x + button.width).toBeLessThanOrEqual(bounds.x + bounds.width);
     }
     await page.screenshot({ path: testInfo.outputPath(`proxy-${scheme}.png`), fullPage: true });
     await page.getByRole('button', { name: 'Custom endpoint', exact: true }).click();
@@ -2724,4 +2722,103 @@ test('Usage matrix keeps every quota window visible without a disclosure', async
   await expect(table.locator('details')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('quota-matrix.png'), fullPage: true });
+});
+
+test('creates a relay and approves an existing client with a header value', async ({ page }) => {
+  const caller = {
+    id: 'c_alice',
+    name: 'Alice',
+    created: 1,
+    grants: [] as string[],
+    revoked: false,
+    created_by: '',
+    external_id: '',
+  };
+  const current: ProxyState = { ...snapshot, callers: [caller] };
+  await page.route('http://proxy.test/_proxy/api/state', (route) =>
+    route.fulfill({ json: current }),
+  );
+  await page.route('http://proxy.test/_proxy/api/providers', async (request) => {
+    const data = request.request().postDataJSON();
+    expect(data).toMatchObject({
+      revision: 1,
+      name: 'forum',
+      family: 'relay',
+      value: 'synthetic-key',
+      route: {
+        upstream: 'https://forum.example.test',
+        local_prefix: '/forum/',
+        enabled: true,
+        allow: ['GET /t/*'],
+        client_values: ['Api-Username'],
+        caller_auth: { header: 'Api-Key', prefix: '' },
+        set_headers: { 'Api-Key': { secret: 'forum' } },
+      },
+    });
+    current.routes = [
+      {
+        ...data.route,
+        name: 'forum',
+        profile: '',
+        provider: 'forum',
+        serves: [],
+        allow_insecure_http: false,
+      },
+    ];
+    current.providers = [
+      {
+        id: 'forum',
+        label: 'forum',
+        family: 'relay',
+        routes: ['forum'],
+        status: 'green',
+        reason: '',
+      },
+    ];
+    current.revision++;
+    await request.fulfill({ status: 201, json: { revision: current.revision } });
+  });
+  await page.route('http://proxy.test/_proxy/api/callers', async (request) => {
+    expect(request.request().method()).toBe('PUT');
+    expect(request.request().postDataJSON()).toEqual({
+      id: caller.id,
+      revision: 2,
+      provider_changes: [
+        { id: 'forum', approved: true, client_values: { 'Api-Username': 'alice' } },
+      ],
+    });
+    current.revision++;
+    current.callers = [
+      { ...caller, grants: ['forum'], client_values: { forum: { 'Api-Username': 'alice' } } },
+    ];
+    await request.fulfill({ json: { ok: true } });
+  });
+  await page.goto('http://proxy.test/_proxy/?tab=routes');
+  await choosePreset(page, 'Relay to an HTTPS API');
+  await page.getByLabel('Relay name', { exact: true }).fill('forum');
+  await page.getByLabel('Upstream base URL', { exact: true }).fill('https://forum.example.test');
+  await page.getByLabel('Client token header', { exact: true }).selectOption('Api-Key');
+  await page.getByLabel('Upstream key header', { exact: true }).fill('Api-Key');
+  await page.getByLabel('Upstream key prefix', { exact: true }).fill('');
+  await page.getByLabel('Upstream key value', { exact: true }).fill('synthetic-key');
+  await page.getByLabel('Allow entries', { exact: true }).fill('GET /t/*');
+  await page.getByLabel('Per-client header names', { exact: true }).fill('Api-Username');
+  await page.getByRole('button', { name: 'Create relay', exact: true }).click();
+  const detail = await openProvider(page, 'forum');
+  await detail.getByText('Approve Alice', { exact: true }).click();
+  await detail.getByRole('textbox', { name: 'Api-Username', exact: true }).fill('alice');
+  await detail.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(detail.getByRole('heading', { name: /Clients with access/ })).toHaveText(
+    'Clients with access 1',
+  );
+  await detail.getByText('Connection instructions', { exact: true }).click();
+  const handoff = detail.locator('.relay-handoff');
+  await expect(handoff).toBeVisible();
+  await expect(handoff).toContainText('http://proxy.test/forum/');
+  await expect(handoff).toContainText('Api-Username: alice');
+  await expect(handoff).not.toContainText('synthetic-key');
+  await expect(detail.getByRole('heading', { name: 'Copy this token now' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
 });

@@ -470,7 +470,7 @@ func (s *Service) moneyAPI(w http.ResponseWriter, r *http.Request, path string) 
 func (s *Service) finalizeMoney(rec *Record, route Route) {
 	rec.Provider = route.Name
 	rec.SpeedTierBasis = requestSpeedTierBasis(rec.Usage, route)
-	input := MoneyInput{Billing: route.Billing, Provider: route.Name, UsageState: "unknown", RefusedBeforeDispatch: rec.Outcome == "denied"}
+	input := MoneyInput{Billing: route.Billing, Provider: route.Name, UsageState: "unknown", RefusedBeforeDispatch: rec.Outcome == "denied" || rec.Outcome == "rate_limited"}
 	if money := reportedVeniceMoney(rec, input); money != nil {
 		rec.Money = money
 		return

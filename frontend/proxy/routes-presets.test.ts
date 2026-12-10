@@ -166,7 +166,7 @@ it('opens one grouped picker from one Add provider button', () => {
   expect(getByRole(picker, 'heading', { name: 'Add a provider' })).toHaveFocus();
   expect(picker.querySelector('details')).toBeNull();
   expect([...picker.querySelectorAll('.route-preset-family h3')].map((h) => h.textContent)).toEqual(
-    ['Inference', 'Search', 'Embeddings'],
+    ['Inference', 'Search', 'Embeddings', 'Relay'],
   );
   expect(
     [...picker.querySelectorAll('.route-preset-family[aria-label="Inference"] h4')].map(

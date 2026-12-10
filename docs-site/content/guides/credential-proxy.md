@@ -46,8 +46,8 @@ grouping shows route names, so a multi-route provider such as `chatgpt` can
 appear as `chatgpt` and `chatgpt-backend`.
 Presets group routes that share a key or account: for example, Exa REST and Exa
 MCP are two routes of provider `exa`. Each provider belongs to one family:
-**Inference**, **Search**, **Media**, **Embeddings** or **Classification**. The
-family groups providers; it does not limit which features their routes serve.
+**Inference**, **Search**, **Media**, **Embeddings**, **Classification** or
+**Relay**. Non-relay routes can serve features across families.
 Search, media, embeddings and classification presets use their canonical
 provider names. Inference can have separately named providers such as
 `chatgpt-work`.
@@ -169,7 +169,114 @@ the latency. Upstream response bodies and credentials are never shown. The test
 follows the route's access policy: if `allow` doesn't permit listing models, the
 proxy says the route can't be tested automatically instead of bypassing the
 policy. The button appears for built-in inference providers with an enabled
-route. Search, media and custom routes don't have an automatic test.
+route. Search, media, custom and relay routes don't have an automatic test.
+
+## Relay any HTTPS API
+
+Hold a key for any service. Clients get their own revocable token; the proxy
+swaps it for your key on the way to one fixed host, for the requests you allow.
+A relay can serve GitHub, Discourse, or a private HTTPS API without a preset.
+Relays are not advertised in term-llm provider discovery. Use the service's own
+client or make HTTP requests directly to the relay mount.
+
+1. Open **Providers → Add provider → Relay to an HTTPS API**. Enter the
+   upstream URL, the header and optional prefix clients use for their tokens,
+   and the header, prefix and secret the proxy uses upstream. Add any fixed or
+   per-client headers, then enter the allowed methods and paths.
+2. In **Access**, approve an existing client or choose **New client**. For
+   per-client headers, enter one value for every declared name. Values are
+   stored with that client's approval, with no default or inheritance. Changing
+   a value re-approves the client without issuing a new token. Changing the set
+   of per-client header names or the client token header or prefix requires
+   fresh approvals.
+3. Share the base URL and token header shown in the connection instructions.
+   A new token is shown only once. The proxy sets the upstream API key and the
+   fixed and per-client headers; clients do not need to send those values.
+
+In **Connection → Dry run**, select a client and enter an HTTP method and
+path relative to the relay mount, such as `/t/123?sort=date`. The preview
+shows whether the request would be allowed, the matched entry, the upstream
+URL when available, and the managed headers with secrets redacted. It never
+contacts the upstream or consumes rate-limit capacity.
+
+### Relay restrictions
+
+- A relay owns a single route to one HTTPS origin, optionally with a fixed base
+  path. No query or fragment in the upstream URL, HTTP, DNS SRV, WebSocket,
+  subpath rules, trusted accounts, or term-llm client config.
+- At least one `allow` entry is required. Use `METHOD /prefix` for a literal
+  prefix, `METHOD =/exact` for one path, or `METHOD /prefix/*` for a safe suffix
+  below the slash. Unmatched requests are denied. `TRACE` and `CONNECT` are not
+  allowed. Redirects are refused; see [Forwarding behavior](#forwarding-behavior).
+- The proxy strips client-supplied values for managed headers before setting
+  its own and rejects duplicate values for those headers. Query parameters
+  named like a managed header (case-insensitive, with `-` treated as `_`) or
+  named `api_key` or `access_token` are rejected.
+- Relay responses override `Content-Security-Policy: sandbox`,
+  `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. The sandbox
+  gives rendered upstream pages an opaque origin, separate from the admin UI.
+- Optional `rate_limit_per_minute` limits each client on this route to
+  1–100000 requests per minute. Over-limit requests return `429` with
+  `Retry-After` and are not sent upstream. The limit is in memory and separate
+  from any quota imposed by the service on the shared key.
+- **Requests** records the matched allow entry's path pattern, such as `/t/*`
+  or `=/posts.json`, or `(denied)` if no entry matches, rather than the raw path.
+  Relays do not measure model usage or estimate spending.
+
+Use a narrowly scoped upstream key. Endpoints that mint credentials can let a
+client keep access after you revoke its proxy token. Path rules cannot see
+request bodies, so they cannot distinguish actions sent to the same GraphQL or
+RPC endpoint. The proxy does not rewrite absolute upstream URLs in responses;
+following one bypasses the proxy.
+
+### Discourse example
+
+Discourse accepts an `Api-Key` and an `Api-Username`. This operator YAML uses
+one fixed username, `relay-bot`, and only allows topic reads under `/t/` and
+posting to `/posts.json`. Give the upstream key only the permissions you intend
+to delegate.
+
+```yaml
+providers:
+  forum:
+    label: Discourse
+    family: relay
+routes:
+  - name: forum
+    provider: forum
+    local_prefix: /forum/
+    upstream: https://forum.example.com
+    enabled: true
+    caller_auth: {header: Api-Key}
+    set_headers:
+      Api-Key: {secret: forum-key}
+      Api-Username: {value: relay-bot}
+    allow:
+      - GET /t/*
+      - POST =/posts.json
+    rate_limit_per_minute: 30
+secrets:
+  forum-key:
+    file: /run/secrets/forum-key
+```
+
+For **Admin** YAML import, store the key under **Secrets** first and use
+`forum-key: {stored: forum-key}` under `secrets` instead of a file reference.
+Clients call `https://proxy.example.com/forum/t/123` with their proxy token in
+`Api-Key` (no prefix), not the upstream key.
+
+To use a different Discourse username for each client, replace the route's
+`set_headers` block with the following and add `client_values` at the same level
+as `set_headers`. Keep the other route fields unchanged:
+
+```yaml
+set_headers:
+  Api-Key: {secret: forum-key}
+client_values: [Api-Username]
+```
+
+In **Access**, enter each client's `Api-Username` and approve it. Missing
+values never fall back to the former fixed username.
 
 ## Run native Claude Code through the proxy
 
@@ -1014,7 +1121,7 @@ HTTP upstreams need explicit `allow_insecure_http: true`. Prefixes must be canon
 non-overlapping, non-root and end with `/`; admin/asset/health paths are reserved.
 There is no interpolation, command execution or body rewriting.
 
-Without `allow`, routes can grant all methods and relative paths under their
+On non-relay routes, omitting `allow` can grant all methods and relative paths under the
 upstream base, potentially including management APIs. Use narrow credentials.
 Plain entries such as `POST /responses` match by literal path prefix, not by
 segment or exact path. Use `POST =/responses` to match only the exact path
@@ -1215,6 +1322,9 @@ auth, cookies, forwarding/rewrite/proxy and hop-by-hop headers are stripped;
 upstream Host is fixed and Set-Cookie removed. Opaque bodies, escaped identifiers
 and raw queries pass through. Usage-enabled routes request identity encoding;
 unexpected encodings/extensions remain unmeasured. Redirects are never followed.
+Routes in `refuse` mode (including all relays) return `502` for upstream `301`,
+`302`, `303`, `307` and `308`. `304 Not Modified` passes through, including in
+`refuse` mode.
 Traversal, controls, absolute targets, CONNECT and unsupported upgrades are refused
 by ordinary forwarding. The constrained Claude Code and personal Antigravity
 tunnels above are separate CONNECT paths that intercept TLS only for their fixed

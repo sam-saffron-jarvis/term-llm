@@ -236,7 +236,7 @@ func (s *Service) adminAPI(w http.ResponseWriter, r *http.Request, path string, 
 	if s.payloadDebugAPI(w, r, path) {
 		return
 	}
-	if s.moneyAPI(w, r, path) || s.nativeUsageAPI(w, r, path) {
+	if s.moneyAPI(w, r, path) || s.nativeUsageAPI(w, r, path) || s.relayPreviewAPI(w, r, path) {
 		return
 	}
 	switch {
@@ -359,7 +359,7 @@ func (s *Service) state(w http.ResponseWriter, sess session) {
 		fail(w, 503, "Could not read request completion state")
 		return
 	}
-	callers, err := s.store.callers()
+	callers, err := listCallers(context.Background(), s.store.db, s.snap, "")
 	if err != nil {
 		fail(w, 503, "Could not read client state")
 		return

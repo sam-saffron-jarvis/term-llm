@@ -155,7 +155,7 @@ it('groups classification presets and finds TypeSafe by searching for Jev', () =
   expect(getByRole(picker, 'region', { name: 'Classification' })).toBeVisible();
   expect(
     [...picker.querySelectorAll('.route-preset-family h3')].map((node) => node.textContent),
-  ).toEqual(['Classification']);
+  ).toEqual(['Classification', 'Relay']);
   expect(getByRole(picker, 'button', { name: 'TypeSafe' })).toBeVisible();
   expect(getByRole(picker, 'button', { name: 'OpenAI Decisions' })).toBeVisible();
   expect(getByRole(picker, 'button', { name: 'Cloudflare Clef' })).toBeVisible();

@@ -10,6 +10,7 @@ import { routeForm } from './route-form';
 import { providerForm } from './provider-form';
 import { clientDefaults } from './provider-defaults';
 import { routePresetPicker } from './route-presets';
+import { relayForm } from './relay-form';
 
 /** Selection survives refreshes, which rebuild the whole view. */
 interface ProviderPreferences {
@@ -174,6 +175,13 @@ export function routesView(
             (preset) => {
               if (blocked()) return;
               const formContext = componentContext();
+              if (preset?.family === 'relay') {
+                composer.replaceChildren(
+                  card('New relay', relayForm(state, api, formContext, close)),
+                );
+                composer.querySelector('input')?.focus();
+                return;
+              }
               const manualForm = () =>
                 preset
                   ? card(

@@ -123,3 +123,27 @@ func EntryMatches(entry, method, path string) bool {
 	}
 	return strings.HasPrefix(path, prefix)
 }
+
+// MatchedEntry returns the most specific allowed entry, or the empty string.
+// Prefer exact matches, then the longest matched path (not counting '*').
+func MatchedEntry(allow []string, method, p string) string {
+	canonical := Canonical(p)
+	best, length := "", 0
+	for _, entry := range allow {
+		if !EntryMatches(entry, method, p) {
+			continue
+		}
+		_, pattern, _ := strings.Cut(entry, " ")
+		wildcard := strings.HasSuffix(pattern, "/*")
+		if !(canonical || wildcard && Safe(p)) {
+			continue
+		}
+		if strings.HasPrefix(pattern, "=") {
+			return entry
+		}
+		if n := len(strings.TrimSuffix(pattern, "*")); n > length {
+			best, length = entry, n
+		}
+	}
+	return best
+}

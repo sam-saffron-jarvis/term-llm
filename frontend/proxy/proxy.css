@@ -2886,3 +2886,33 @@ header .actions button {
     --request-label-width: 6.75rem;
   }
 }
+
+/* Relay form layouts reuse the shared route grid, fields, and legends. */
+.relay-error {
+  flex-basis: 100%;
+  color: var(--down);
+}
+
+.route-preset-relay {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.route-preset-relay small {
+  grid-column: 2;
+  white-space: normal;
+  text-align: left;
+}
+
+.route-access-panel .relay-fieldset {
+  flex: 1 0 100%;
+}
+
+.relay-access-tools {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.relay-handoff {
+  overflow-wrap: anywhere;
+}

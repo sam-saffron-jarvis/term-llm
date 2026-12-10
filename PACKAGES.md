@@ -36,6 +36,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/proxy/debugheaders` — produces bounded, redacted proxy HTTP header previews.
 - `internal/app/proxy/debugws` — renders bounded previews of proxy WebSocket captures.
 - `internal/app/proxy/deviceflow` — adapts provider OAuth device grants to session-owned proxy setup attempts.
+- `internal/app/proxy/forwardhttp` — implements HTTP request and response boundaries for the credential proxy.
 - `internal/app/proxy/grantscope` — fingerprints the upstream scope of proxy client approvals.
 - `internal/app/proxy/ledger` — commits proxy request and money-history row pairs together.
 - `internal/app/proxy/legacyconfig` — migrates stored credential-proxy configuration between schema versions.

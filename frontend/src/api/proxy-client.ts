@@ -72,6 +72,8 @@ export interface ProxyRoute {
   set_headers: Record<string, ProxyHeaderRule>;
   request_id_header?: string;
   rules?: ProxyRouteRule[];
+  client_values?: string[];
+  rate_limit_per_minute?: number;
 }
 export interface ProxyAdminRoute extends ProxyRoute {
   profile: string;
@@ -116,6 +118,7 @@ export interface ProxyCaller {
   last_used?: number;
   revoked: boolean;
   grants: string[];
+  client_values?: Record<string, ProxyClientValues>;
   created_by: string;
   external_id: string;
 }
@@ -216,7 +219,7 @@ export interface ProxyParsedProviderConfig {
 }
 
 export type ProxyProviderFamily =
-  'inference' | 'classification' | 'search' | 'media' | 'embeddings';
+  'inference' | 'classification' | 'search' | 'media' | 'embeddings' | 'relay';
 export type ProxyProviderStatus = 'green' | 'orange' | 'red' | 'grey';
 export type ProxyDefaultSlot =
   'search' | 'fetch' | 'image' | 'audio' | 'music' | 'transcription' | 'classify';
@@ -228,7 +231,7 @@ export interface ProxyStoredProvider {
   client?: ProxyProviderClientConfig;
 }
 
-export interface ProxyProviderCreate {
+interface ProxyPresetProviderCreate {
   name: string;
   label?: string;
   preset: string;
@@ -238,6 +241,38 @@ export interface ProxyProviderCreate {
     > & { profile: string })[];
   secret?: string;
   value?: string;
+}
+
+export type ProxyProviderCreate =
+  | ProxyPresetProviderCreate
+  | {
+      name: string;
+      label?: string;
+      family: 'relay';
+      route: Pick<
+        ProxyRoute,
+        'local_prefix' | 'upstream' | 'enabled' | 'caller_auth' | 'set_headers'
+      > &
+        Pick<ProxyRoute, 'allow' | 'client_values' | 'rate_limit_per_minute'>;
+      secret?: string;
+      value?: string;
+    };
+
+export type ProxyClientValues = Record<string, string>;
+
+export interface ProxyProviderApprovalChange {
+  id: string;
+  approved: boolean;
+  client_values?: ProxyClientValues;
+}
+
+export interface ProxyRelayPreview {
+  allowed: boolean;
+  reason?:
+    'query_rejected' | 'client_revoked' | 'needs_approval' | 'route_disabled' | 'policy_denied';
+  matched_entry?: string;
+  upstream_url?: string;
+  managed_headers: Record<string, string>;
 }
 
 export interface ProxyProvider {
@@ -830,6 +865,18 @@ export class ProxyClient {
   testProvider(name: string): Promise<ProxyProviderCheck> {
     return this.request(`providers/${encodeURIComponent(name)}/test`, 'POST', {});
   }
+  previewRelay(
+    name: string,
+    client_id: string,
+    method: string,
+    path: string,
+  ): Promise<ProxyRelayPreview> {
+    return this.request(`providers/${encodeURIComponent(name)}/preview`, 'POST', {
+      client_id,
+      method,
+      path,
+    });
+  }
   deleteProvider(revision: number, name: string): Promise<{ revision: number }> {
     return this.request(`providers/${encodeURIComponent(name)}`, 'DELETE', { revision });
   }
@@ -911,12 +958,18 @@ export class ProxyClient {
     name: string,
     providers: string[],
     revision: number,
+    client_values?: Record<string, ProxyClientValues>,
   ): Promise<{ token: string; caller: ProxyCaller }> {
-    return this.request('callers', 'POST', { name, providers, revision });
+    return this.request('callers', 'POST', {
+      name,
+      providers,
+      revision,
+      ...(client_values ? { client_values } : {}),
+    });
   }
   updateProviderApprovals(
     id: string,
-    changes: { id: string; approved: boolean }[],
+    changes: ProxyProviderApprovalChange[],
     revision: number,
   ): Promise<void> {
     return this.request('callers', 'PUT', { id, provider_changes: changes, revision });

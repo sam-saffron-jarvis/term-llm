@@ -180,7 +180,12 @@ func validateDiscoveryPayload(payload proxyDiscoveryPayload) (*proxyDiscoveryCat
 	routeOwners := make(map[string]string)
 	prefixes := make(map[string]bool)
 	profiles := make(map[string]string)
+	skipped := make(map[string]bool)
 	for _, p := range payload.Providers {
+		if p.Family == "relay" {
+			skipped[p.ID] = true
+			continue
+		}
 		if !proxyRouteName.MatchString(p.ID) || providerIDs[p.ID] {
 			return nil, fmt.Errorf("proxy provider discovery returned invalid or duplicate provider id %q", p.ID)
 		}
@@ -216,6 +221,9 @@ func validateDiscoveryPayload(payload proxyDiscoveryPayload) (*proxyDiscoveryCat
 		}
 	}
 	for slot, d := range payload.Defaults {
+		if skipped[d.Provider] && !providerIDs[d.Provider] {
+			continue
+		}
 		if _, exists := routeOwners[d.Route]; !exists || routeOwners[d.Route] != d.Provider {
 			return nil, fmt.Errorf("proxy discovery default for %q does not name a listed route of provider %q", slot, d.Provider)
 		}
