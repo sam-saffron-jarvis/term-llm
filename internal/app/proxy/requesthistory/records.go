@@ -6,13 +6,18 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/pathpolicy"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/requestmeta"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
 type Record struct {
-	RelayPath             bool                       `json:"relay_path,omitempty"`
+	LegacyRelayPath       bool                       `json:"relay_path,omitempty"` // Before Path stored the actual relay path.
+	Relay                 bool                       `json:"relay,omitempty"`
+	Rule                  string                     `json:"rule,omitempty"`
+	ClientValues          map[string]string          `json:"client_values,omitempty"`
+	Upstream              string                     `json:"upstream,omitempty"`
 	ResponseMeta          *usagetap.ResponseMetadata `json:"response_meta,omitempty"`
 	RequestMeta           *requestmeta.Metadata      `json:"request_meta,omitempty"`
 	Usage                 *usagetap.ObservedUsage    `json:"usage,omitempty"`
@@ -42,6 +47,28 @@ type Record struct {
 	TotalMS               int64                      `json:"total_ms"`
 	UpstreamID            string                     `json:"upstream_id"`
 	WebSocketConnectionID string                     `json:"websocket_connection_id,omitempty"`
+}
+
+// SetRelayMatch stores redacted metadata and returns the actual match for admission.
+func (r *Record) SetRelayMatch(origin, escapedPath string, allow []string, redact func(string) string) string {
+	r.Relay, r.Upstream, r.Rule = true, redact(origin), "(denied)"
+	entry := pathpolicy.MatchedEntry(allow, r.Method, escapedPath)
+	if entry != "" {
+		r.Rule = redact(entry)
+	}
+	return entry
+}
+
+// SetRelayClientValues snapshots approved header values after admission. It is
+// passed only grant slots, never caller headers or fixed substitutions.
+func (r *Record) SetRelayClientValues(values map[string]string, redact func(string) string) {
+	if len(values) == 0 {
+		return
+	}
+	r.ClientValues = make(map[string]string, len(values))
+	for name, value := range values {
+		r.ClientValues[name] = redact(value)
+	}
 }
 
 func Read(db *sql.DB, q url.Values, limit int) ([]Record, int64, error) {
@@ -76,7 +103,14 @@ func readRequestRecords(rows *sql.Rows, limit int) ([]Record, int64, error) {
 			return nil, 0, err
 		}
 		r.Seq = seq
-		if !r.RelayPath && !strings.HasPrefix(r.Path, "/") {
+		if r.LegacyRelayPath {
+			// Old relay records only kept the matched pattern. Never present it as the actual path.
+			r.Relay, r.LegacyRelayPath = true, false
+			r.Rule, r.Path = r.Path, ""
+			if r.Rule != "" && r.Rule != "(denied)" {
+				r.Rule = r.Method + " " + r.Rule
+			}
+		} else if !strings.HasPrefix(r.Path, "/") {
 			r.Path = "/" + r.Path
 		}
 		out = append(out, r)

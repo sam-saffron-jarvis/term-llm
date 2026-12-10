@@ -5,8 +5,11 @@ Status: implemented
 All 13 decisions, the admin UI, and the guide were verified against the code.
 `forwardhttp` uses `copybuf.Spool` to check late request trailers before
 forwarding; relay responses also suppress upstream informational headers.
-History and preview prefer an exact allow match, then the longest matching
-prefix. Malformed queries are rejected, and rate-limit edits preserve approvals;
+Decision 10 changed after user feedback: history now records the redacted
+actual path, plus the matched rule and applied per-client header values as
+separate metadata; older rows retain only their rule. History and preview
+prefer an exact allow match, then the longest matching prefix. Malformed
+queries are rejected, and rate-limit edits preserve approvals;
 dry run checks policy without consulting the rate-limit bucket. Rules and dry
 run live under **Connection**, YAML import/export under **Admin**, and adding or
 rotating keys for existing relays under **Secrets**. The connection editor
@@ -100,10 +103,11 @@ Mockups: `tmp/proxy-relay-mockup.html` (not committed).
 9. **Query-string credentials.** Relays reject (400) requests whose query has a
    parameter named like a managed header (lowercased, `-`→`_`) or one of
    `api_key`, `access_token`.
-10. **Request history for relays records the matched allow entry**, not the
-    raw path: `Path` is the matched entry's path pattern (e.g. `/t/*`,
-    `=/posts.json`) or `(denied)` when nothing matches. Decide the match before
-    the ledger row is written. Non-relay routes are unchanged.
+10. **Request history for relays records the actual redacted path.** Keep the
+    matched allow entry or `(denied)` separately, record only applied per-client
+    values (redacting recognized secrets), and display HTTP/transfer details
+    instead of inference metrics. The original rule-only history did not provide
+    enough context to identify API calls. Non-relay routes are unchanged.
 11. **Per-client rate limit**: optional `rate_limit_per_minute` (1–100000) on
     relay routes. In-memory, keyed by caller ID + route, fixed 60 s token
     bucket. Over-limit requests get 429 with `Retry-After`, are not

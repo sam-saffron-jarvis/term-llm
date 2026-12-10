@@ -93,6 +93,6 @@ export function relayHandoff(
         ]
       : []),
   );
-  details.className = 'relay-handoff';
+  details.className = 'relay-handoff wrap-anywhere';
   return details;
 }

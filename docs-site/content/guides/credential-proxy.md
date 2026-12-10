@@ -219,9 +219,15 @@ contacts the upstream or consumes rate-limit capacity.
   1–100000 requests per minute. Over-limit requests return `429` with
   `Retry-After` and are not sent upstream. The limit is in memory and separate
   from any quota imposed by the service on the shared key.
-- **Requests** records the matched allow entry's path pattern, such as `/t/*`
-  or `=/posts.json`, or `(denied)` if no entry matches, rather than the raw path.
-  Relays do not measure model usage or estimate spending.
+- **Requests** shows the actual request path (redacted and capped at 2 KiB,
+  without the query) and the matched allow rule separately. The UI includes
+  the local mount in both; the exported path and rule are relative to that mount.
+  When no rule matches, the UI shows that the request was denied. It also shows
+  the per-client header values applied after admission, with recognized secrets redacted. These are
+  the values in the approval at request time, not arbitrary request headers.
+  Older relay records contain only the rule; their original paths cannot be
+  recovered, and path filters still match the patterns stored in those rows.
+  Relay details show HTTP and transfer metadata, not model usage or pricing.
 
 Use a narrowly scoped upstream key. Endpoints that mint credentials can let a
 client keep access after you revoke its proxy token. Path rules cannot see
@@ -1044,8 +1050,10 @@ once a second using the applied filters. Unchanged results stay in place, and
 changes wait while you inspect a request. Older pages and hidden tabs do not poll.
 JSON export uses the applied query and includes
 up to 1,000 matching metadata records, never bodies, query strings, arbitrary
-headers or secret values. Admission commits before dispatch; incomplete outcomes
-remain unknown. Requests default to 30-day retention; financial history is separate.
+headers or secret values. For relays, this includes the redacted path, matched
+rule, and redacted per-client header values applied by the proxy. Admission
+commits before dispatch; incomplete outcomes remain unknown. Requests default
+to 30-day retention; financial history is separate.
 Path redaction cannot detect arbitrary secrets: avoid sensitive path identifiers.
 
 ### Request insights

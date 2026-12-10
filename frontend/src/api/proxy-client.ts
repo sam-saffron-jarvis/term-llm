@@ -518,6 +518,10 @@ export interface ProxyResponseMetadata {
   web_fetch_requests?: number;
 }
 export interface ProxyRequest {
+  relay?: boolean;
+  rule?: string;
+  client_values?: ProxyClientValues;
+  upstream?: string;
   request_meta?: ProxyRequestMetadata;
   response_meta?: ProxyResponseMetadata;
   usage?: ProxyObservedUsage;

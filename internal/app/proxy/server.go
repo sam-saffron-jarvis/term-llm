@@ -22,7 +22,6 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/forwardhttp"
 	"github.com/term-llm/term-llm/internal/app/proxy/grantscope"
 	"github.com/term-llm/term-llm/internal/app/proxy/nativeusage/poll"
-	"github.com/term-llm/term-llm/internal/app/proxy/pathpolicy"
 	"github.com/term-llm/term-llm/internal/modelsdev"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
 	"github.com/term-llm/term-llm/internal/secrettext"
@@ -361,17 +360,11 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request) {
 	peer, _, _ := net.SplitHostPort(r.RemoteAddr)
 	path := strings.TrimPrefix(r.URL.EscapedPath(), ar.LocalPrefix)
 	started := time.Now()
-	var label, entry string
+	rec := Record{App: s.redactPath(boundedAttribution(r.Header.Get("X-Term-LLM-Proxy-App")), token, snap), ID: id, Started: started.UnixMilli(), CallerID: caller.ID, CallerName: caller.Name, Tag: caller.Tag, Route: ar.Name, Revision: snap.revision, Method: r.Method, Path: s.redactPath("/"+path, token, snap), LocalPrefix: ar.LocalPrefix, Peer: peer, Outcome: "unknown"}
+	var entry string
 	if ar.relay {
-		entry = pathpolicy.MatchedEntry(ar.Allow, r.Method, "/"+path)
-		_, label, _ = strings.Cut(entry, " ")
-		if label == "" {
-			label = "(denied)"
-		}
-	} else {
-		label = s.redactPath("/"+path, token, snap)
+		entry = rec.SetRelayMatch(ar.origin, "/"+path, ar.Allow, s.relayHistoryRedactor(token, snap))
 	}
-	rec := Record{RelayPath: ar.relay, App: s.redactPath(boundedAttribution(r.Header.Get("X-Term-LLM-Proxy-App")), token, snap), ID: id, Started: started.UnixMilli(), CallerID: caller.ID, CallerName: caller.Name, Tag: caller.Tag, Route: ar.Name, Revision: snap.revision, Method: r.Method, Path: label, LocalPrefix: ar.LocalPrefix, Peer: peer, Outcome: "unknown"}
 	rec.Money = pendingRequestMoney(ar.Route.Billing)
 	if err = s.store.start(r.Context(), &rec); err != nil {
 		s.mu.RUnlock()
@@ -401,6 +394,7 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request) {
 			s.finishRefusal(w, ar, &rec, started, status, outcome, message)
 			return
 		}
+		rec.SetRelayClientValues(values, s.relayHistoryRedactor(token, snap))
 	} else if !s.routePolicyAllows(ar, r.Method, "/"+path) {
 		s.finishRefusal(w, ar, &rec, started, 403, "denied", "route policy denied request")
 		return
