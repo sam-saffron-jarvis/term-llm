@@ -21,6 +21,7 @@ type responsesStreamEventHandler struct {
 	lastUsage                      *Usage
 	terminationReason              string
 	hasFinalAnswer                 bool
+	hasRefusal                     bool
 	outputItems                    []ResponsesInputItem
 	replayItems                    []ProviderReplayItem
 	replayItemHeaders              []responsesOutputItemHeader
@@ -556,7 +557,8 @@ func (h *responsesStreamEventHandler) handleMessageDone(ctx responsesEventContex
 		var text string
 		if content.Type == "output_text" && content.Text != "" {
 			text, streamedText = responsesDoneTextSuffix(streamedText, content.Text)
-		} else if content.Type == "refusal" && content.Refusal != "" {
+		} else if content.Type == "refusal" {
+			h.hasRefusal = true
 			text = content.Refusal
 		}
 		if text != "" {
@@ -676,7 +678,13 @@ func (h *responsesStreamEventHandler) reconcileTerminalFinals(ctx responsesEvent
 		} `json:"response"`
 	}
 	for i, item := range items {
-		if !item.isFinalAnswer() || !h.rootMessageVisible(i, item) {
+		if item.Type != "message" || !h.rootMessageVisible(i, item) {
+			continue
+		}
+		for _, content := range item.ContentKinds {
+			h.hasRefusal = h.hasRefusal || content.Type == "refusal"
+		}
+		if !item.isFinalAnswer() {
 			continue
 		}
 		h.hasFinalAnswer = true
@@ -925,5 +933,9 @@ func (h *responsesStreamEventHandler) Finish(send eventSender) error {
 	if err := h.emitFinalItems(send); err != nil {
 		return err
 	}
-	return send.Send(Event{Type: EventDone, TerminationReason: h.terminationReason, HasFinalAnswer: h.hasFinalAnswer})
+	reason := h.terminationReason
+	if h.hasRefusal {
+		reason = "refusal"
+	}
+	return send.Send(Event{Type: EventDone, TerminationReason: reason, HasFinalAnswer: h.hasFinalAnswer})
 }

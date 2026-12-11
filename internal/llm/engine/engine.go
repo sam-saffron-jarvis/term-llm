@@ -145,6 +145,7 @@ type Engine struct {
 	onUsageCheckpoint UsageCheckpointCallback
 	// onCompaction is called after context compaction completes.
 	onCompaction           CompactionCallback
+	stallGuard             StallGuardOptions // protected by callbackMu
 	callbackMu             sync.RWMutex
 	steeringTransition     *SteeringTransition
 	steeringTransitionDone chan struct{}

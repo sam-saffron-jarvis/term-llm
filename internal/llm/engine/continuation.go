@@ -49,7 +49,7 @@ func (e *Engine) waitActualTools() {
 // resumePending executes only the still-undispatched suffix. The assistant that
 // requested these calls is already in the checkpoint and must not be re-emitted
 // or appended a second time.
-func (e *Engine) resumePending(ctx context.Context, req *core.Request, resume *core.Continuation, send corestream.Sender, callback TurnCompletedCallback) (finishStatus, error) {
+func (e *Engine) resumePending(ctx context.Context, req *core.Request, resume *core.Continuation, send corestream.Sender, callback TurnCompletedCallback, stallGuard *stallGuardRunState) (finishStatus, error) {
 	if len(resume.Pending) == 0 {
 		return notFinishing, nil
 	}
@@ -73,6 +73,7 @@ func (e *Engine) resumePending(ctx context.Context, req *core.Request, resume *c
 	if err != nil {
 		return notFinishing, err
 	}
+	stallGuard.observeToolResults(results...)
 	for i := range results {
 		for j := range results[i].Parts {
 			result := results[i].Parts[j].ToolResult

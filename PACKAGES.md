@@ -228,6 +228,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session/authordb` — owns the additive display-attribution schema and batched directory queries.
 - `internal/session/branchtree` — defines and orders the persisted conversation fork tree.
 - `internal/session/cacherouting` — owns the sessions.cache_routing_id schema and SQL: the provider prompt-cache routing ID that forks inherit and compaction replaces.
+- `internal/session/countdb` — owns the triggers that maintain sessions.message_count.
 - `internal/session/modelevidence` — owns SQL for a session's observed model selection and context window.
 - `internal/session/notificationdb` — implements durable logical-turn ownership and fenced notification delivery on the session SQLite transaction.
 - `internal/session/searchindex` — owns the frozen visible-message predicate and covering index for session search.
@@ -244,6 +245,8 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/sqlitedriver` — registers the platform's database/sql "sqlite" driver.
 - `internal/sqlitefts` — turns user search text into safe FTS5 MATCH expressions.
 - `internal/sqliteutil` — provides SQLite migration, introspection and schema-signature helpers.
+- `internal/stallguard` — classifies ambiguous model stops for the engine's stall guard.
+- `internal/stallguard/configured` — lazily constructs a stall-guard gate from application configuration.
 - `internal/subagentview` — reconstructs immutable completed subagent presentation from the durable parent spawn_agent result and child session transcript.
 - `internal/termhost` — publishes the visible chat lifecycle to terminal hosts.
 - `internal/termimage` — renders images for kitty, iTerm, sixel and ANSI terminals.

@@ -85,6 +85,7 @@ func (c *runCompactionController) apply(result *CompactionResult) bool {
 		return false
 	}
 	result.NewMessages = restoreToolDiscoveryReplay(result.NewMessages, collectToolDiscoveryReplay(c.req.Messages))
+	result.NewMessages = preservePendingStallGuardNudge(result.NewMessages, c.req.Messages)
 	if err := c.engine.PrepareCompactionContext(c.ctx, c.req.SessionID, c.req.Tools, result); err != nil {
 		runtimeoutput.Warn("compaction plan restoration failed; continuing without it", "error", err)
 	}
@@ -250,7 +251,7 @@ func (c *runCompactionController) beforeTurn() error {
 	if c.config == nil || !c.eligible(c.req.Messages) {
 		return nil
 	}
-	softReached := !c.softInjected && len(c.req.Tools) > 0 && c.softReached(c.req.Messages)
+	softReached := !c.softInjected && !pendingStallGuardNudge(c.req.Messages) && len(c.req.Tools) > 0 && c.softReached(c.req.Messages)
 	// Providers that execute tools inside their stream must use the isolated
 	// helper, even at the soft threshold, rather than a tool-enabled brief.
 	if c.hardReached(c.req.Messages) || (softReached && c.engine.provider.Capabilities().InlineToolLoop) {

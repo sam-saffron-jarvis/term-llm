@@ -354,6 +354,10 @@ The index below follows the canonical config schema. A dash means no default or 
 | `tools.grep_rerank.threshold` | number | `0.5` | — |
 | `tools.grep_rerank.timeout_ms` | integer | `2000` | — |
 | `tools.grep_rerank.max_candidates` | integer | `150` | — |
+| `stall_guard.provider` | string | — | — |
+| `stall_guard.timeout_ms` | integer | `2000` | — |
+| `stall_guard.threshold` | number | `0.2` | — |
+| `stall_guard.max_nudges` | integer | `1` | — |
 | `tool_discovery.mode` | string | `auto` | — |
 | `tool_discovery.strategy` | string | `auto` | — |
 | `tool_discovery.threshold` | integer | `24` | — |
@@ -450,7 +454,7 @@ classify:
 - **Images:** every provider accepts `classify --image`. For `typesafe`-type providers, `images` selects the wire format: `assets` (default) for TypeSafe's experimental assets map, with the `TypeSafe-Danger-Zone-Images` header added to image requests only, or `inline` for an `images` array of data URLs on compatible self-hosted servers. Other values, and `images` on other types, are rejected.
 - **Overrides:** `--provider/-p` replaces `classify.default_provider`; `--model`, `--base-url`, and `--timeout` override one run.
 
-Other commands call a classification provider only when `guardian.backend: classify` or `live.control_plane: classify` is set, or when the `grep` tool is called with its `intent` parameter and [intent reranking](/reference/built-in-tools/#intent-based-grep-reranking) is available. State and questions are sent to the configured endpoint; see the [privacy guidance](/guides/classify/#privacy).
+Other commands call a classification provider only when `guardian.backend: classify` or `live.control_plane: classify` is set, or when the `grep` tool is called with its `intent` parameter and [intent reranking](/reference/built-in-tools/#intent-based-grep-reranking) is available, or the [stall guard](#stall-guard) classifies an ambiguous stop. State and questions are sent to the configured endpoint; see the [privacy guidance](/guides/classify/#privacy).
 
 Grep intent reranking is controlled by `tools.grep_rerank` and is on by default, but it only takes effect when the selected classify provider has usable credentials:
 
@@ -465,6 +469,35 @@ tools:
 ```
 
 An unknown `provider` name does not fail config loading; it leaves reranking unavailable. Out-of-range numeric values are rejected.
+
+### Stall guard
+
+The stall guard is off by default. Opt in for a provider or individual model to recover turns that stop without an answer or promise another action after doing tool work. It never nudges a first reply without tool work, an explicitly final empty answer, or a response that ends by asking the user a question. A notice asks the model to continue only if it already intended to; it conveys no user approval or new permission. The guard needs room for another tool call and its follow-up, and it will not nudge twice without tool work in between.
+
+```yaml
+stall_guard:           # shared settings; this block does not enable anything
+  provider: ""         # classify provider; empty uses classify.default_provider
+  timeout_ms: 2000     # classifier deadline (1–10000 ms)
+  threshold: 0.2       # nudge if the probability the turn is complete is at or below this (0–1)
+  max_nudges: 1        # per run (1–3)
+
+providers:
+  opencode-go:
+    stall_guard:
+      enabled: true    # models inherit this unless they opt out
+    models:
+      - id: kimi-k3.1-pro
+        stall_guard:
+          threshold: 0.35
+          max_nudges: 2
+      - id: glm-5.3
+        stall_guard:
+          enabled: false
+```
+
+Each setting resolves independently: model override, then provider override, then the shared default. Reasoning-effort variants (for example `gpt-5.2-high`) inherit the base model's entry unless an entry names the variant itself. The policy and limit come from the model that produced the stop, while the nudge count is shared across the run. Enabling the guard for a provider that runs its own tool loop, such as `claude-bin`, `grok-bin`, or `agy-bin`, has no effect yet.
+
+If the classify provider is unknown or has no usable credentials, the guard can still nudge non-final turns with no visible text, but accepts ambiguous nonempty stops. Classifier errors and timeouts also accept the stop. The classify endpoint receives **excerpts of the user request and the assistant's stopping turn**, plus limited tool and plan metadata. Only enable this if sending that data to the endpoint is authorized. See [classification privacy](/guides/classify/#privacy).
 
 ## Provider model restrictions
 

@@ -189,6 +189,10 @@ When the `grep` tool is called with `intent`, the intent text, the search patter
 
 The built-in `grep` tool is a classification consumer. When a classify provider is usable, `grep` gains an optional `intent` parameter, and each intent search scores its candidate matches with a classify call and returns the relevant ones first. It is configured under `tools.grep_rerank` (see [Configuration](/reference/configuration/#classification)) and uses `tools.grep_rerank.provider`, falling back to `classify.default_provider`. Set `tools.grep_rerank.enabled: false` to turn it off. Details are in [Intent-based grep reranking](/reference/built-in-tools/#intent-based-grep-reranking).
 
+## Stall guard
+
+When [enabled for the stopping provider or model](/reference/configuration/#stall-guard), the stall guard can ask a classifier whether a text-only stop after tool work looks unfinished. The state includes up to the first 1,500 characters of the current user request, the last 1,500 characters of assistant text, the full assistant text length, the tool count and last tool name/error status, and any open plan steps. It does not include tool arguments, outputs, or reasoning traces. Truncation is not redaction: see [Privacy](#privacy) before enabling it. Empty non-final stops and questions are handled locally and do not send a classification request.
+
 ## Images
 
 Every provider can evaluate images; for TypeSafe see [TypeSafe images](#typesafe-images). Repeat `--image` to attach PNG, JPEG, GIF, or WebP files, or `data:image/...;base64,` URLs (Clef does not accept GIF; TypeSafe accepts only PNG and JPEG). Hosted image URLs are not supported by either API. Text state is optional when an image is given:

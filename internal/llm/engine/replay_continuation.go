@@ -37,7 +37,8 @@ func (c *engineTurnCompletion) replayDisposition() replayDisposition {
 func (e *Engine) settleTextResponse(c *engineTurnCompletion, req *core.Request, msg core.Message) error {
 	replay := c.replayDisposition()
 	canContinue := c.attempt < c.maxTurns-1
-	advance := canContinue && (replay == replayProbe || replay == replayToolWork)
+	nudgeBudget := e.reviewStallStop(c, req, replay)
+	advance := nudgeBudget > 0 || (canContinue && (replay == replayProbe || replay == replayToolWork))
 	if len(msg.Parts) > 0 {
 		if !advance {
 			c.compaction.maybeAfterResponse([]core.Message{msg})
@@ -66,8 +67,13 @@ func (e *Engine) settleTextResponse(c *engineTurnCompletion, req *core.Request, 
 	if len(msg.Parts) > 0 {
 		req.Messages = append(req.Messages, msg)
 	}
-	if err := appendTurnSteering(c.ctx, c.send, req, c.turnCallback, c.attempt, steering); err != nil {
+	if err := appendTurnSteering(c.ctx, c.send, req, c.turnCallback, c.attempt, steering, c.stallGuard); err != nil {
 		return err
+	}
+	if len(steering) == 0 && nudgeBudget > 0 {
+		if err := appendStallGuardNudge(c, req, nudgeBudget); err != nil {
+			return err
+		}
 	}
 	if err := e.applyPendingRequestModelSwitch(c.ctx, req, c.send, c.runID, c.modelSwitchOrdinal, c.attempt+1); err != nil {
 		return err

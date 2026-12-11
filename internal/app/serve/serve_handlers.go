@@ -1466,7 +1466,7 @@ func (s *serveServer) sessionMessageEntryForMessage(msg *session.Message, index 
 	// provider context rather than human-authored transcript rows. Path notes
 	// are explicitly marked and expose only their display text/provenance.
 	pathNote, isPathNote := msg.PathNoteProvenance()
-	if msg.Role == core.RoleSystem || (msg.Role == core.RoleDeveloper && !isPathNote) || msg.IsGoalSteering() {
+	if msg.Role == core.RoleSystem || (msg.Role == core.RoleDeveloper && !isPathNote) || msg.IsHiddenHarnessPrompt() {
 		return sessionMessageEntry{}, false
 	}
 	entryRole := string(msg.Role)

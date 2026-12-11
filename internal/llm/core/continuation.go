@@ -22,6 +22,7 @@ const (
 // contain completed history; Pending contains only calls not yet dispatched.
 // Tool results in Messages are never fed back through the tool executor.
 type Continuation struct {
+	StallGuard       *StallGuardCheckpoint `json:",omitempty"`
 	PendingMetrics   TurnMetrics
 	BaseMessageCount int
 	DiscardPartial   bool
@@ -30,6 +31,18 @@ type Continuation struct {
 	Pending          []ToolCall
 	ProviderState    []byte
 	Interrupted      bool
+}
+
+// StallGuardCheckpoint retains run evidence when compaction has removed the
+// original prompt, outcomes or notices from the active continuation history.
+type StallGuardCheckpoint struct {
+	UserRequest         string
+	ToolsSinceUser      int
+	ToolsThisRun        int
+	LastToolName        string
+	LastToolError       bool
+	NudgesUsed          int
+	NudgedSinceLastTool bool
 }
 
 // CommittedText is the completed assistant prefix of this invocation, excluding

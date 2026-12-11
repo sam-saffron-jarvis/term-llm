@@ -43,6 +43,7 @@ type engineTurnRecovery struct {
 	finish                                     *finishStatus
 	recoveryCompleted                          *bool
 	sendDone                                   func() error
+	stallGuard                                 *stallGuardRunState
 }
 
 // advanceCommittedTurn records the boundary before callbacks or any subsequent
@@ -252,6 +253,7 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 	if err != nil {
 		return false, err
 	}
+	r.stallGuard.observeToolResults(toolResults...)
 
 	finish = max(finish, batchFinish)
 

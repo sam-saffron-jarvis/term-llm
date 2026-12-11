@@ -1142,7 +1142,7 @@ func (s *SQLiteStore) UndoLastUserTurn(ctx context.Context, sessionID string, ex
 	var targetID int64
 	var targetSeq int
 	var userText string
-	realUserPredicate := realUserMessageSQL("", s.hasMessageCompactionTail)
+	realUserPredicate := realUserMessageSQL("", s.hasMessageCompactionTail) + " AND " + notStallGuardNudgeSQL("")
 	err = conn.QueryRowContext(ctx, `
 		SELECT id, sequence FROM messages
 		WHERE session_id = ? AND sequence >= ? AND `+realUserPredicate+`
@@ -1812,7 +1812,7 @@ func (s *SQLiteStore) GetLatestVisibleMessageID(ctx context.Context, sessionID s
 	err := s.queryDB().QueryRowContext(ctx, `
 		SELECT id
 		FROM messages
-		WHERE session_id = ? AND role IN (?, ?)`+compactionTailClause+`
+		WHERE session_id = ? AND role IN (?, ?) AND `+notStallGuardNudgeSQL("")+compactionTailClause+`
 		ORDER BY sequence DESC, id DESC
 		LIMIT 1`, sessionID, string(core.RoleUser), string(core.RoleAssistant)).Scan(&msgID)
 	if errors.Is(err, sql.ErrNoRows) {
