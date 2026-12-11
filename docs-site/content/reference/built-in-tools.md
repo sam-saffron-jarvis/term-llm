@@ -32,6 +32,7 @@ term-llm exec --tools read_file,write_file,edit_file,shell,grep,glob,view_image 
 | `grep` | Search file contents using regex patterns (RE2 syntax). | `search` | true | Allowed when bound | — |
 | `glob` | Find files by glob pattern (supports ** for recursive matching). | `search` | true | Allowed when bound | — |
 | `view_image` | View and analyze an image file. | `read` | true | Allowed when bound | — |
+| `inspect_media` | Sampled inspection of an approved local audio/video file or attachment (MP4, WebM, MP3, WAV, Ogg, FLAC, M4A). | `read` | false | Direct only: `ordered_media_output` | — |
 | `show_media` | Register an existing image, video, audio, or text file so it can be placed in your response. | `image` | true | Allowed when bound | `show_image` |
 | `image_generate` | Generate an image from a text prompt. | `image` | true | Allowed when bound | — |
 | `ask_user` | Present questions to the user and gather their responses. | `interactive` | true | Direct only: `foreground_interaction` | — |
@@ -101,6 +102,22 @@ When a [classification provider](/guides/classify/) is usable, `grep` accepts an
 - **Worker limits:** at most four intent search pipelines may run process-wide, independently of the four-call classification limit. Admission never waits: saturation returns ordinary grep output with `[intent rerank skipped (busy); showing unranked results]`. A timed-out worker keeps its slot until it actually exits. Intent-only Go scans skip non-regular files; ordinary grep is unchanged.
 - **Disable:** set `tools.grep_rerank.enabled: false`.
 
+### Inspecting local media
+
+Enable `--tools inspect_media` for sampled audio/video inspection. Requires
+`ffprobe` and `ffmpeg` with seekable `fd:` input. Read approval covers the
+local file; metadata and requested samples go to the model, not the original.
+No URLs, hosted uploads or native video playback.
+
+```bash
+term-llm ask -p chatgpt:gpt-6.3-astra --tools inspect_media -f clip.mp4 "When does the colour change?"
+```
+
+Start with `mode: metadata`. For `mode: read`, specify `start_ms` and exclusive
+`end_ms`. Refine short intervals by increasing `fps`. Each read returns up to
+12 timestamped JPEGs and, with `include_audio: true`, aligned mono WAV
+(12 seconds and 2 MiB combined). Use `fps: 0` for audio alone.
+
 ### Presenting existing media
 
 Use `show_media` when the user should see, hear, or interact with a local artifact, rather
@@ -145,7 +162,7 @@ browser never receives a source filesystem path.
 Telegram has a separate **50 MiB** upload cap. MP3/M4A use native audio uploads;
 confirmed Ogg Opus uses voice uploads. Ogg Vorbis, WAV, FLAC, and audio WebM are
 sent as documents. Failed native audio/voice/video uploads retry as documents.
-There is no transcoding or automatic audio input to the model. Explicit
+`show_media` neither transcodes nor sends audio to the model. Explicit
 `show_image` configurations remain compatible and image-only.
 
 ### Indirect image understanding for text-only models

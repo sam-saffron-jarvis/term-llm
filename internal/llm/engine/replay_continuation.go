@@ -20,7 +20,7 @@ func (c *engineTurnCompletion) replayDisposition() replayDisposition {
 		// it emitted commentary or a final answer alongside the call.
 		return replayToolWork
 	}
-	if c.hasFinalAnswer || c.textBuilder.Len() != 0 || len(c.providerReplayParts) == 0 {
+	if c.hasFinalAnswer || c.textBuilder.Len() != 0 || len(c.providerReplayParts) == 0 || c.req.Persistent != nil {
 		return replayStop
 	}
 	for _, part := range c.providerReplayParts {
@@ -39,7 +39,7 @@ func (e *Engine) settleTextResponse(c *engineTurnCompletion, req *core.Request, 
 	canContinue := c.attempt < c.maxTurns-1
 	advance := canContinue && (replay == replayProbe || replay == replayToolWork)
 	if len(msg.Parts) > 0 {
-		if !advance {
+		if !advance && req.Persistent == nil {
 			c.compaction.maybeAfterResponse([]core.Message{msg})
 		}
 		if c.turnCallback != nil {
@@ -53,7 +53,9 @@ func (e *Engine) settleTextResponse(c *engineTurnCompletion, req *core.Request, 
 	if advance {
 		steering = e.drainSteeringForNextTurn(canAcceptMore)
 	} else {
-		steering = e.drainBoundarySteering(canContinue, canAcceptMore)
+		// Once the requested persistent result has arrived, leave pending
+		// steering queued; it must not open a new persistent response.
+		steering = e.drainBoundarySteering(canContinue && req.Persistent == nil, canAcceptMore)
 	}
 	if !advance && len(steering) == 0 {
 		if replay == replayStalled {

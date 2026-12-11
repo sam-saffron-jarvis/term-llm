@@ -50,6 +50,10 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 			return
 		}
 		if task.Pending() && interruptedForRestart(ctx) && !e.provider.Capabilities().InlineToolLoop {
+			if req.Persistent != nil {
+				returnErr = core.ErrPersistentRestart
+				return
+			}
 			e.waitActualTools()
 			if checkpointErr != nil {
 				returnErr = checkpointErr
@@ -178,6 +182,9 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 	// A transport retry repeats the same turn; advancing for real work resets it.
 	var replayFollowup bool
 	for attempt := nextTurn; attempt < maxTurns; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		nextTurn = attempt
 		turnErr := e.runProviderTurn(&engineRunTurnContext{
 			ctx: ctx, req: &req, send: send, syncBridgeCtx: syncBridgeCtx, task: task,

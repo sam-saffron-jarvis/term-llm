@@ -53,7 +53,7 @@ func (r *engineTurnRecovery) advanceCommittedTurn(req *core.Request) {
 }
 
 func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool, error) {
-	if !isCommittedStreamRecoveryError(cause) {
+	if r.req.Persistent != nil || !isCommittedStreamRecoveryError(cause) {
 		return false, nil
 	}
 	// Snapshot callback-produced sync outcomes only after settlement. Failure

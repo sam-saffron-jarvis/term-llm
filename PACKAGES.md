@@ -263,6 +263,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/tools/agentrun` — classifies child run statuses and their process owners.
 - `internal/tools/agentwait` — carries exact, generation-scoped child wait evidence for host turn finalization.
 - `internal/tools/gitidentity` — validates checkout membership before sharing a Git approval identity.
+- `internal/tools/localmedia` — implements bounded local media inspection and prepares results for media presentation.
 - `internal/tools/spawnmodel` — checks the spawn_agent model argument.
 - `internal/tsgen` — generates the explicitly registered serve JSON contracts for the web UI.
 - `internal/tui/chat` — implements the interactive terminal chat TUI and its run lifecycle.
@@ -281,6 +282,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/ui/streaming` — provides a streaming markdown renderer for incremental terminal markdown output.
 - `internal/uisource` — provides private, on-demand authoring references.
 - `internal/update` — checks GitHub releases and performs the term-llm self-upgrade.
+- `internal/uploadstore` — owns durable, bounded local originals and transcript media blobs.
 - `internal/usage` — loads, aggregates and prices term-llm and Claude Code usage logs.
 - `internal/userservice` — manages native per-user service definitions, not processes.
 - `internal/venice` — shares Venice's explicit media catalog and offline constraints.

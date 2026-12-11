@@ -2,6 +2,7 @@ package ask
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -238,6 +239,13 @@ func prepareAskSource(filename, sourceName string, raw []byte, askCfg config.Ask
 
 func prepareAskStructuredBytes(filename, sourceName string, raw []byte, maxBytes int64) (core.Part, string, error) {
 	filename = sanitizeAskSourceFilename(filename)
+	if mediaType := uploads.NormalizeMediaType(filename, http.DetectContentType(raw), raw); core.AudioMediaType(mediaType) != "" {
+		part, err := uploads.StoreAudioPart(context.Background(), filename, mediaType, raw)
+		if err != nil {
+			return core.Part{}, "", fmt.Errorf("stage %s audio: %w", sourceName, err)
+		}
+		return part, "", nil // An approved original must remain available on resume.
+	}
 	if mediaType, extension, width, height, ok := classifyAskImage(raw); ok {
 		filename = askFilenameForMediaType(filename, mediaType, extension)
 		path, err := uploads.SaveBytesWithLimit(filename, raw, maxBytes)

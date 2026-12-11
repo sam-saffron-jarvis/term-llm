@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	"github.com/term-llm/term-llm/internal/oauth"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
@@ -313,12 +314,19 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 	}
 
 	responsesOptions := mergeResponsesOptions(p.responsesOptions, req.Responses, req.Ephemeral)
+	if err := validatePersistentSelection(req, effort, responsesOptions); err != nil {
+		return nil, err
+	}
 	if _, err := validateResponsesOptions("chatgpt", model, &responsesOptions, req.Tools); err != nil {
 		return nil, err
 	}
 
 	// Build tools. Public-API Pro and advanced Responses controls are not
 	// synthesized for the ChatGPT Codex backend.
+	req, err = p.persistentTools(ctx, req, model)
+	if err != nil {
+		return nil, err
+	}
 	tools, strictTools := buildChatGPTTools(req.Tools)
 	var toolSearch *ResponsesToolSearchTool
 	if req.NativeToolDiscovery != nil {
@@ -355,6 +363,7 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 	// #51156 and our OpenAI adapter, send system messages as developer input.
 	// Keep later system updates in place so the earlier prefix stays cacheable.
 	responsesReq := ResponsesRequest{
+		AudioInput:                     model == Astra63 && responses.NeedsMediaCapabilities(messages) && p.astraCapability(ctx, model, "audio"),
 		Model:                          model,
 		Messages:                       messages,
 		IncludeDeveloperInContinuation: req.IncludeDeveloperInContinuation,
@@ -377,10 +386,7 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 	if req.ParallelToolCalls {
 		responsesReq.ParallelToolCalls = boolPtr(true)
 	}
-	responsesReq.Reasoning = &ResponsesReasoning{Summary: "auto"}
-	if effort != "" {
-		responsesReq.Reasoning.Effort = effort
-	}
+	effort = configureChatGPTReasoning(&responsesReq, req, effort)
 
 	stream, err := streamChatGPTWithStrictTools(ctx, p.responsesClient, responsesReq, req.DebugRaw, strictTools)
 	return core.StreamWithModelSelection(stream, core.ModelSelection{Model: model, Effort: effort, ServiceTier: tier}, err)

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,20 +10,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sahilm/fuzzy"
+	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
-// FileAttachment represents an attached file
-type FileAttachment struct {
-	Path    string
-	Name    string
-	Content string
-	Size    int64
-}
+type FileAttachment = uploadstore.LocalAttachment
 
-// maxAttachmentSize is the maximum text file size allowed for TUI attachments (20MB).
-// This matches the web/API decoded upload limit while still preventing accidental
-// attachment of extremely large files that could hang the TUI or consume memory.
-const maxAttachmentSize = 20 * 1024 * 1024
+const maxAttachmentSize = uploadstore.MaxAttachmentBytes
 
 // ExpandUserPath expands a leading ~ or ~/ in user-provided file paths before
 // globbing, approval checks, or file reads. Shells do not expand ~ inside the
@@ -45,66 +40,31 @@ func ExpandUserPath(path string) (string, error) {
 	return filepath.Join(home, path[2:]), nil
 }
 
-// AttachFile reads a file and creates an attachment
+// AttachFile reads a local attachment after the caller's approval checks.
 func AttachFile(path string) (*FileAttachment, error) {
 	path, err := ExpandUserPath(path)
 	if err != nil {
 		return nil, err
 	}
-	// Resolve path
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve path: %w", err)
-	}
-
-	// Check if file exists
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to stat file: %w", err)
-	}
-
-	if info.IsDir() {
-		return nil, fmt.Errorf("cannot attach directory: %s", path)
-	}
-
-	// Check file size before reading
-	if info.Size() > maxAttachmentSize {
-		return nil, fmt.Errorf("file too large: %s (%s, max %s)",
-			path, FormatFileSize(info.Size()), FormatFileSize(maxAttachmentSize))
-	}
-
-	// Read file content
-	content, err := os.ReadFile(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
-	}
-
-	// Check for binary content (NUL bytes indicate binary file)
-	if isBinaryContent(content) {
-		return nil, fmt.Errorf("cannot attach binary file: %s", path)
-	}
-
-	return &FileAttachment{
-		Path:    absPath,
-		Name:    filepath.Base(absPath),
-		Content: string(content),
-		Size:    info.Size(),
-	}, nil
+	return uploadstore.ReadApprovedLocalAttachment(context.Background(), path)
 }
 
-// isBinaryContent checks if content appears to be binary (contains NUL bytes).
-// Only checks the first 8KB for efficiency.
-func isBinaryContent(content []byte) bool {
-	checkLen := len(content)
-	if checkLen > 8192 {
-		checkLen = 8192
-	}
-	for i := 0; i < checkLen; i++ {
-		if content[i] == 0 {
-			return true
+func (m *Model) explicitAttachmentParts() (parts []core.Part, text, display string, fileNames []string) {
+	var embedded, labels strings.Builder
+	for _, f := range m.files {
+		fileNames = append(fileNames, f.Name)
+		if f.Audio != nil {
+			parts = append(parts, *f.Audio)
+			fmt.Fprintf(&labels, "\n\n[Audio attachment: %q]", f.Name)
+			continue
 		}
+		if embedded.Len() == 0 {
+			embedded.WriteString("\n\n" + llm.EmbeddedFileIntro + "\n\n")
+		}
+		embedded.WriteString(llm.FormatEmbeddedFileText(f.Name, "text/plain", f.Content))
 	}
-	return false
+	text = embedded.String()
+	return parts, text, text + labels.String(), fileNames
 }
 
 // FileCompletion represents a file path completion item

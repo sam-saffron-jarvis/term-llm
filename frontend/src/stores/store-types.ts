@@ -107,6 +107,8 @@ export interface PendingSteering {
 
 export interface SendOptions {
   contentParts?: Record<string, unknown>[];
+  /** One explicit root message only; never stored in runtime preferences. */
+  persistent?: boolean;
   inputText?: string;
   displayContent?: string;
   preserveComposer?: boolean;

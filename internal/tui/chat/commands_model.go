@@ -288,6 +288,20 @@ func (m *Model) queuePendingStreamModelSwitch(provider, model string) error {
 	return nil
 }
 
+func (m *Model) cmdPersistent(name, prompt string) (tea.Model, tea.Cmd) {
+	// A unique prefix, restart, pending switch or queued message is not an opt-in.
+	if name != "persistent" || prompt == "" {
+		return m.showFooterWarning("Usage: /persistent <prompt> (one turn, at most 24h; existing limits apply)")
+	}
+	if m.streaming || m.branchContextInFlight() || m.pendingStreamModelSwitch != nil || m.reloadContinuation != nil || m.steeringHandoff != "" {
+		return m.showFooterWarning("Wait for the current turn or model change to finish before using /persistent.")
+	}
+	if !llm.SupportsPersistentReasoning(m.currentProviderAndModel()) {
+		return m.showFooterWarning("Persistent requires gpt-6.3-astra on ChatGPT or OpenAI.")
+	}
+	return m.sendUserTurn(prompt, core.NewPersistentTurn())
+}
+
 func (m *Model) cmdPro(args []string) (tea.Model, tea.Cmd) {
 	m.setTextareaValue("")
 	provider, model := m.currentProviderAndModel()

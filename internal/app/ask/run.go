@@ -18,6 +18,7 @@ import (
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/authoridentity"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
@@ -44,6 +45,9 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		Timeout:      opts.Timeout,
 		StopWhen:     progressive.StopWhen(strings.TrimSpace(opts.StopWhen)),
 		ContinueWith: opts.ContinueWith,
+	}
+	if opts.Persistent && opts.Progressive {
+		return fmt.Errorf("--persistent requires one root turn, not --progressive")
 	}
 	if err := progressive.ValidateAskOptions(&progressiveOpts); err != nil {
 		return err
@@ -103,6 +107,10 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	askSelected, askPolicy, err := appruntime.SelectRunModel(ctx, cfg, appruntime.ModelSelectionInput{Agent: agent, CmdProvider: cfg.Ask.Provider, CmdModel: cfg.Ask.Model, ProviderFlag: opts.Provider, Fast: opts.Fast})
 	if err != nil {
 		return err
+	}
+
+	if opts.Persistent && !llm.SupportsPersistentReasoning(askSelected.Provider, askSelected.Model) {
+		return fmt.Errorf("--persistent requires gpt-6.3-astra on ChatGPT or OpenAI")
 	}
 
 	bootstrap.InitThemeFromConfig(cfg)
@@ -487,6 +495,12 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		OnCompaction:              compactionCallback,
 		OnSyntheticUserMessage:    persistSyntheticUserMessage,
 		ContextEstimate:           savedEstimate,
+	}
+	if opts.Persistent {
+		baseRunReq.Persistent = core.NewPersistentTurnForContext(ctx)
+		if opts.Text && !opts.Porcelain && !opts.JSON {
+			fmt.Fprintf(deps.Stderr, "Persistent · stops by %s · max %d turns\n", baseRunReq.Persistent.Deadline().Format(time.RFC3339), baseRunReq.MaxTurns)
+		}
 	}
 	applyRunResult := func(result runpkg.Result) {
 		if result.ProviderInstance != nil {

@@ -56,6 +56,8 @@ type responsesCreateRequest struct {
 	ExpectedRev         *int64                         `json:"expected_rev,omitempty"`
 	IdempotencyKey      string                         `json:"idempotency_key,omitempty"`
 	ClientMessageID     string                         `json:"client_message_id,omitempty"`
+	Persistent          bool                           `json:"persistent,omitempty"`
+	Truncation          json.RawMessage                `json:"truncation,omitempty"`
 	ReasoningEffort     string                         `json:"reasoning_effort,omitempty"`
 	ServiceTier         *string                        `json:"service_tier,omitempty"`
 	Reasoning           *responsesReasoningRequest     `json:"reasoning,omitempty"`

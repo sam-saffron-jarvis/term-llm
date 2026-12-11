@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/tools/localmedia"
 )
 
 // ToolDescriptor is a read-only snapshot of a built-in tool's public metadata.
@@ -45,6 +46,9 @@ var builtinTools = []builtinDescriptor{
 	}, pathCapable: true, guardianSelector: true},
 	{ToolDescriptor: ToolDescriptor{Name: GlobToolName, CodeModeExposure: core.CodeModeExposure{Allowed: true}, Policy: KindSearch, DefaultEnabled: true, FlagLabel: GlobToolName}, construct: func(r *LocalToolRegistry) core.Tool { return NewGlobTool(r.approval, r.config) }, pathCapable: true, guardianSelector: true},
 	{ToolDescriptor: ToolDescriptor{Name: ViewImageToolName, CodeModeExposure: core.CodeModeExposure{Allowed: true}, Policy: KindRead, DefaultEnabled: true, FlagLabel: ViewImageToolName}, construct: func(r *LocalToolRegistry) core.Tool { return NewViewImageTool(r.approval, r.config) }, pathCapable: true},
+	{ToolDescriptor: ToolDescriptor{Name: InspectMediaToolName, CodeModeExposure: localmedia.InspectCodeModeExposure(), Policy: KindRead, FlagLabel: InspectMediaToolName}, construct: func(r *LocalToolRegistry) core.Tool {
+		return NewInspectMediaTool(r.approval, r.config)
+	}, pathCapable: true},
 	{ToolDescriptor: ToolDescriptor{Name: ShowMediaToolName, CodeModeExposure: core.CodeModeExposure{Allowed: true}, Aliases: []string{ShowImageToolName}, Policy: KindImage, DefaultEnabled: true, FlagLabel: ShowMediaToolName}, construct: func(r *LocalToolRegistry) core.Tool {
 		t := NewShowMediaTool(r.approval, r.config)
 		t.SetPublisher(r.mediaPublisher)

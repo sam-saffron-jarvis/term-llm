@@ -668,7 +668,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 		return nil, err
 	}
 
-	if c.WebSocketServerState && !reused {
+	if (c.WebSocketServerState || wireReq.Persistent != nil) && !reused {
 		// ChatGPT's previous_response_id chain is local to a WebSocket. A fresh
 		// connection cannot continue state created by the socket it replaced.
 		c.clearLastResponseIDIfGeneration(responseStateGeneration, wireReq.SessionID, wireReq.PreviousResponseID)
@@ -731,7 +731,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 		defer stopWatchingContext()
 
 		handler := newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", c.websocketServerStateEnabled(), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
-		handler.diagnosticText = diagnosticText
+		handler.diagnosticText, handler.persistent = diagnosticText, wireReq.persistentOutput()
 		retriedFullState := false
 		var (
 			protocolEventCount    uint64
@@ -856,7 +856,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 					wireReq.PreviousResponseID = ""
 					wireReq.Input = fullRequestInput
 					handler = newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", c.websocketServerStateEnabled(), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
-					handler.diagnosticText = diagnosticText
+					handler.diagnosticText, handler.persistent = diagnosticText, wireReq.persistentOutput()
 					if debugRaw {
 						debugRawSection(debugRaw, "Responses WebSocket Full-State Retry", err.Error())
 					}
@@ -972,7 +972,7 @@ func isPreviousResponseIDRejected(err error) bool {
 
 func (c *ResponsesClient) prepareWebSocketContinuationLocked(req ResponsesRequest, buildContinuationInput func() []ResponsesInputItem, buildFullInput func() []ResponsesInputItem) ResponsesRequest {
 	lastResponseID, _, responseStateSessionID := c.responseState()
-	if responseStateSessionID != req.SessionID {
+	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation {
 		lastResponseID = ""
 	}
 	fullInput := buildFullInput()
@@ -1030,7 +1030,7 @@ func (c *ResponsesClient) prepareWebSocketContinuationLocked(req ResponsesReques
 }
 
 func responsesRequestNonInputEqual(prev, current ResponsesRequest) bool {
-	return prev.Model == current.Model &&
+	return prev.Persistent == current.Persistent && prev.Model == current.Model &&
 		prev.Instructions == current.Instructions &&
 		jsonLikeEqualForCompare(prev.Tools, current.Tools) &&
 		jsonLikeEqualForCompare(prev.ToolChoice, current.ToolChoice) &&

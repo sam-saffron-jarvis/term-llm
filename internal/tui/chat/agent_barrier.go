@@ -199,7 +199,7 @@ func (msg AgentBarrierMsg) Update(visible *Model) tea.Cmd {
 			c.model.pendingTurnLease.Store(msg.prepared.lease)
 			c.checking = true
 			turn := &agentBarrierTurn{coordinator: c, events: msg.events, background: c.model != visible}
-			_, cmd := c.model.beginResponse("", agentBarrierNotice, nil, turn)
+			_, cmd := c.model.beginResponse("", agentBarrierNotice, nil, turn, nil)
 			cmds = append(cmds, cmd)
 			if c.model == visible {
 				_, notice := visible.showFooterMuted(agentBarrierNotice)

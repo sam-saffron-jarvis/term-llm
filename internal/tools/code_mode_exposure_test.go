@@ -19,7 +19,7 @@ func TestBuiltinCodeModeExposureInventory(t *testing.T) {
 		"code_mode", "spawn_script", "wait_script", "cancel_script", "ask_user", "initiate_handover",
 		"hub_delegate", "hub_check_delegation", "manage_workspace", "live_settings", "ui_extensions",
 		"ui_activate_extensions", "activate_skill", "live_new_session", "live_switch_session", "session_directory",
-		"create_goal", "update_goal", "update_progress", "finalize_progress",
+		"create_goal", "update_goal", "update_progress", "finalize_progress", "inspect_media",
 	}
 	want := make(map[string]bool, len(allowed)+len(direct))
 	for _, name := range allowed {

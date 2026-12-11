@@ -88,6 +88,9 @@ func (env *cmdRunEnvironment) Close() {
 }
 
 func (r *cmdRunner) Run(ctx context.Context, req runpkg.Request, sink runpkg.EventSink) (runpkg.Result, error) {
+	if req.Persistent != nil && (req.IsSubagent || req.Progressive != nil || req.Continuation != nil || (req.Platform != runpkg.PlatformConsole && req.Platform != runpkg.PlatformChat)) {
+		return runpkg.Result{}, fmt.Errorf("persistent reasoning requires a new root ask or chat turn")
+	}
 	if req.IsSubagent {
 		// Child sessions own their transcripts, not the invoking web response's
 		// fence, durability ledger, message identity, or turn boundaries.
@@ -548,6 +551,7 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 		ApprovalTranscriptPrefix: append([]core.Message(nil), req.ApprovalTranscriptPrefix...),
 	}
 
+	llmReq.Persistent = req.Persistent
 	llmReq.Resume = req.Continuation
 	inputMessages := requestInputMessages(req)
 	if role := strings.TrimSpace(req.ApprovalRole); role != "" {

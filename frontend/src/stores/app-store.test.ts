@@ -2730,6 +2730,23 @@ describe('AppStore compatibility behavior', () => {
     );
   });
 
+  it('sends Persistent without forwarding or changing the saved effort', async () => {
+    const store = new AppStore(config);
+    store.selectedProvider.value = 'openai';
+    store.selectedModel.value = 'gpt-6.3-astra';
+    store.selectedEffort.value = 'high';
+    store.prompt.value = '/persistent investigate';
+    const post = vi.fn(async (_body: unknown) => new Response('capture', { status: 400 }));
+    store.endpoints.createResponse = post;
+    await store.send({ persistent: true, inputText: 'investigate' });
+    const body = post.mock.calls[0][0];
+    expect(body).toMatchObject({ persistent: true, input: [{ content: 'investigate' }] });
+    expect(body).not.toHaveProperty('reasoning_effort');
+    expect(body).not.toHaveProperty('reasoning');
+    expect(store.selectedEffort.value).toBe('high');
+    store.dispose();
+  });
+
   it('can switch models directly from a loaded failed turn without undo', async () => {
     const store = new AppStore(config);
     try {

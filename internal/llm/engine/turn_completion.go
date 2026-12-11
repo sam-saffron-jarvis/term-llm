@@ -88,7 +88,7 @@ func (e *Engine) completeTextTurn(c *engineTurnCompletion) (bool, error) {
 		}
 		// The model ignored a forced tool_choice: retry once, still forced.
 		// openProviderTurnStream applies the force to that retry turn.
-		if originalToolChoice.Mode == core.ToolChoiceName && forcedChoice == forcedChoiceUnspent && !compaction.softInjected {
+		if !(req.Persistent != nil && c.hasFinalAnswer) && originalToolChoice.Mode == core.ToolChoiceName && forcedChoice == forcedChoiceUnspent && !compaction.softInjected {
 			req.ToolChoice = originalToolChoice
 			forcedChoice = forcedChoiceRetryNext
 			return true, errEngineTurnAdvance
@@ -346,7 +346,8 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 				lookupName = mapped
 			}
 		}
-		if _, ok := e.tools.Get(lookupName); ok {
+		_, clock := persistentClockForCall(ctx, lookupName)
+		if _, ok := e.tools.Get(lookupName); ok || clock {
 			registered = append(registered, call)
 		} else {
 			unregistered = append(unregistered, call)
@@ -375,7 +376,9 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 		)
 		finalMsg = attachProviderReplayParts(finalMsg, providerReplayParts)
 		if len(finalMsg.Parts) > 0 {
-			compaction.maybeAfterResponse([]core.Message{finalMsg})
+			if req.Persistent == nil {
+				compaction.maybeAfterResponse([]core.Message{finalMsg})
+			}
 			if turnCallback != nil {
 				cbCtx, cancel := callbackContext(ctx)
 				_ = turnCallback(cbCtx, attempt, []core.Message{finalMsg}, turnMetrics)

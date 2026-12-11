@@ -44,7 +44,7 @@ func DefaultRetryConfig() RetryConfig {
 type RetryProvider struct {
 	inner      core.Provider
 	config     RetryConfig
-	checkModel func(model, effort string) error
+	checkModel func(*core.Request) error
 }
 
 // WrapWithRetry wraps a provider with retry logic.
@@ -135,7 +135,7 @@ func (r *RetryProvider) ResetConversation() {
 // supports it.
 func (r *RetryProvider) NativeCompact(ctx context.Context, req core.NativeCompactRequest) (*core.NativeCompactResult, error) {
 	if r.checkModel != nil {
-		if err := r.checkModel(req.Model, ""); err != nil {
+		if err := r.checkModel(&core.Request{Model: req.Model}); err != nil {
 			return nil, err
 		}
 	}
@@ -284,9 +284,15 @@ func (r *RetryProvider) RefreshModelMetadata(ctx context.Context) error {
 
 func (r *RetryProvider) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
 	if r.checkModel != nil {
-		if err := r.checkModel(req.Model, req.ReasoningEffort); err != nil {
+		if err := r.checkModel(&req); err != nil {
 			return nil, err
 		}
+	}
+	if req.Persistent != nil {
+		// A generic retry after dispatch cannot prove that the upstream
+		// response (and its deadline) did not start. Let the Responses
+		// transport recover only protocol-confirmed rejections.
+		return r.inner.Stream(ctx, req)
 	}
 	config := normalizeRetryConfig(r.config)
 	return newEventStream(ctx, func(ctx context.Context, send eventSender) error {

@@ -830,6 +830,16 @@ function ConversationComposer() {
       }
       return;
     }
+    const persistent = value.match(/^\/persistent(?:\s+([\s\S]*))?$/i);
+    if (persistent) {
+      if (runActive || liveActive || canSteer || !persistent[1]) {
+        store.toast('Use /persistent <prompt> on a new Astra 6.3 turn.', 'error');
+        return;
+      }
+      requestTranscriptScrollToTail();
+      void store.send({ persistent: true, inputText: persistent[1] });
+      return;
+    }
     if (command === '/goal') {
       store.modal.value = 'goal';
       return;
