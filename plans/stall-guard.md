@@ -2,8 +2,7 @@
 
 Status: in-progress
 
-Note: Phases 1–2 are implemented (uncommitted as of 2026-12-11); Phase 3 and the
-unknown-tool-name change remain open. Default off. Deviations from the text are listed
+Note: Phases 1–2 and unknown-tool recovery are implemented; Phase 3 remains open. Default off. Deviations from the text are listed
 under "Implementation notes" at the end. Revision 3 of the design made enablement per
 provider and per model.
 
@@ -481,6 +480,10 @@ Phases 1–2 as built, where they differ from or add to the design above:
   `message_count`; no schema migration. Undo and "latest visible message" skip them.
 - **Size ratchet.** `internal/session` had one line of headroom, so the count-trigger
   installer moved to `internal/session/countdb` (pure move).
+- **Follow-ups.** Pre-expansion prompt excerpts are capped before checkpointing. The
+  Chat Completions adapters now propagate refusal deltas. Undeclared tool calls get
+  local error results without requiring the guard. Shadow mode and the opt-in
+  `cmd/stallguard-eval` harness support threshold comparisons; see the classify guide.
 - **Not done.** The classifier threshold has not been calibrated against real
   sessions. The two lazy classifier openers (`greprerank`, `stallguard`) could share
   one helper.

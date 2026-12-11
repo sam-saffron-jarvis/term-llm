@@ -302,7 +302,7 @@ func buildAskInputMessage(question string, files []askPreparedFile, stdinInline 
 		if len(pending) == 0 {
 			return
 		}
-		parts = append(parts, core.Part{Type: core.PartText, Text: prompt.AskUserPrompt("", pending, "")})
+		parts = append(parts, core.UserPromptPart("", prompt.AskUserPrompt("", pending, "")))
 		pending = pending[:0]
 	}
 
@@ -330,7 +330,7 @@ func buildAskInputMessage(question string, files []askPreparedFile, stdinInline 
 		}
 		text := prompt.AskUserPrompt(question, pending, stdin)
 		if text != "" || len(parts) == 0 {
-			parts = append(parts, core.Part{Type: core.PartText, Text: text})
+			parts = append(parts, core.UserPromptPart(question, text))
 		}
 	}
 	return core.Message{Role: core.RoleUser, Parts: parts}

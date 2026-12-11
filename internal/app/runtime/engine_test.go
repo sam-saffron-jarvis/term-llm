@@ -90,7 +90,7 @@ func TestDefaultToolRegistrySearchFallbackOnlyForAbsentCredentials(t *testing.T)
 }
 
 func TestNewEngineConfiguresStallGuardForFactoryProvider(t *testing.T) {
-	cfg := &config.Config{StallGuard: config.StallGuardConfig{Provider: "not-configured", TimeoutMS: 2000, Threshold: 0.2, MaxNudges: 1}}
+	cfg := &config.Config{StallGuard: config.StallGuardConfig{Provider: "not-configured", TimeoutMS: 2000, Threshold: 0.2, MaxNudges: 1, Shadow: true}}
 	cfg.Search.Provider = "duckduckgo"
 	cfg.Providers = map[string]config.ProviderConfig{
 		"ollama": {Model: "fixture", ModelConfigs: []config.ProviderModelConfig{
@@ -111,6 +111,9 @@ func TestNewEngineConfiguresStallGuardForFactoryProvider(t *testing.T) {
 	got := NewEngine(provider, cfg).StallGuard()
 	if got.Gate != nil || got.Policy == nil || got.Policy(keyed.ConfiguredProviderKey(), "fixture").MaxNudges != 2 || got.Policy(keyed.ConfiguredProviderKey(), "other").MaxNudges != 0 {
 		t.Fatal("missing per-model policy, or a gate was wired for an unknown classifier")
+	}
+	if !got.Policy("ollama", "fixture").Shadow {
+		t.Error("lost shared shadow setting")
 	}
 	if got := got.Policy("openai", "gpt-5.2-high").MaxNudges; got != 3 {
 		t.Fatalf("built-in effort variant missed its base model entry: max_nudges=%d", got)

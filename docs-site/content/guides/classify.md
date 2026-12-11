@@ -191,7 +191,32 @@ The built-in `grep` tool is a classification consumer. When a classify provider 
 
 ## Stall guard
 
-When [enabled for the stopping provider or model](/reference/configuration/#stall-guard), the stall guard can ask a classifier whether a text-only stop after tool work looks unfinished. The state includes up to the first 1,500 characters of the current user request, the last 1,500 characters of assistant text, the full assistant text length, the tool count and last tool name/error status, and any open plan steps. It does not include tool arguments, outputs, or reasoning traces. Truncation is not redaction: see [Privacy](#privacy) before enabling it. Empty non-final stops and questions are handled locally and do not send a classification request.
+When [enabled for the stopping provider or model](/reference/configuration/#stall-guard), the stall guard can ask a classifier whether a text-only stop after tool work looks unfinished. The state includes up to the first 1,500 characters of the current user request, the last 1,500 characters of assistant text, the full assistant text length, the tool count and last tool name/error status, and any open plan steps. The request excerpt excludes `ask` file and stdin context, uploaded files, expanded file mentions, collapsed TUI pastes and live transcript context. Tool arguments, tool outputs and reasoning traces are not sent as separate evidence. Text pasted directly into a prompt, quoted by the assistant or included in a plan can still contain sensitive data. Truncation is not redaction: see [Privacy](#privacy) before enabling it. Empty non-final stops and questions are handled locally and do not send a classification request.
+
+### Calibrating the stall guard
+
+Set `shadow: true` alongside `enabled: true` for a provider or model to log what the guard would do without continuing the run. Look for `stall guard reviewed stop` in diagnostics (`tui.log` in interactive chat). Each entry includes the provider, model, decision layer, latency, `would_nudge` and, for successful classifications, the probability and threshold. No conversation text is logged by the guard.
+
+From a source checkout, you can also compare thresholds on manually reviewed session stops. **Extraction and reporting are offline.** Keep candidates private: they include assistant text, request excerpts and plan steps. Use a fresh private directory and never commit these files.
+
+```bash
+umask 077
+work=$(mktemp -d)
+go build -o "$work/eval" ./cmd/stallguard-eval
+term-llm sessions show SESSION_ID --json | "$work/eval" extract > "$work/candidates.jsonl"
+```
+
+Inspect the JSON lines. Remove ineligible examples (such as cancellations or truncation), redact sensitive content, and save the retained lines as `labeled.jsonl` in the same directory. Set `label` to `complete` for finished work, a blocker or waiting on the user, or `stall` for an unfinished thought or promised next action. `next_continue` is a hint, not a label. Older sessions may lack a separable request excerpt. Include both successful and stalled turns for each model.
+
+**Only run `classify --send` if authorized.** It sends the reviewed examples through the configured stall classifier with the same evidence limits as live review, even if the guard is disabled. This can incur charges. Scores omit conversation text and can be reused without sending another request:
+
+```bash
+"$work/eval" classify --send < "$work/labeled.jsonl" > "$work/scores.jsonl"
+"$work/eval" report --threshold 0.2 < "$work/scores.jsonl"
+"$work/eval" report --threshold 0.1 < "$work/scores.jsonl"
+```
+
+Each report groups results by stopping provider and model. Compare false nudges among complete turns and misses among stalls, plus score and latency percentiles. An absent sample yields `null`; classifier errors count toward latency but not decision rates. For a cost estimate, pass `--input-per-mtok` and `--output-per-mtok` with the classifier's prices per million tokens. Only reported token usage counts; check `input_rows` and `output_rows` for coverage.
 
 ## Images
 

@@ -15,6 +15,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `cmd/peer-testdevice` — peer-testdevice is a synthetic linked-device protocol test device.
 - `cmd/precompressui` — gzips the generated web UI bundle in place so the binary embeds compressed bytes and the server can send them unchanged.
 - `cmd/servicesmoke` — exercises installed service specifications and real runners without touching a supervisor.
+- `cmd/stallguard-eval` — evaluates the stall guard on manually labeled session stops.
 - `internal/acp` — implements the client side of Agent Client Protocol v1.
 - `internal/agents` — provides named configuration bundles for term-llm.
 - `internal/agents/gist` — provides GitHub Gist operations through the gh CLI.
@@ -93,6 +94,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/service` — implements `term-llm service` install and management of the per-user web and hub services.
 - `internal/app/sessions` — implements the `term-llm sessions` command family.
 - `internal/app/setup` — implements the versioned local provider onboarding interface.
+- `internal/app/stallguardeval` — extracts, scores and reports manually labeled stall-guard examples.
 - `internal/app/transcribe` — implements the transcribe command's application logic.
 - `internal/app/upgrade` — implements `term-llm upgrade`, installing a release through internal/update.
 - `internal/app/uploads` — validates and reads first-party web attachments and resizes images for models.

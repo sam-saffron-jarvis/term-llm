@@ -81,7 +81,7 @@ func NewEngine(provider core.Provider, cfg *config.Config) *engine.Engine {
 			if !policy.Enabled {
 				return engine.StallGuardPolicy{}
 			}
-			return engine.StallGuardPolicy{MaxNudges: policy.MaxNudges, Threshold: policy.Threshold}
+			return engine.StallGuardPolicy{Shadow: policy.Shadow, MaxNudges: policy.MaxNudges, Threshold: policy.Threshold}
 		}}
 		if gate := stallconfigured.New(cfg, backends.New); gate != nil {
 			options.Gate = gate

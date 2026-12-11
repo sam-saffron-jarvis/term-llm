@@ -111,7 +111,7 @@ func (m *Model) handleStreamingSend() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if action, ok := engine.ClassifyInterruptImmediate(raw); ok && action == engine.InterruptCancel {
-		m.applyInterruptActionWithParts(m.nextPendingSteeringID(), raw, m.imagePartList(), action)
+		m.applyInterruptActionWithParts(m.nextPendingSteeringID(), core.Part{Type: core.PartText, Text: raw}, m.imagePartList(), action)
 		return m, nil
 	}
 	if strings.HasPrefix(raw, "/") {
@@ -154,7 +154,7 @@ func (m *Model) handleStreamingSend() (tea.Model, tea.Cmd) {
 	m.pasteChunks = nil
 
 	steeringID := m.nextPendingSteeringID()
-	m.applyInterruptActionWithParts(steeringID, content, parts, engine.InterruptSteer)
+	m.applyInterruptActionWithParts(steeringID, core.UserPromptPart(raw, content), parts, engine.InterruptSteer)
 	return m, nil
 }
 

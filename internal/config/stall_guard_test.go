@@ -97,3 +97,37 @@ func TestStallGuardConfigBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestStallGuardShadowResolution(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	writeTestConfig(t, home, `
+stall_guard: {shadow: true}
+providers:
+  openai:
+    stall_guard: {enabled: true, shadow: false}
+    models:
+      - id: observe
+        stall_guard: {shadow: true}
+  gemini:
+    stall_guard: {enabled: true}
+`)
+	cfg, err := loadUnresolved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		provider, model string
+		enabled, shadow bool
+	}{
+		{"openai", "observe", true, true},
+		{"openai", "other", true, false},
+		{"gemini", "other", true, true},
+		{"missing", "other", false, true},
+	} {
+		got := StallGuardForProviderModel(cfg, tc.provider, tc.model)
+		if got.Enabled != tc.enabled || got.Shadow != tc.shadow {
+			t.Errorf("%s:%s = %+v, want enabled=%v shadow=%v", tc.provider, tc.model, got, tc.enabled, tc.shadow)
+		}
+	}
+}

@@ -453,6 +453,7 @@ func IsEncryptedReasoningDelta(event Event) bool {
 type Part struct {
 	Type                      PartType
 	Text                      string
+	PromptExcerpt             *string           `json:",omitempty"` // Pre-expansion user text for stall review only. Explicit empty excludes the whole text part.
 	CreatedAt                 int64             `json:",omitempty"` // Display-only first-observed Unix milliseconds for an ordered inline part.
 	ReasoningDisplay          *ReasoningDisplay `json:",omitempty"` // Ordered display-only burst; never provider replay.
 	ReasoningReplayOnly       bool              `json:",omitempty"` // Aggregate reasoning fields are replay-only; display ReasoningDisplay instead.

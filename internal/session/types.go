@@ -467,7 +467,7 @@ func providerMessageParts(parts []core.Part) []core.Part {
 			case core.PartDisplayText, core.PartSkillActivation, core.PartPathNote, core.PartDiffComment, core.PartGoalSteering, core.PartJobNotification:
 				continue
 			case core.PartAgentMention:
-				candidate.Type = core.PartText
+				candidate.Type, candidate.PromptExcerpt = core.PartText, new("")
 			}
 			converted = append(converted, candidate)
 		}

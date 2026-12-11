@@ -1604,6 +1604,13 @@ func TestPasteCollapse_StreamingSteeringExpandsPlaceholderOnSend(t *testing.T) {
 	if len(m.pasteChunks) != 0 {
 		t.Fatalf("expected paste chunks cleared after streaming send, got %d", len(m.pasteChunks))
 	}
+	queued := m.engine.ListPendingSteering()
+	if len(queued) != 1 {
+		t.Fatalf("queued = %d", len(queued))
+	}
+	if prompt, human := engine.StallGuardPrompt(queued[0].Message); !human || prompt != pastePlaceholder(1, pasteText) {
+		t.Fatalf("stall review saw expanded steering paste: %q", prompt)
+	}
 	if got := m.engine.DrainSteeringText(); got != pasteText {
 		t.Fatalf("streaming steering = %q, want expanded paste %q", got, pasteText)
 	}

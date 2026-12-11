@@ -355,6 +355,7 @@ The index below follows the canonical config schema. A dash means no default or 
 | `tools.grep_rerank.timeout_ms` | integer | `2000` | — |
 | `tools.grep_rerank.max_candidates` | integer | `150` | — |
 | `stall_guard.provider` | string | — | — |
+| `stall_guard.shadow` | boolean | `false` | — |
 | `stall_guard.timeout_ms` | integer | `2000` | — |
 | `stall_guard.threshold` | number | `0.2` | — |
 | `stall_guard.max_nudges` | integer | `1` | — |
@@ -477,6 +478,7 @@ The stall guard is off by default. Opt in for a provider or individual model to 
 ```yaml
 stall_guard:           # shared settings; this block does not enable anything
   provider: ""         # classify provider; empty uses classify.default_provider
+  shadow: false        # true logs what would happen without nudging
   timeout_ms: 2000     # classifier deadline (1–10000 ms)
   threshold: 0.2       # nudge if the probability the turn is complete is at or below this (0–1)
   max_nudges: 1        # per run (1–3)
@@ -496,6 +498,10 @@ providers:
 ```
 
 Each setting resolves independently: model override, then provider override, then the shared default. Reasoning-effort variants (for example `gpt-5.2-high`) inherit the base model's entry unless an entry names the variant itself. The policy and limit come from the model that produced the stop, while the nudge count is shared across the run. Enabling the guard for a provider that runs its own tool loop, such as `claude-bin`, `grok-bin`, or `agy-bin`, has no effect yet.
+
+To observe decisions first, set `shadow: true` in the shared, provider or model block and enable the guard for the models to observe. Shadow mode still makes the same classifier requests, with the same privacy, latency and cost implications. It records `would_nudge` in the diagnostic log at info level, but never inserts a notice, spends nudge budget or advances the run. See [calibration](/guides/classify/#calibrating-the-stall-guard) for offline threshold comparisons.
+
+Independently of the guard, the engine returns an error result for an invented tool name and gives the model another turn within its normal turn limit. Declared client tools are still handed back to the client.
 
 If the classify provider is unknown or has no usable credentials, the guard can still nudge non-final turns with no visible text, but accepts ambiguous nonempty stops. Classifier errors and timeouts also accept the stop. The classify endpoint receives **excerpts of the user request and the assistant's stopping turn**, plus limited tool and plan metadata. Only enable this if sending that data to the endpoint is authorized. See [classification privacy](/guides/classify/#privacy).
 
