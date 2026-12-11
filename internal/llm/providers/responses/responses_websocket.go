@@ -1405,6 +1405,9 @@ func (c *ResponsesClient) ensureWebSocket(ctx context.Context, req ResponsesRequ
 					return nil, false, fmt.Errorf("connect Responses WebSocket after re-auth: %w", retryErr)
 				}
 			}
+			if req.Persistent != nil && providerhttp.RetryableStatus(resp.StatusCode) {
+				return nil, false, newHTTPStatusErrorMessagef(resp, nil, "Responses WebSocket handshake failed (status %d): %v", resp.StatusCode, err)
+			}
 			return nil, false, fmt.Errorf("Responses WebSocket handshake failed (status %d): %w", resp.StatusCode, err)
 		}
 		if strings.Contains(err.Error(), "426") {

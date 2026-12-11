@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"slices"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/providerhttp"
 )
 
 const reasoningDeadlineExceeded = "reasoning_deadline_exceeded"
@@ -160,19 +163,64 @@ func (h *responsesStreamEventHandler) persistentExpiry(send eventSender) error {
 }
 
 func (c *ResponsesClient) streamPersistentPrepared(ctx context.Context, wsReq, httpPayload ResponsesRequest, buildContinuationInput, buildFullInput func() []ResponsesInputItem, debugRaw bool, generation uint64) (Stream, error) {
-	if c.UseWebSocket && !c.websocketDisabled && !wsReq.ForceHTTP {
-		stream, err := c.streamWebSocketPrepared(ctx, wsReq, buildContinuationInput, buildFullInput, debugRaw, generation)
-		// Pool saturation proves nothing was dispatched. Any other transport
-		// failure may have started the model, so do not resend on another route.
-		if !errors.Is(err, errResponsesWebSocketPoolSaturated) || wsReq.ForceWebSocket {
+	ws := c.UseWebSocket && !c.websocketDisabled && !wsReq.ForceHTTP
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !time.Now().Before(wsReq.Persistent.Deadline()) {
+			return nil, core.ErrPersistentDeadlineExceeded
+		}
+		var stream Stream
+		var err error
+		if ws {
+			stream, err = c.streamWebSocketPrepared(ctx, wsReq, buildContinuationInput, buildFullInput, debugRaw, generation)
+			if errors.Is(err, errResponsesWebSocketPoolSaturated) && !wsReq.ForceWebSocket {
+				ws = false
+			}
+		}
+		if !ws {
+			if wsReq.ForceWebSocket {
+				return nil, fmt.Errorf("required Responses WebSocket transport is unavailable")
+			}
+			stream, err = c.streamHTTPPrepared(ctx, httpPayload, buildFullInput, generation, debugRaw)
+			err = persistentRequestError(err)
+		}
+		// Never wrap Recv: even a drop before the first event can follow a
+		// successful dispatch. Only retry a provably unstarted request.
+		if err == nil || attempt >= responsesWebSocketMaxAttempts || !persistentOpenRetry(err, ws) {
 			return stream, err
 		}
+		wait := responsesWebSocketBackoff(attempt)
+		var hinted interface{ RetryAfterDelay() (time.Duration, bool) }
+		if errors.As(err, &hinted) {
+			if delay, ok := hinted.RetryAfterDelay(); ok {
+				wait = max(wait, delay)
+			}
+		}
+		if wait > responsesWebSocketMaxBackoff || !time.Now().Add(wait).Before(wsReq.Persistent.Deadline()) {
+			return nil, err
+		}
+		if err := sleepWithContext(ctx, wait); err != nil {
+			return nil, err
+		}
 	}
-	if wsReq.ForceWebSocket {
-		return nil, fmt.Errorf("required Responses WebSocket transport is unavailable")
+}
+
+func persistentOpenRetry(err error, handshake bool) bool {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return true
 	}
-	stream, err := c.streamHTTPPrepared(ctx, httpPayload, buildFullInput, generation, debugRaw)
-	return stream, persistentRequestError(err)
+	var status interface{ HTTPStatusCode() int }
+	if errors.As(err, &status) {
+		// During upgrade the inference body has not yet been sent. A 5xx
+		// after an HTTP POST, in contrast, may be from a downstream proxy.
+		code := status.HTTPStatusCode()
+		return code == http.StatusTooManyRequests || (handshake && providerhttp.RetryableStatus(code))
+	}
+	var limited *core.RateLimitError
+	return errors.As(err, &limited)
 }
 
 func persistentRequestError(err error) error {

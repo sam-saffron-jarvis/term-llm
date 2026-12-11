@@ -667,8 +667,8 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 		reasoningMode = req.Reasoning.Mode
 	}
 	reasoningMode, clearStaleReasoningMode, reasoningModeErr := validateResponseReasoningMode(effectiveProvider, effectiveModel, reasoningMode, modeRequestedExplicitly)
-	if req.Persistent && !llm.SupportsPersistentReasoning(effectiveProvider, effectiveModel) {
-		reasoningModeErr = fmt.Errorf("persistent requires gpt-6.3-astra on ChatGPT or OpenAI")
+	if req.Persistent && reasoningModeErr == nil {
+		reasoningModeErr = runtime.modelPolicy.CheckPersistent(runtime.modelPolicyConfig, runtime.agentName, effectiveProvider, effectiveModel)
 	}
 	if reasoningModeErr != nil {
 		if modelSwapExec != nil {

@@ -159,9 +159,10 @@ and counts against context. Other binary files are rejected.
 For audio analysis on GPT-6.3 Astra, use `/file`, `ask -f` or a web upload,
 not microphone dictation. PCM/float WAV works directly. MP3, M4A, Ogg and
 audio-only WebM require FFmpeg. Attached recordings go to the provider;
-the original stays in local upload storage for replay. Attachments are limited to 20 MiB, recordings to
-20 minutes and decoded audio across retained messages and tool results to
-64 MiB per request. Unsupported models receive an omission notice, not a transcript.
+originals stay local for replay. Limits: 20 MiB per upload, 20 minutes per
+recording, 64 MiB decoded per request including tool results. Current audio
+takes priority. Older recordings that don’t fit and unsupported audio become
+notices, not transcripts.
 
 Pasting an image from the clipboard attaches it as an image when the terminal/clipboard integration exposes image data. Pasted images use the same 20 MB decoded limit as web/API uploads.
 

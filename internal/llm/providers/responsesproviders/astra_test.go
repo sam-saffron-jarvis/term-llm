@@ -45,7 +45,7 @@ func TestAstraCapabilitiesAreNotWireEfforts(t *testing.T) {
 	}
 }
 
-func TestAstraCapabilityRequiresFreshRouteFacts(t *testing.T) {
+func TestAstraGrantSurvivesRefreshFailureOnlyWithinRootTurn(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	orig := chatGPTHTTPClient
 	defer func() { chatGPTHTTPClient = orig }()
@@ -58,15 +58,35 @@ func TestAstraCapabilityRequiresFreshRouteFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if !p.astraCapability(ctx, Astra63, "audio") || !p.astraCapability(ctx, Astra63, "persistent") || p.astraCapability(ctx, "gpt-6.2-astra", "audio") || calls != 0 {
-		t.Fatal("wrong model/route eligibility")
+	media := Request{Messages: []Message{{Role: core.RoleUser, Parts: []Part{{Type: core.PartFile, FileData: &core.ToolFileData{MediaType: "audio/wav"}}}}}}
+	persistent := media
+	persistent.Persistent = core.NewPersistentTurn()
+	if audio, err := p.astraInputs(ctx, persistent, Astra63); err != nil || !audio || calls != 0 {
+		t.Fatalf("fresh grant: %v %v, calls %d", audio, err, calls)
 	}
 	cache.FetchedAt = time.Now().Add(-time.Hour)
 	if err := saveChatGPTModelsCache(cache); err != nil {
 		t.Fatal(err)
 	}
-	if p.astraCapability(ctx, Astra63, "audio") || calls != 1 {
-		t.Fatal("stale cache granted audio")
+	if audio, err := p.astraInputs(ctx, persistent, Astra63); err != nil || !audio || calls != 0 {
+		t.Fatalf("rechecked active grant: %v %v calls %d", audio, err, calls)
+	}
+	if _, err := p.astraInputs(ctx, persistent, "gpt-6.2-astra"); err == nil {
+		t.Fatal("grant followed a model change")
+	}
+	persistent.Persistent = core.NewPersistentTurn()
+	if _, err := p.astraInputs(ctx, persistent, Astra63); err == nil || calls != 1 {
+		t.Fatal("stale facts granted a new Persistent turn")
+	}
+	if audio, err := p.astraInputs(ctx, media, Astra63); err != nil || !audio {
+		t.Fatalf("lost previously advertised audio: %v %v", audio, err)
+	}
+	cache.Models[0].InputModalities = nil
+	if err := saveChatGPTModelsCache(cache); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.astraInputs(ctx, media, Astra63); err == nil || !strings.Contains(err.Error(), "verify audio") {
+		t.Fatalf("unknown audio support: %v", err)
 	}
 	cache.FetchedAt = time.Now()
 	cache.Models[0].ReasoningEfforts = []string{"low", "persistent"}

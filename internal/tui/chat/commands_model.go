@@ -296,8 +296,9 @@ func (m *Model) cmdPersistent(name, prompt string) (tea.Model, tea.Cmd) {
 	if m.streaming || m.branchContextInFlight() || m.pendingStreamModelSwitch != nil || m.reloadContinuation != nil || m.steeringHandoff != "" {
 		return m.showFooterWarning("Wait for the current turn or model change to finish before using /persistent.")
 	}
-	if !llm.SupportsPersistentReasoning(m.currentProviderAndModel()) {
-		return m.showFooterWarning("Persistent requires gpt-6.3-astra on ChatGPT or OpenAI.")
+	provider, model := m.currentProviderAndModel()
+	if err := m.modelPolicy.CheckPersistent(m.config, m.agentName, provider, model); err != nil {
+		return m.showFooterWarning(err.Error())
 	}
 	return m.sendUserTurn(prompt, core.NewPersistentTurn())
 }

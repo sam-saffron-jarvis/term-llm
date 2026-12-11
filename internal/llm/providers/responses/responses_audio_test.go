@@ -303,12 +303,27 @@ func TestResponsesAudioAggregateIncludesEarlierAttachmentsAndToolOutput(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget := responsesAudioBudget{remaining: int64(2*len(wav) - 1)}
-	if _, err := budget.preparePart(context.Background(), messages[0].Parts[1], false); err != nil {
-		t.Fatalf("earlier attachment: %v", err)
+	limit := int64(2*len(wav) - 1)
+	req := ResponsesRequest{Messages: messages}
+	if _, err := prepareBudgetedAudio(t.Context(), &req, limit); err == nil || !strings.Contains(err.Error(), "64 MiB") {
+		t.Fatalf("same-turn aggregate: %v", err)
 	}
-	if _, err := budget.preparePart(context.Background(), messages[2].Parts[0], true); err == nil || !strings.Contains(err.Error(), "64 MiB") {
-		t.Fatalf("continuation tool result error = %v, want aggregate limit", err)
+
+	// A later turn must be able to displace older audio, even if the
+	// preceding turn exceeded the limit. The persisted history stays intact.
+	history := append(messages, messages[0])
+	for _, msgs := range [][]Message{history, append(history, core.UserText("follow up"))} {
+		req := ResponsesRequest{Messages: msgs}
+		if _, err := prepareBudgetedAudio(t.Context(), &req, limit); err != nil {
+			t.Fatal(err)
+		}
+		if !req.withoutAudioContinuation || !strings.Contains(req.Messages[0].Parts[1].Text, core.AudioUnavailableNotice) || req.Messages[3].Parts[1].FileData.Base64 != encoded {
+			t.Fatal("new recording did not take priority")
+		}
+		parts := req.Messages[2].Parts[0].ToolResult.ContentParts
+		if !strings.Contains(parts[len(parts)-1].Text, core.AudioUnavailableNotice) || history[0].Parts[1].FileData == nil {
+			t.Fatal("missing tool notice or mutated transcript")
+		}
 	}
 }
 

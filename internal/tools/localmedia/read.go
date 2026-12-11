@@ -69,13 +69,15 @@ func (s *sourceFile) readSamples(ctx context.Context, m metadata, r sampleReques
 	if err := r.validate(); err != nil {
 		return mediaSamples{}, err
 	}
-	if m.DurationMS == 0 || r.EndMS > m.DurationMS {
-		return mediaSamples{}, fmt.Errorf("%w: needs a known source duration and end_ms within it", errRange)
+	// Streaming WebM often omits the duration. The absolute and per-read
+	// limits above still apply, and the decoder can return a partial interval.
+	if m.DurationMS > 0 && r.EndMS > m.DurationMS {
+		return mediaSamples{}, fmt.Errorf("%w: end_ms exceeds the source duration", errRange)
 	}
 	var out mediaSamples
 	remaining := maxOutputBytes
 	if m.Audio != nil && r.Audio {
-		pcm, err := s.readPCM(ctx, m.Audio.Index, r)
+		pcm, err := s.readPCM(ctx, m.Audio.Index, r, m.DurationMS > 0)
 		if err != nil {
 			return mediaSamples{}, err
 		}
@@ -103,10 +105,13 @@ func (s *sourceFile) readInput(r sampleRequest, index int) []string {
 		"-map", "0:"+strconv.Itoa(index), "-t", seconds(r.EndMS-r.StartMS), "-threads", "1")
 }
 
-func (s *sourceFile) readPCM(ctx context.Context, index int, r sampleRequest) ([]byte, error) {
+func (s *sourceFile) readPCM(ctx context.Context, index int, r sampleRequest, pad bool) ([]byte, error) {
 	span := r.EndMS - r.StartMS
-	args := append(s.readInput(r, index), "-vn", "-sn", "-dn", "-af",
-		"aresample=24000:async=1:first_pts=0,apad=whole_dur="+seconds(span),
+	filter := "aresample=24000:async=1:first_pts=0"
+	if pad {
+		filter += ",apad=whole_dur=" + seconds(span)
+	}
+	args := append(s.readInput(r, index), "-vn", "-sn", "-dn", "-af", filter,
 		"-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1")
 	return s.run(ctx, "ffmpeg", int(span)*audioBytesMS, nil, args...)
 }

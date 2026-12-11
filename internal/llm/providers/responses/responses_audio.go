@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/uploadstore"
@@ -59,10 +58,17 @@ func prepareResponsesAudio(ctx context.Context, req *ResponsesRequest) (bool, er
 		req.withoutAudioContinuation = true
 		return true, nil
 	}
+	return prepareBudgetedAudio(ctx, req, core.MaxInputAudioBytes)
+}
+
+func prepareBudgetedAudio(ctx context.Context, req *ResponsesRequest, limit int64) (bool, error) {
 	messages := slices.Clone(req.Messages)
 	currentTurn := latestResponsesUserIndex(messages)
-	budget := responsesAudioBudget{remaining: core.MaxInputAudioBytes}
-	for i, msg := range messages {
+	budget := responsesAudioBudget{remaining: limit}
+	// Reserve space for the current turn before historical media. Walk the
+	// copy backwards without reordering the transcript or its wire items.
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
 		copied := false
 		for j, part := range msg.Parts {
 			if !isResponsesMediaPart(msg.Role, part, false) {
@@ -188,8 +194,8 @@ func (b *responsesAudioBudget) audioFailure(ctx context.Context, err error, late
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if errors.Is(err, core.ErrAudioByteLimit) {
-		return "", errors.New("audio exceeds the 64 MiB decoded limit across this Responses request; remove recordings or compact the conversation")
+	if latest && errors.Is(err, core.ErrAudioByteLimit) {
+		return "", errors.New("audio exceeds the 64 MiB decoded limit for this turn; send fewer or shorter recordings")
 	}
 	if latest {
 		return "", fmt.Errorf("cannot send audio %s: %w", source, err)
@@ -231,14 +237,6 @@ func hasUntypedResponsesAudio(content any) bool {
 		}
 	}
 	return false
-}
-
-func audioToolFallbackText(result *core.ToolResult) string {
-	text := toolResultTextContent(result)
-	if slices.ContainsFunc(result.ContentParts, func(part core.ToolContentPart) bool { return part.Type == core.ToolContentPartAudioData }) {
-		return strings.TrimSpace(text + "\n" + core.AudioUnsupportedNotice)
-	}
-	return text
 }
 
 // Error responses can quote part of an invalid data URL. Keep the provider's

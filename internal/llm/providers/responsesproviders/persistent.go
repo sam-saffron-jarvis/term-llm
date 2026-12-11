@@ -1,7 +1,6 @@
 package responsesproviders
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -26,17 +25,6 @@ func validatePersistentSelection(req Request, effort string, opts ResponsesOptio
 		return fmt.Errorf("reasoning effort %q is not selectable; persistent reasoning requires an explicit root-turn opt-in", effort)
 	}
 	return nil
-}
-
-func (p *ChatGPTProvider) persistentTools(ctx context.Context, req Request, model string) (Request, error) {
-	if req.Persistent == nil {
-		return req, nil
-	}
-	if !p.astraCapability(ctx, model, "persistent") {
-		return Request{}, fmt.Errorf("persistent reasoning is not advertised for ChatGPT model %q on this route", model)
-	}
-	req.Tools = append(append([]ToolSpec(nil), req.Tools...), core.PersistentClockSpec())
-	return req, nil
 }
 
 func (p *OpenAIProvider) validatePublicPersistent(req Request, model string) error {

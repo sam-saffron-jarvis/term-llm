@@ -477,8 +477,12 @@ func (m *Model) cmdFile(args []string) (tea.Model, tea.Cmd) {
 	// Handle clear command
 	if args[0] == "clear" {
 		count := len(m.files)
+		loading := m.fileLoad != nil
 		m.clearFiles()
 		m.setTextareaValue("")
+		if loading {
+			return m.showFooterSuccess("Cancelled pending attachments and cleared files.")
+		}
 		if count == 0 {
 			return m.showSystemMessage("No files were attached.")
 		}

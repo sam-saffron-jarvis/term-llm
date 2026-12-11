@@ -9,12 +9,12 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	"github.com/term-llm/term-llm/internal/oauth"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
@@ -35,6 +35,7 @@ var chatGPTHTTPClient = defaultHTTPClient
 
 // ChatGPTProvider implements Provider using the ChatGPT backend API with native OAuth.
 type ChatGPTProvider struct {
+	persistentGrant     *atomic.Pointer[chatGPTPersistentGrant]
 	configuredHeaders   map[string]string
 	baseURL             string
 	creds               *credentials.ChatGPTCredentials
@@ -105,6 +106,7 @@ func NewChatGPTProviderWithCredsAndOptions(creds *credentials.ChatGPTCredentials
 		model = chatGPTDefaultModel
 	}
 	p := &ChatGPTProvider{
+		persistentGrant:  new(atomic.Pointer[chatGPTPersistentGrant]),
 		baseURL:          strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/"),
 		creds:            creds,
 		model:            model,
@@ -323,9 +325,12 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 
 	// Build tools. Public-API Pro and advanced Responses controls are not
 	// synthesized for the ChatGPT Codex backend.
-	req, err = p.persistentTools(ctx, req, model)
+	audioInput, err := p.astraInputs(ctx, req, model)
 	if err != nil {
 		return nil, err
+	}
+	if req.Persistent != nil {
+		req.Tools = append(append([]ToolSpec(nil), req.Tools...), core.PersistentClockSpec())
 	}
 	tools, strictTools := buildChatGPTTools(req.Tools)
 	var toolSearch *ResponsesToolSearchTool
@@ -363,7 +368,7 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 	// #51156 and our OpenAI adapter, send system messages as developer input.
 	// Keep later system updates in place so the earlier prefix stays cacheable.
 	responsesReq := ResponsesRequest{
-		AudioInput:                     model == Astra63 && responses.NeedsMediaCapabilities(messages) && p.astraCapability(ctx, model, "audio"),
+		AudioInput:                     audioInput,
 		Model:                          model,
 		Messages:                       messages,
 		IncludeDeveloperInContinuation: req.IncludeDeveloperInContinuation,
@@ -420,6 +425,7 @@ func (p *ChatGPTProvider) ResetConversation() {
 
 func (p *ChatGPTProvider) isolateHelperConversation() Provider {
 	clone := *p
+	clone.persistentGrant = new(atomic.Pointer[chatGPTPersistentGrant])
 	clone.responsesClient = cloneResponsesClientFreshConversation(p.responsesClient)
 	return &clone
 }

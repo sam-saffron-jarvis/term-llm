@@ -31,13 +31,23 @@ func ToolResultTextContent(result *ToolResult) string {
 	}
 
 	var b strings.Builder
+	omittedAudio := false
 	for _, part := range result.ContentParts {
+		if part.Type == ToolContentPartAudioData {
+			omittedAudio = true
+		}
 		if part.Type == ToolContentPartText && part.Text != "" {
 			b.WriteString(part.Text)
 		}
 	}
 	if b.Len() == 0 {
-		return result.Content
+		b.WriteString(result.Content)
+	}
+	if omittedAudio {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(AudioUnsupportedNotice)
 	}
 	return b.String()
 }

@@ -18,7 +18,6 @@ import (
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/authoridentity"
 	"github.com/term-llm/term-llm/internal/config"
-	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
@@ -109,8 +108,10 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		return err
 	}
 
-	if opts.Persistent && !llm.SupportsPersistentReasoning(askSelected.Provider, askSelected.Model) {
-		return fmt.Errorf("--persistent requires gpt-6.3-astra on ChatGPT or OpenAI")
+	if opts.Persistent {
+		if err := askPolicy.CheckPersistent(cfg, agents.PolicyIdentity(agent), askSelected.Provider, askSelected.Model); err != nil {
+			return err
+		}
 	}
 
 	bootstrap.InitThemeFromConfig(cfg)
@@ -216,6 +217,11 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		agentName := ""
 		if agent != nil {
 			agentName = agent.Name
+		}
+		if opts.Persistent {
+			if err := askPolicy.CheckPersistent(cfg, agentName, askSelected.Provider, askSelected.Model); err != nil {
+				return err
+			}
 		}
 		if err := askPolicy.CheckWithConfig(cfg, agentName, askSelected.Provider, askSelected.Model); err != nil {
 			return err
@@ -499,7 +505,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	if opts.Persistent {
 		baseRunReq.Persistent = core.NewPersistentTurnForContext(ctx)
 		if opts.Text && !opts.Porcelain && !opts.JSON {
-			fmt.Fprintf(deps.Stderr, "Persistent · stops by %s · max %d turns\n", baseRunReq.Persistent.Deadline().Format(time.RFC3339), baseRunReq.MaxTurns)
+			fmt.Fprintf(deps.Stderr, "Persistent · stops by %s · turn limit: %d\n", baseRunReq.Persistent.Deadline().Format(time.RFC3339), baseRunReq.MaxTurns)
 		}
 	}
 	applyRunResult := func(result runpkg.Result) {

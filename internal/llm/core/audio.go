@@ -14,8 +14,8 @@ const (
 	MaxAudioDurationMS int64 = 20 * 60 * 1000
 	MaxInputAudioBytes       = 64 << 20
 
-	AudioUnsupportedNotice = "[Recording omitted: this model does not support native audio input. No transcript was provided.]"
-	AudioUnavailableNotice = "[Recording omitted: the original audio is unavailable or invalid. No transcript was provided.]"
+	AudioUnsupportedNotice = "[Recording omitted: native audio is unavailable in this input. No transcript was provided.]"
+	AudioUnavailableNotice = "[Recording omitted: earlier audio is unavailable, invalid or over the request limit. No transcript was provided.]"
 )
 
 // AudioMediaType canonicalizes recording labels independently of document policy.

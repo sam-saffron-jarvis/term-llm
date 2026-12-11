@@ -499,14 +499,14 @@ term-llm ask -p chatgpt:gpt-6.3-astra --persistent "Check this proof for missing
 
 `-fast` (priority) and `-ultrafast` select service tiers, not `fast_model`. Append
 speed after effort. Exact catalog IDs win; unadvertised suffixes stay literal.
-ChatGPT requires fresh account metadata for Astra 6.3 audio and Persistent.
+ChatGPT checks fresh account support once per Persistent turn. Audio can reuse previously advertised account capabilities.
 
 **Persistent** replaces fixed effort for one root turn. In terminal or web chat,
 use `/persistent <prompt>`. This isn't `/goal`: it starts no follow-up and
-helpers don't inherit it. ChatGPT gets a local UTC clock; the public OpenAI
-API uses its hosted clock. The deadline never renews. Existing turn, token
-and time limits still apply; Stop or 24 hours ends the run. After a restart,
-check completed actions before explicitly starting another turn.
+helpers don't inherit it. ChatGPT uses a local UTC clock. OpenAI's hosted
+clock always gets `24h`; shorter local timeouts still stop the turn, possibly
+without an answer. Deadlines never renew. Stop, token and turn limits still
+apply. Check completed actions before restarting.
 
 Public `openai:gpt-6.3-astra` has 922K input and 128K output. Standard input/output
 costs $8/$40 per million; **above 272,000 input tokens** the whole request

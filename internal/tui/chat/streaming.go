@@ -502,6 +502,9 @@ func (m *Model) sendMessage(content string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) sendUserTurn(content string, persistent *core.PersistentTurn) (tea.Model, tea.Cmd) {
+	if m.fileLoad != nil {
+		return m.showFooterWarning(attachmentBusy)
+	}
 	if m.directShellRun != nil {
 		return m.showFooterWarning("Wait for the shell command to finish or press Esc to cancel it.")
 	}

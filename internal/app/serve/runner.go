@@ -241,14 +241,18 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 		return nil, err
 	}
 	policy := policies.Effective
+	if req.Persistent != nil {
+		if err := policy.CheckPersistent(cfg, agents.PolicyIdentity(agent), selected.Provider, selected.Model); err != nil {
+			return nil, err
+		}
+	}
 	req.ModelPolicy = policies.Inherited
 	agent, _, _, agentSkills, agentName := prepareRunnerAgent(agent, req)
 	providerFlag := strings.TrimSpace(req.Provider)
 	if providerFlag == "" && req.ParentModel.Provider == "" && !req.IsSubagent {
 		providerFlag = strings.TrimSpace(r.defaults.Provider)
 	}
-	// Injected engines/providers reuse an admitted runtime for one turn; they are
-	// never a new model admission. In-place model changes are checked by the host.
+	// The host checks in-place model changes for injected runtimes.
 	if strings.TrimSpace(req.SessionID) == "" && !req.DeferSession {
 		req.SessionID = session.NewID()
 	}

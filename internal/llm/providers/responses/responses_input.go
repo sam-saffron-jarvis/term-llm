@@ -219,7 +219,7 @@ func buildResponsesToolResultItems(parts []Part, orderedMedia bool) []ResponsesI
 			output.OutputParts = responsesOrderedToolOutput(result)
 		}
 		if output.OutputParts == nil {
-			output.Output = audioToolFallbackText(result)
+			output.Output = toolResultTextContent(result)
 		}
 		items = append(items, output)
 		if !orderedMedia {

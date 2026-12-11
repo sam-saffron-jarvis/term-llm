@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -247,5 +249,76 @@ func TestResponsesPersistentDeadlineIsDistinctAndNeverDispatchesTools(t *testing
 				t.Fatalf("expiry error = %v after %d dispatches", err, len(calls))
 			}
 		})
+	}
+}
+
+func TestPersistentRetriesOnlyBeforeDispatch(t *testing.T) {
+	withResponsesWebSocketBaseBackoff(t, 0)
+	for _, tc := range []struct {
+		name   string
+		status int
+		err    error
+		want   int
+	}{
+		{"dial", 0, &net.OpError{Op: "dial", Err: errors.New("unavailable")}, 2},
+		{"rate limited", 429, nil, 2},
+		{"uncertain proxy error", 503, nil, 1},
+		{"uncertain write", 0, &net.OpError{Op: "write", Err: io.ErrUnexpectedEOF}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			req := persistentFixtureRequest()
+			deadline := req.Persistent.Deadline()
+			client := &ResponsesClient{BaseURL: "https://responses.test/", HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls == 1 {
+					if tc.err != nil {
+						return nil, tc.err
+					}
+					return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"retry later"}}`))}, nil
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2\"}}\n\n"))}, nil
+			})}}
+			stream, err := client.Stream(t.Context(), req, false)
+			if err == nil {
+				defer stream.Close()
+				_, err = core.CollectTextStream(stream, nil)
+			}
+			if calls != tc.want || (err == nil) != (tc.want == 2) || !deadline.Equal(req.Persistent.Deadline()) {
+				t.Fatalf("%d attempts; %v", calls, err)
+			}
+		})
+	}
+}
+
+func TestPersistentWebSocketRetriesUpgradeNotDroppedResponse(t *testing.T) {
+	withResponsesWebSocketBaseBackoff(t, 0)
+	var attempts, writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			w.WriteHeader(503)
+			return
+		}
+		upgrader := websocket.Upgrader{}
+		socket, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer socket.Close()
+		if _, _, err := socket.ReadMessage(); err == nil {
+			writes.Add(1)
+		}
+		// Lose the response before its first event. No new send is safe.
+	}))
+	defer server.Close()
+	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
+	defer client.ResetConversation()
+	stream, err := client.Stream(t.Context(), persistentFixtureRequest(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if _, err := core.CollectTextStream(stream, nil); err == nil || attempts.Load() != 2 || writes.Load() != 1 {
+		t.Fatalf("upgrades=%d dispatches=%d err=%v", attempts.Load(), writes.Load(), err)
 	}
 }

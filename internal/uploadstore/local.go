@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
@@ -82,4 +84,64 @@ func readAttachment(path string) ([]byte, error) {
 		return nil, ErrUploadTooLarge
 	}
 	return data, nil
+}
+
+// ExpandUserPath expands a leading ~ or ~/ in user-provided file paths before
+// globbing, approval checks, or file reads. Shells do not expand ~ inside the
+// TUI command parser, so slash commands need to do it explicitly.
+func ExpandUserPath(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return path, nil
+	}
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, `~\`) {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("expand ~: %w", err)
+	}
+	if path == "~" {
+		return home, nil
+	}
+	return filepath.Join(home, path[2:]), nil
+}
+
+// ExpandGlob expands a glob pattern to matching files
+func ExpandGlob(pattern string) ([]string, error) {
+	originalPattern := pattern
+	var err error
+	pattern, err = ExpandUserPath(pattern)
+	if err != nil {
+		return nil, err
+	}
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("invalid glob pattern: %w", err)
+	}
+
+	if len(matches) == 0 {
+		// Try as a literal path
+		if _, err := os.Stat(pattern); err == nil {
+			return []string{pattern}, nil
+		}
+		return nil, fmt.Errorf("no files match pattern: %s", originalPattern)
+	}
+
+	// Filter out directories
+	var files []string
+	for _, match := range matches {
+		info, err := os.Stat(match)
+		if err != nil {
+			continue
+		}
+		if !info.IsDir() {
+			files = append(files, match)
+		}
+	}
+
+	// Sort for deterministic ordering across filesystems
+	sort.Strings(files)
+
+	return files, nil
 }

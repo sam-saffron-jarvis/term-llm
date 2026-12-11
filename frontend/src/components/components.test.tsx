@@ -6071,9 +6071,11 @@ describe('Preact-owned chat surfaces', () => {
     }
   });
 
-  it('requires an explicit prompt for each Persistent submission', async () => {
+  it('requires an explicit prompt for each Persistent submission', async ({ onTestFinished }) => {
     const store = createStore();
+    onTestFinished(() => store.dispose());
     store.send = vi.fn(async () => undefined);
+    store.toast = vi.fn();
     render(
       <StoreContext.Provider value={store}>
         <Composer />
@@ -6082,6 +6084,10 @@ describe('Preact-owned chat surfaces', () => {
     const input = screen.getByRole('textbox', { name: 'Message' });
     await userEvent.type(input, '/persistent{Enter}');
     expect(store.send).not.toHaveBeenCalled();
+    expect(store.toast).toHaveBeenCalledWith(
+      expect.stringContaining('/persistent <prompt>'),
+      'error',
+    );
     await userEvent.type(input, ' check this{Enter}');
     expect(store.send).toHaveBeenCalledWith({ inputText: 'check this', persistent: true });
     await userEvent.clear(input);

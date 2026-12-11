@@ -272,3 +272,25 @@ func (dir fixtureApproval) ApproveFile(_ context.Context, name string) (string, 
 func (dir fixtureApproval) ApprovalError(err error) core.ToolOutput {
 	return inspectMediaError("APPROVAL_FAILED", err)
 }
+
+func TestInspectMediaStreamedWebM(t *testing.T) {
+	ffmpeg := requireInspectMediaFFmpeg(t)
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-cpucount", "1", "-f", "lavfi", "-i", "color=blue:s=64x64:r=10:d=1", "-c:v", "libvpx", "-f", "webm", "pipe:1")
+	data, err := cmd.Output()
+	if err != nil {
+		if e, ok := err.(*exec.ExitError); ok && bytes.Contains(e.Stderr, []byte("Unknown encoder")) {
+			t.Skip("WebM encoder not installed")
+		}
+		t.Fatal(err)
+	}
+	writeInspectMediaFile(t, filepath.Join(dir, "stream.webm"), data)
+	tool := newFixtureInspectTool(dir)
+	out := executeInspectMedia(t, tool, `{"path":"stream.webm","mode":"read","start_ms":0,"end_ms":1000,"fps":2}`)
+	times, colors, _ := inspectMediaTracks(t, out, 64, 64)
+	if !strings.Contains(out.Content, "unknown") || !slices.Equal(times, []int{0, 500}) || colors != "BB" {
+		t.Fatalf("durationless video: %s %v %s", out.Content, times, colors)
+	}
+}
