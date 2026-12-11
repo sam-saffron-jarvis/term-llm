@@ -120,6 +120,9 @@ func (m *Model) handleStreamingSend() (tea.Model, tea.Cmd) {
 			return updated, tea.Sequence(tea.ClearScreen, cmd)
 		}
 	}
+	if fields := strings.Fields(raw); len(fields) > 0 && strings.EqualFold(fields[0], "/persistent") {
+		return m.showFooterWarning("Persistent requires a new turn, not a steering message.")
+	}
 	if strings.HasPrefix(raw, "/") && isStreamingLocalSlashCommand(raw) {
 		m.setTextareaValue("")
 		m.completions.Hide()
@@ -290,12 +293,13 @@ func (m *Model) handleIdleSend() (tea.Model, tea.Cmd) {
 	if strings.HasPrefix(content, "/") && m.isSlashCommandLike(content) {
 		return m.handleSlashCommand(content)
 	}
-	if m.branchContextInFlight() && (content != "" || len(m.images) > 0) {
+	hasInput := content != "" || len(m.images) > 0 || len(m.files) > 0
+	if m.branchContextInFlight() && hasInput {
 		return m.queueBranchMessage(content)
 	}
 	// sendMessage expands collapsed paste placeholders only after deriving
 	// delegation intent from the deliberately visible composer text.
-	if content != "" || len(m.images) > 0 {
+	if hasInput {
 		return m.sendMessage(content)
 	}
 	return m, nil

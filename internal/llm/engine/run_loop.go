@@ -43,7 +43,12 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 		nextTurn = resume.Turn
 		baseMessageCount = resume.BaseMessageCount
 	}
-	stallGuard := newStallGuardRunState(e.StallGuard(), req.Messages, baseMessageCount, resume)
+	// An opted-in Persistent turn accepts user steering, not an automatic
+	// follow-up after the provider stops.
+	var stallGuard *stallGuardRunState
+	if req.Persistent == nil {
+		stallGuard = newStallGuardRunState(e.StallGuard(), req.Messages, baseMessageCount, resume)
+	}
 	if stallGuard != nil {
 		defer func() {
 			var suspended *SuspendedError
@@ -60,6 +65,10 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 			return
 		}
 		if task.Pending() && interruptedForRestart(ctx) && !e.provider.Capabilities().InlineToolLoop {
+			if req.Persistent != nil {
+				returnErr = core.ErrPersistentRestart
+				return
+			}
 			e.waitActualTools()
 			if checkpointErr != nil {
 				returnErr = checkpointErr
@@ -188,6 +197,9 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 	// A transport retry repeats the same turn; advancing for real work resets it.
 	var replayFollowup bool
 	for attempt := nextTurn; attempt < maxTurns; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		nextTurn = attempt
 		turnErr := e.runProviderTurn(&engineRunTurnContext{
 			ctx: ctx, req: &req, send: send, syncBridgeCtx: syncBridgeCtx, task: task,

@@ -22,7 +22,7 @@ func (c *runCompactionController) compactCached(messages []core.Message) (*Compa
 func (c *runCompactionController) compactInlineOr(messages []core.Message, fallback func() (*CompactionResult, error)) (*CompactionResult, error) {
 	// CLI providers can wait for local tool execution inside Stream. The
 	// isolated summary does not expose the main turn's tools or resume state.
-	if c.engine.provider.Capabilities().InlineToolLoop {
+	if c.req.Persistent != nil || c.engine.provider.Capabilities().InlineToolLoop {
 		return fallback()
 	}
 	result, inlineUsage, err := c.compactInline(messages)
@@ -52,8 +52,13 @@ func (e *Engine) rememberTurnRequest(req core.Request) {
 	req.Messages, req.ApprovalTranscriptPrefix, req.ProviderConversation = nil, nil, nil
 	req.Resume, req.LastTurnToolChoice = nil, nil
 	e.callbackMu.Lock()
+	defer e.callbackMu.Unlock()
+	if req.Persistent != nil {
+		// A later manual compaction must not reuse a persistent request.
+		e.lastTurnRequest = nil
+		return
+	}
 	e.lastTurnRequest = &req
-	e.callbackMu.Unlock()
 }
 
 // CompactConversation compacts a conversation between runs, as manual

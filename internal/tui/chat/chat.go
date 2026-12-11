@@ -413,6 +413,7 @@ type Model struct {
 	// Directory approval
 	approvedDirs    *ApprovedDirs
 	pendingFilePath string // File waiting for directory approval
+	fileLoad        *attachmentLoad
 
 	// History scroll
 	scrollOffset int
@@ -2299,6 +2300,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	if inspect, ok := msg.(ReloadInspectMsg); ok {
 		m.inspectReload(inspect)
 		return m, nil
+	}
+	if done, ok := msg.(attachmentsLoadedMsg); ok {
+		return m.finishAttachmentLoad(done)
 	}
 	if m.reloadBlocksInput(msg) {
 		return m, nil

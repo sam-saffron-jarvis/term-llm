@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 )
 
@@ -24,6 +25,7 @@ type responsesStreamEventHandler struct {
 	hasRefusal                     bool
 	outputItems                    []ResponsesInputItem
 	replayItems                    []ProviderReplayItem
+	persistent                     *persistentOutputState
 	replayItemHeaders              []responsesOutputItemHeader
 	terminalOutput                 []responsesOutputItemHeader
 	hasUnreplayedDiscovery         bool
@@ -408,8 +410,9 @@ func (h *responsesStreamEventHandler) recordDoneItem(ctx responsesEventContext, 
 		}
 	}
 	// json.RawMessage from the event decoder already owns these bytes.
-	h.replayItems = append(h.replayItems, ProviderReplayItem{Raw: raw})
-	h.replayItemHeaders = append(h.replayItemHeaders, item.responsesOutputItemHeader)
+	if err := h.appendReplayItem(outputIndex, item, raw); err != nil {
+		return err
+	}
 	if normalized, ok := responsesOutputItemToInputItem(item); ok {
 		h.outputItems = append(h.outputItems, normalized)
 	}
@@ -726,7 +729,15 @@ func (h *responsesStreamEventHandler) handleResponseTerminal(ctx responsesEventC
 	h.terminationReason = strings.TrimPrefix(eventType, "response.")
 	if eventType != "response.incomplete" {
 		h.terminalOutput = event.Response.Output
+		if h.persistent != nil {
+			if err := h.reconcilePersistentOutput(ctx); err != nil {
+				return false, err
+			}
+		}
 		return true, h.reconcileTerminalFinals(ctx, event.Response.Output)
+	}
+	if event.Response.IncompleteDetails.Reason == reasoningDeadlineExceeded && h.persistent != nil {
+		return false, h.persistentExpiry(ctx.send)
 	}
 	if err := h.FinishIncomplete(ctx.send); err != nil {
 		return false, err
@@ -772,6 +783,10 @@ func (h *responsesStreamEventHandler) handleResponseError(ctx responsesEventCont
 	}
 	if apiErr == nil {
 		return fmt.Errorf("Responses API error: unknown error")
+	}
+	apiErr.Message = string(redactResponsesAudioBytes([]byte(apiErr.Message)))
+	if apiErr.Code == reasoningDeadlineExceeded && h.persistent != nil {
+		return core.ErrPersistentDeadlineExceeded
 	}
 	return &responsesAPIEventError{Status: event.Status, APIError: apiErr, diagnosticText: h.diagnosticText}
 }
@@ -910,15 +925,20 @@ func (h *responsesStreamEventHandler) emitFinalItems(send eventSender) error {
 			return err
 		}
 	}
+	return h.emitUsage(send)
+}
+
+func (h *responsesStreamEventHandler) emitUsage(send eventSender) error {
 	if h.lastUsage != nil {
-		if err := send.Send(Event{Type: EventUsage, Use: h.lastUsage}); err != nil {
-			return err
-		}
+		return send.Send(Event{Type: EventUsage, Use: h.lastUsage})
 	}
 	return nil
 }
 
 func (h *responsesStreamEventHandler) FinishIncomplete(send eventSender) error {
+	if h.persistent != nil {
+		return h.emitUsage(send)
+	}
 	// Do not interpose hidden replay events before the transport's incomplete
 	// error. Committed function calls are already emitted first and the engine's
 	// recovery journal preserves them.

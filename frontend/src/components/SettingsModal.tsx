@@ -109,6 +109,7 @@ export function Settings() {
   const [token, setToken] = useState(store.token.value);
   const [provider, setProvider] = useState(store.selectedProvider.value);
   const [model, setModel] = useState(store.selectedModel.value);
+  const info = store.runtime.modelFor(provider, model);
   const [effort, setEffort] = useState(store.selectedEffort.value);
   const [reasoning, setReasoning] = useState(store.selectedReasoningMode.value);
   const [agent, setAgent] = useState(store.currentAgentChoiceValue());
@@ -254,15 +255,25 @@ export function Settings() {
                     </option>
                   ))}
                 </SettingsSelect>
-                <SettingsSelect
-                  id="reasoningModeSelect"
-                  label="Reasoning mode"
-                  value={reasoning}
-                  onChange={(event) => setReasoning(event.currentTarget.value)}
-                >
-                  <option value="standard">Standard</option>
-                  <option value="pro">Pro</option>
-                </SettingsSelect>
+                {info?.reasoning_modes?.includes('persistent') ? (
+                  <p>
+                    Use <code>/persistent &lt;prompt&gt;</code> instead of fixed effort for one turn
+                    (up to 24h
+                    {info.input_limit ? ` · ${info.input_limit.toLocaleString()} input tokens` : ''}
+                    ).
+                    {info.input_modalities?.includes('audio') && ' Audio attachments supported.'}
+                  </p>
+                ) : (
+                  <SettingsSelect
+                    id="reasoningModeSelect"
+                    label="Reasoning mode"
+                    value={reasoning}
+                    onChange={(event) => setReasoning(event.currentTarget.value)}
+                  >
+                    <option value="standard">Standard</option>
+                    <option value="pro">Pro</option>
+                  </SettingsSelect>
+                )}
                 {store.config.agentNames.length > 1 && (
                   <SettingsSelect
                     id="agentSelect"

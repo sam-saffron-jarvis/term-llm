@@ -87,6 +87,11 @@ func AllCommands() []Command {
 			Usage:       "/usage",
 		},
 		{
+			Name:        "persistent",
+			Description: "Reason on one Astra 6.3 prompt for up to 24h within local limits",
+			Usage:       "/persistent <prompt>",
+		},
+		{
 			Name:        "goal",
 			Aliases:     []string{"g"},
 			Description: "Set or manage a persistent objective",
@@ -602,6 +607,8 @@ func (m *Model) ExecuteCommand(input string) (tea.Model, tea.Cmd) {
 		return m.cmdStats()
 	case "usage":
 		return m.cmdProviderUsage(args)
+	case "persistent":
+		return m.cmdPersistent(cmdName, rawArgs)
 	case "goal":
 		return m.cmdGoal(args, rawArgs)
 	case "clear":

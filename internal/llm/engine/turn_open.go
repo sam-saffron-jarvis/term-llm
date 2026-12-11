@@ -18,7 +18,7 @@ func observeMainModelSelection(ctx context.Context, req *core.Request, stream co
 }
 
 func (e *Engine) requestNativeToolFallback(req *core.Request, planner core.ToolSurfacePlanner, runID string, cause error, committed bool) (bool, string) {
-	if req.NativeToolDiscovery == nil || cause == nil || errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || IsContextOverflowError(cause) {
+	if req.Persistent != nil || req.NativeToolDiscovery == nil || cause == nil || errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || IsContextOverflowError(cause) {
 		return false, ""
 	}
 	nativePlanner, ok := planner.(core.NativeToolDiscoveryPlanner)

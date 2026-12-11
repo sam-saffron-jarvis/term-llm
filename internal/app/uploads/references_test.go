@@ -81,7 +81,7 @@ func TestReferenceRejectsCorruptionAndForgedPaths(t *testing.T) {
 			}
 		}},
 		{"metadata too large", func(t *testing.T, _, _, metadata string) {
-			mustWriteReferenceTest(t, metadata, bytes.Repeat([]byte(" "), maxMetadataBytes+1))
+			mustWriteReferenceTest(t, metadata, bytes.Repeat([]byte(" "), 8<<10))
 		}},
 		{"metadata forged path", func(t *testing.T, _, _, metadata string) {
 			raw, _ := os.ReadFile(metadata)

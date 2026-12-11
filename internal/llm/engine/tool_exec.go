@@ -115,6 +115,13 @@ func (e *Engine) executeSingleToolCallOutcomeSafe(ctx context.Context, call core
 			}
 		}
 	}()
+	if clock, ok := persistentClockForCall(ctx, call.Name); ok {
+		// This read-only control is scoped to the root provider loop and is
+		// never registered, permissioned, or visible through nested execution.
+		out, err := clock.Execute(ctx, call.Arguments)
+		sendToolExecEndFor(ctx, send, core.Event{Type: core.EventToolExecEnd, ToolCallID: call.ID, ToolName: call.Name, ToolSuccess: err == nil, ToolOutput: out.Content})
+		return toolCallOutcome{call: call, output: out, err: err}
+	}
 	tool, ok := e.tools.Get(call.Name)
 	if override, _ := ctx.Value(nestedToolOverrideKey{}).(core.Tool); override != nil {
 		tool, ok = override, true
@@ -385,7 +392,7 @@ func (e *Engine) executeBoundToolCall(ctx context.Context, call core.ToolCall, s
 		ToolSuccess:                !output.TimedOut && !output.IsError,
 		ToolOutput:                 eventOutput.Content,
 		SpawnAgentReceipt:          eventOutput.SpawnAgentReceipt,
-		ToolContentParts:           eventOutput.ContentParts,
+		ToolContentParts:           core.DisplayToolContentParts(eventOutput.ContentParts),
 		ToolDiffs:                  output.Diffs,
 		ToolFileChanges:            output.FileChanges,
 		ToolFilesystemObservations: output.FilesystemObservations,

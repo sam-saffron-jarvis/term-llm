@@ -741,6 +741,13 @@ export class RunEngine {
         },
       ],
     };
+    // Only a human submission can opt in. Shared request defaults are also used
+    // for steering, so never put this on the session or in responseRequestBody.
+    if (options.persistent) {
+      requestBody.persistent = true;
+      delete requestBody.reasoning;
+      delete requestBody.reasoning_effort;
+    }
     this.clientTools.userTurn(sessionId);
 
     let unknownAttempts = 0;

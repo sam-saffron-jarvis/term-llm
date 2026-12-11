@@ -72,6 +72,7 @@ type ToolContentPartType string
 const (
 	ToolContentPartText      ToolContentPartType = "text"
 	ToolContentPartImageData ToolContentPartType = "image_data"
+	ToolContentPartAudioData ToolContentPartType = "audio_data"
 )
 
 // ToolImageData represents base64-encoded image data in user input or tool output.
@@ -85,18 +86,31 @@ type ToolImageData struct {
 
 // ToolFileData represents base64-encoded file data in user input.
 type ToolFileData struct {
-	MediaType string `json:"media_type,omitempty"`
-	Base64    string `json:"base64,omitempty"`
-	Filename  string `json:"filename,omitempty"`
-	SizeBytes int64  `json:"size_bytes,omitempty"`
+	MediaType  string `json:"media_type,omitempty"`
+	Base64     string `json:"base64,omitempty"`
+	Filename   string `json:"filename,omitempty"`
+	SizeBytes  int64  `json:"size_bytes,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"` // Native audio only.
+	UploadID   string `json:"upload_id,omitempty"`   // Approved original; never a file path.
+}
+
+// ToolAudioData carries an encoded recording until it is stored as a private
+// transcript blob. BlobID is an internal content digest, never a file path.
+type ToolAudioData struct {
+	MediaType  string `json:"media_type,omitempty"`
+	Base64     string `json:"base64,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	SizeBytes  int64  `json:"size_bytes,omitempty"`
+	BlobID     string `json:"blob_id,omitempty"`
 }
 
 // ToolContentPart represents one structured piece of tool result content.
-// Use a sequence like [text, image_data, text] to preserve multimodal ordering.
+// Use a sequence like [text, image_data, text, audio_data] to preserve multimodal ordering.
 type ToolContentPart struct {
 	Type      ToolContentPartType `json:"type"`
 	Text      string              `json:"text,omitempty"`
 	ImageData *ToolImageData      `json:"image_data,omitempty"`
+	AudioData *ToolAudioData      `json:"audio_data,omitempty"`
 }
 
 // MediaArtifact describes a local image, video, audio, or HTML document produced for presentation to
@@ -413,6 +427,10 @@ type EditToolCall struct {
 
 // ModelInfo represents a model available from a provider.
 type ModelInfo struct {
+	InputModalities          []string `json:"input_modalities,omitempty"`
+	PersistentBudgetSeconds  int      `json:"persistent_budget_seconds,omitempty"`
+	PersistentRefreshSeconds int      `json:"persistent_refresh_seconds,omitempty"`
+
 	RecommendedContext     int                `json:"recommended_context,omitempty"` // Shipped input budget before user overrides.
 	BackendContext         int                `json:"backend_context,omitempty"`     // Backend default, not an override ceiling.
 	MaxContext             int                `json:"max_context,omitempty"`         // Backend maximum permitted context.

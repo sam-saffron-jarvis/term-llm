@@ -75,6 +75,10 @@ export const SLASH_COMMANDS = [
     description: 'Pin or unpin this conversation',
     streamingSafe: true,
   },
+  {
+    command: '/persistent',
+    description: 'Astra 6.3: reason for one prompt, up to 24h within local limits',
+  },
   { command: '/paths', description: 'Open conversation paths', streamingSafe: true },
   { command: '/redo', description: 'Restore the last undone turn' },
   {

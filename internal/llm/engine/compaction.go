@@ -99,6 +99,7 @@ func estimateSingleMessageTokens(msg core.Message) int {
 	total := 0
 	for _, part := range msg.Parts {
 		total += EstimateTokens(part.Text)
+		total += core.EstimatePartAudioTokens(part)
 		total += estimateReasoningTextTokens(part)
 		if part.ToolCall != nil {
 			total += EstimateTokens(string(part.ToolCall.Arguments))

@@ -522,7 +522,7 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 		}
 		if event.Type == core.EventProviderReplay {
 			if event.ProviderReplay != nil && len(event.ProviderReplay.Raw) > 0 {
-				replay := &core.ProviderReplayItem{Raw: append(json.RawMessage(nil), event.ProviderReplay.Raw...)}
+				replay := core.CloneProviderReplayItem(event.ProviderReplay)
 				turn.providerReplayParts = append(turn.providerReplayParts, core.Part{Type: core.PartProviderReplay, ProviderReplay: replay})
 			}
 			continue

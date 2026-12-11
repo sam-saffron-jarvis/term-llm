@@ -498,6 +498,13 @@ func (m *Model) claimPendingTurnLease() error {
 }
 
 func (m *Model) sendMessage(content string) (tea.Model, tea.Cmd) {
+	return m.sendUserTurn(content, nil)
+}
+
+func (m *Model) sendUserTurn(content string, persistent *core.PersistentTurn) (tea.Model, tea.Cmd) {
+	if m.fileLoad != nil {
+		return m.showFooterWarning(attachmentBusy)
+	}
 	if m.directShellRun != nil {
 		return m.showFooterWarning("Wait for the shell command to finish or press Esc to cancel it.")
 	}
@@ -533,20 +540,8 @@ func (m *Model) sendMessage(content string) (tea.Model, tea.Cmd) {
 	// delegation part is converted to provider text only at the provider boundary;
 	// renderers, exports, FTS, resume UI, and prompt history never infer hidden
 	// content by stripping arbitrary text.
-	displayText := content
-	var fileNames []string
-	var explicitFiles string
-
-	if len(m.files) > 0 {
-		var filesContent strings.Builder
-		filesContent.WriteString("\n\n" + llm.EmbeddedFileIntro + "\n\n")
-		for _, f := range m.files {
-			fileNames = append(fileNames, f.Name)
-			filesContent.WriteString(llm.FormatEmbeddedFileText(f.Name, "text/plain", f.Content))
-		}
-		explicitFiles = filesContent.String()
-		displayText += explicitFiles
-	}
+	fileParts, explicitFiles, fileDisplay, fileNames := m.explicitAttachmentParts()
+	displayText := content + fileDisplay
 
 	mentionContext, mentionLabels := m.eagerMentionContext(content)
 	fileNames = append(fileNames, mentionLabels...)
@@ -562,6 +557,7 @@ func (m *Model) sendMessage(content string) (tea.Model, tea.Cmd) {
 	if explicitFiles != "" {
 		parts = append(parts, core.Part{Type: core.PartText, Text: explicitFiles})
 	}
+	parts = append(parts, fileParts...)
 	if mentionContext != "" {
 		parts = append(parts, core.Part{Type: core.PartFile, Text: mentionContext})
 	}
@@ -621,7 +617,7 @@ func (m *Model) sendMessage(content string) (tea.Model, tea.Cmd) {
 			fmt.Sprintf("[with: %s]", strings.Join(attachmentNames, ", "))))
 	}
 	// tea.Println adds newline, no need for extra
-	return m.beginUserResponse(content, userDisplay.String(), preSendCmds)
+	return m.beginResponse(content, userDisplay.String(), preSendCmds, nil, persistent)
 }
 
 type streamGoalElapsedMsg struct {
@@ -674,10 +670,10 @@ func (m *Model) refreshStreamGoalElapsed(streamStarted time.Time) tea.Cmd {
 // own structured, literal command result without re-running composer semantics
 // such as @ mentions, pasted placeholders, or attachment expansion.
 func (m *Model) beginUserResponse(content, userDisplay string, preSendCmds []tea.Cmd) (tea.Model, tea.Cmd) {
-	return m.beginResponse(content, userDisplay, preSendCmds, nil)
+	return m.beginResponse(content, userDisplay, preSendCmds, nil, nil)
 }
 
-func (m *Model) beginResponse(content, userDisplay string, preSendCmds []tea.Cmd, barrier *agentBarrierTurn) (tea.Model, tea.Cmd) {
+func (m *Model) beginResponse(content, userDisplay string, preSendCmds []tea.Cmd, barrier *agentBarrierTurn, persistent *core.PersistentTurn) (tea.Model, tea.Cmd) {
 	if barrier == nil {
 		// Clear input and attachments
 		m.resetPromptHistory()
@@ -742,7 +738,7 @@ func (m *Model) beginResponse(content, userDisplay string, preSendCmds []tea.Cmd
 	m.smoothTickPending = false
 	m.streamRenderTickPending = false
 
-	start := m.startStreamTurn(content, barrier)
+	start := m.startStreamTurn(content, barrier, persistent)
 	if barrier != nil && barrier.background {
 		return m, start
 	}
@@ -773,10 +769,10 @@ func (m *Model) beginResponse(content, userDisplay string, preSendCmds []tea.Cmd
 }
 
 func (m *Model) startStream(content string) tea.Cmd {
-	return m.startStreamTurn(content, nil)
+	return m.startStreamTurn(content, nil, nil)
 }
 
-func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn) tea.Cmd {
+func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persistent *core.PersistentTurn) tea.Cmd {
 	continuation := m.reloadContinuation
 	m.reloadContinuation = nil
 	steeringOperationID := m.steeringHandoff
@@ -884,6 +880,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn) tea.C
 		m.engine.ClearPendingRequestServiceTier()
 		serviceTier, serviceTierSet := m.currentServiceTier()
 		req := core.Request{
+			Persistent:              persistent,
 			Resume:                  continuation,
 			SessionID:               m.sess.ID,
 			CacheRoutingID:          m.sess.CacheRoutingID,
@@ -952,6 +949,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn) tea.C
 				searchEnabled := m.searchEnabled
 				forceExternalSearch := m.forceExternalSearch
 				runReq := runpkg.Request{
+					Persistent:                persistent,
 					Continuation:              continuation,
 					Platform:                  runpkg.PlatformChat,
 					AgentName:                 m.agentName,

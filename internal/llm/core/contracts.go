@@ -254,7 +254,8 @@ func (o ResponsesOptions) IsZero() bool {
 
 // Request represents a single model turn.
 type Request struct {
-	Resume     *Continuation `json:"-"` // Internal same-invocation execution checkpoint.
+	Resume     *Continuation   `json:"-"` // Internal same-invocation execution checkpoint.
+	Persistent *PersistentTurn `json:"-"` // Explicit, single-use root-turn opt-in.
 	Model      string
 	SessionID  string // Optional session ID for provider-side continuity/caching hints
 	WorkingDir string // Optional working directory for local subprocess providers
@@ -571,6 +572,10 @@ func CloneToolActivity(activity *ToolActivity) *ToolActivity {
 // Raw is persisted for provider continuation but omitted from display and exports.
 type ProviderReplayItem struct {
 	Raw json.RawMessage `json:"raw"`
+	// PersistentTurn scopes timing items to their originating live run. The
+	// original wire item is durable, but the authority to replay it is not.
+	PersistentTurn     *PersistentTurn `json:"-"`
+	PersistentDeadline bool            `json:"-"`
 }
 
 // NativeToolDiscoveryRequest is provider-neutral orchestration metadata. Search

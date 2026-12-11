@@ -15,7 +15,31 @@ type SuspendedError struct{ Continuation *core.Continuation }
 
 func (*SuspendedError) Error() string { return "invocation suspended for process replacement" }
 
+func (e *Engine) restoreStreamRequest(req core.Request) (core.Request, error) {
+	if req.Persistent != nil && req.Resume != nil {
+		return core.Request{}, core.ErrPersistentRestart
+	}
+	if resume := req.Resume; resume != nil {
+		req = resume.Request
+		req.Resume = resume
+		if req.Persistent != nil {
+			return core.Request{}, core.ErrPersistentRestart
+		}
+		if len(resume.ProviderState) > 0 {
+			if importer, ok := e.provider.(core.ProviderStateImporter); ok {
+				if err := importer.ImportProviderState(resume.ProviderState); err != nil {
+					return core.Request{}, fmt.Errorf("restore provider continuation: %w", err)
+				}
+			}
+		}
+	}
+	return req, nil
+}
+
 func (e *Engine) suspend(req core.Request, turn int, pending []core.ToolCall, interrupted bool, baseMessageCount int, metrics ...core.TurnMetrics) error {
+	if req.Persistent != nil {
+		return core.ErrPersistentRestart
+	}
 	req.Resume = nil
 	state := &core.Continuation{BaseMessageCount: baseMessageCount, Request: req, Turn: turn, Pending: pending, Interrupted: interrupted}
 	if len(metrics) > 0 {

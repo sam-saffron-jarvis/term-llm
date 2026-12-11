@@ -152,7 +152,17 @@ Steering right away cancels the current run, and cancellation does not roll back
 
 ### TUI attachments
 
-In `term-llm chat`, `/file <path>` attaches a local text file to the next message. Globs are supported by `/file`, and `/file clear` removes pending file attachments. The TUI reads file contents into the prompt as text, rejects binary files, and accepts text files up to 20 MB. Embedded file contents are wrapped in explicit begin/end markers so the model can tell where each attachment starts and ends. Very large text files can still exceed a model's context window or cost more tokens.
+In `term-llm chat`, `/file <path>` attaches text or recordings to your next
+message. Globs work; `/file clear` removes pending files. Text is delimited
+and counts against context. Other binary files are rejected.
+
+For audio analysis on GPT-6.3 Astra, use `/file`, `ask -f` or a web upload,
+not microphone dictation. PCM/float WAV works directly. MP3, M4A, Ogg and
+audio-only WebM require FFmpeg. Attached recordings go to the provider;
+originals stay local for replay. Limits: 20 MiB per upload, 20 minutes per
+recording, 64 MiB decoded per request including tool results. Current audio
+takes priority. Older recordings that don’t fit and unsupported audio become
+notices, not transcripts.
 
 Pasting an image from the clipboard attaches it as an image when the terminal/clipboard integration exposes image data. Pasted images use the same 20 MB decoded limit as web/API uploads.
 

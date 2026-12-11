@@ -179,6 +179,10 @@ type resolvedResponsesSession struct {
 func (s *serveServer) validateResponsesAdmissionRequest(w http.ResponseWriter, r *http.Request, ctx context.Context, req *responsesCreateRequest, inputMessages []core.Message, replaceHistory *bool) (bool, bool, bool) {
 	clientMessageID := strings.TrimSpace(req.ClientMessageID)
 	firstParty := isFirstPartyUIResponseRequest(r)
+	if req.Persistent && (len(inputMessages) != 1 || inputMessages[0].Role != core.RoleUser || req.Branch || req.Reasoning != nil || strings.TrimSpace(req.ReasoningEffort) != "" || req.MultiAgent != nil || len(req.Truncation) > 0) {
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "persistent requires one new user message without branching, fixed reasoning, multi-agent or truncation options")
+		return false, false, true
+	}
 	if r.Header.Get(requestPushSubscriptionHeader) != "" && (!firstParty || !req.Stream) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "completion notification target is only valid for first-party streaming responses")
 		return false, false, true
@@ -663,6 +667,9 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 		reasoningMode = req.Reasoning.Mode
 	}
 	reasoningMode, clearStaleReasoningMode, reasoningModeErr := validateResponseReasoningMode(effectiveProvider, effectiveModel, reasoningMode, modeRequestedExplicitly)
+	if req.Persistent && reasoningModeErr == nil {
+		reasoningModeErr = runtime.modelPolicy.CheckPersistent(runtime.modelPolicyConfig, runtime.agentName, effectiveProvider, effectiveModel)
+	}
 	if reasoningModeErr != nil {
 		if modelSwapExec != nil {
 			modelSwapExec.markRolledBack()

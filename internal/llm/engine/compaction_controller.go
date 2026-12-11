@@ -85,6 +85,7 @@ func (c *runCompactionController) apply(result *CompactionResult) bool {
 		return false
 	}
 	result.NewMessages = restoreToolDiscoveryReplay(result.NewMessages, collectToolDiscoveryReplay(c.req.Messages))
+	result.NewMessages = restorePersistentDeadline(result.NewMessages, c.req.Messages, c.req.Persistent)
 	result.NewMessages = preservePendingStallGuardNudge(result.NewMessages, c.req.Messages)
 	if err := c.engine.PrepareCompactionContext(c.ctx, c.req.SessionID, c.req.Tools, result); err != nil {
 		runtimeoutput.Warn("compaction plan restoration failed; continuing without it", "error", err)
@@ -254,7 +255,7 @@ func (c *runCompactionController) beforeTurn() error {
 	softReached := !c.softInjected && !pendingStallGuardNudge(c.req.Messages) && len(c.req.Tools) > 0 && c.softReached(c.req.Messages)
 	// Providers that execute tools inside their stream must use the isolated
 	// helper, even at the soft threshold, rather than a tool-enabled brief.
-	if c.hardReached(c.req.Messages) || (softReached && c.engine.provider.Capabilities().InlineToolLoop) {
+	if c.hardReached(c.req.Messages) || (softReached && (c.req.Persistent != nil || c.engine.provider.Capabilities().InlineToolLoop)) {
 		c.lifecycle.begin()
 		if err := c.send.Send(core.Event{Type: core.EventPhase, Text: PhaseCompactingSummarizeHistory}); err != nil {
 			c.lifecycle.end(err)
