@@ -42,9 +42,10 @@ func DefaultRetryConfig() RetryConfig {
 
 // RetryProvider wraps a provider with automatic retry on transient errors.
 type RetryProvider struct {
-	inner      core.Provider
-	config     RetryConfig
-	checkModel func(*core.Request) error
+	providerKey string
+	inner       core.Provider
+	config      RetryConfig
+	checkModel  func(*core.Request) error
 }
 
 // WrapWithRetry wraps a provider with retry logic.
@@ -79,6 +80,24 @@ func (r *RetryProvider) Name() string {
 	return r.inner.Name()
 }
 
+// ConfiguredProviderKey preserves the factory-selected key through retry and
+// native conversation forks without changing the provider's display Name.
+func (r *RetryProvider) ConfiguredProviderKey() string {
+	if r.providerKey != "" {
+		return r.providerKey
+	}
+	if inner, ok := r.inner.(core.ConfiguredProvider); ok {
+		return inner.ConfiguredProviderKey()
+	}
+	return ""
+}
+
+func (r *RetryProvider) withInner(inner core.Provider) *RetryProvider {
+	copy := *r
+	copy.inner = inner
+	return &copy
+}
+
 func (r *RetryProvider) Credential() string {
 	return r.inner.Credential()
 }
@@ -99,7 +118,7 @@ func (r *RetryProvider) isolateHelperConversation() core.Provider {
 	if isolated == r.inner {
 		return r
 	}
-	return &RetryProvider{inner: isolated, config: r.config, checkModel: r.checkModel}
+	return r.withInner(isolated)
 }
 
 func (r *RetryProvider) forkHelperConversation() (core.Provider, bool) {
@@ -107,7 +126,7 @@ func (r *RetryProvider) forkHelperConversation() (core.Provider, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &RetryProvider{inner: forked, config: r.config, checkModel: r.checkModel}, true
+	return r.withInner(forked), true
 }
 
 func (r *RetryProvider) ForkConversationAtBoundary(state []byte, requestMessages []core.Message) (core.Provider, bool) {
@@ -115,7 +134,7 @@ func (r *RetryProvider) ForkConversationAtBoundary(state []byte, requestMessages
 	if !ok {
 		return nil, false
 	}
-	return &RetryProvider{inner: forked, config: r.config, checkModel: r.checkModel}, true
+	return r.withInner(forked), true
 }
 
 func (r *RetryProvider) HelperPromptByteBudget() int {

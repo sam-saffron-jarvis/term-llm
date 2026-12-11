@@ -165,6 +165,12 @@ type Provider interface {
 	Stream(ctx context.Context, req Request) (Stream, error)
 }
 
+// ConfiguredProvider identifies a provider by its factory config key. Name is
+// still the display label and can include a model or other runtime metadata.
+type ConfiguredProvider interface {
+	ConfiguredProviderKey() string
+}
+
 // ProviderStateExporter is implemented by stateful providers that can persist
 // opaque conversation transport state outside the user-visible transcript.
 // The returned bytes must be safe to store in the session database.
@@ -341,6 +347,7 @@ const (
 	PartPathNote          PartType = "path_note"          // Persisted branch-context provenance; adjacent text is sent as developer context.
 	PartDiffComment       PartType = "diff_comment"       // Persisted inline-diff anchor metadata; never sent to providers.
 	PartGoalSteering      PartType = "goal_steering"      // Persisted marker for synthetic active-goal user prompts; adjacent text is sent to providers but hidden from human transcripts.
+	PartStallGuardNudge   PartType = "stall_guard_nudge"  // Persisted marker for synthetic stall-guard prompts; the marker and text are hidden from human transcripts.
 	PartJobNotification   PartType = "job_notification"   // Persisted marker for queued-job completion notices; adjacent text is sent to providers, the marker is not.
 	PartConversationStart PartType = "conversation_start" // Persisted immutable time anchor for the conversation; marker is never sent to providers.
 	PartDisplayText       PartType = "display_text"       // Persistence-only visible text; never sent to providers.

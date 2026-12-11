@@ -477,14 +477,27 @@ func GoalSteeringText(text string) Message {
 	}
 }
 
-// HasGoalSteeringPart reports whether parts carry the durable active-goal marker.
-func HasGoalSteeringPart(parts []Part) bool {
+// HasPartType reports whether any part has type t.
+func HasPartType(parts []Part, t PartType) bool {
 	for _, part := range parts {
-		if part.Type == PartGoalSteering {
+		if part.Type == t {
 			return true
 		}
 	}
 	return false
+}
+
+// HasGoalSteeringPart reports whether parts carry the durable active-goal marker.
+func HasGoalSteeringPart(parts []Part) bool { return HasPartType(parts, PartGoalSteering) }
+
+// StallGuardNudgeText creates a provider-visible user-role harness notice.
+func StallGuardNudgeText(text string) Message {
+	return Message{Role: RoleUser, Parts: []Part{{Type: PartStallGuardNudge}, {Type: PartText, Text: text}}}
+}
+
+// IsStallGuardNudgeMessage reports whether msg is a marked harness nudge.
+func IsStallGuardNudgeMessage(msg Message) bool {
+	return msg.Role == RoleUser && HasPartType(msg.Parts, PartStallGuardNudge)
 }
 
 // JobNotificationProvenance identifies a finished queued job whose completion

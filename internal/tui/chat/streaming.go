@@ -223,7 +223,7 @@ func (m *Model) streamPersistenceCallbacks(streamStart time.Time) (engine.Assist
 		}
 		if m.store != nil && streamSess != nil {
 			for _, msg := range turnMessages[appendStart:] {
-				if msg.Role == core.RoleUser {
+				if msg.Role == core.RoleUser && !core.IsStallGuardNudgeMessage(msg) {
 					// Steering are persisted by the UI event path. Until that write
 					// is coordinated, conservatively retain the preceding boundary.
 					persistComplete = false

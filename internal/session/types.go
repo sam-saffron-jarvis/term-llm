@@ -320,7 +320,7 @@ func NewMessage(sessionID string, msg core.Message, sequence int) *Message {
 		m.TextContent = msg.DisplayText
 		m.Parts = append(append([]core.Part(nil), m.Parts...), core.Part{Type: core.PartDisplayText, Text: msg.DisplayText})
 	}
-	if core.IsGoalSteeringMessage(msg) {
+	if core.IsGoalSteeringMessage(msg) || core.IsStallGuardNudgeMessage(msg) {
 		// Keep provider-facing text in Parts while excluding internal steering from
 		// FTS, titles, summaries, and legacy display surfaces keyed by TextContent.
 		m.TextContent = ""
@@ -374,7 +374,17 @@ func (m *Message) PathNoteDisplayText() string {
 // hiddenFromTranscript reports provider-only rows; marked path notes stay visible.
 func (m *Message) hiddenFromTranscript() bool {
 	_, pathNote := m.PathNoteProvenance()
-	return m.Role == core.RoleSystem || (m.Role == core.RoleDeveloper && !pathNote) || m.IsGoalSteering()
+	return m.Role == core.RoleSystem || (m.Role == core.RoleDeveloper && !pathNote) || m.IsHiddenHarnessPrompt()
+}
+
+// IsStallGuardNudge reports whether the row is a marked stall-guard notice.
+func (m *Message) IsStallGuardNudge() bool {
+	return m != nil && m.Role == core.RoleUser && core.HasPartType(m.Parts, core.PartStallGuardNudge)
+}
+
+// IsHiddenHarnessPrompt reports whether a user-role row is provider-only.
+func (m *Message) IsHiddenHarnessPrompt() bool {
+	return m.IsStallGuardNudge() || m.IsGoalSteering()
 }
 
 // IsGoalSteering reports whether this row is an internal active-goal prompt.
@@ -443,6 +453,8 @@ func (m *Message) DisplayText() string {
 	return ""
 }
 
+// providerMessageParts deliberately keeps PartStallGuardNudge: reloaded history
+// must still identify nudges, and the engine strips the marker at encoding.
 func providerMessageParts(parts []core.Part) []core.Part {
 	for i, part := range parts {
 		if part.Type != core.PartDisplayText && part.Type != core.PartSkillActivation && part.Type != core.PartAgentMention && part.Type != core.PartPathNote && part.Type != core.PartDiffComment && part.Type != core.PartGoalSteering && part.Type != core.PartJobNotification {

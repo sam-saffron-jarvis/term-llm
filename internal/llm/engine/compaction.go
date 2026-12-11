@@ -201,7 +201,7 @@ func filterCompactionControlMessages(messages []core.Message, skipBrief string) 
 		if msg.Role == core.RoleSystem || msg.Role == core.RoleDeveloper || msg.Role == core.RoleEvent {
 			continue
 		}
-		if isCompactionControlPromptText(core.MessageText(msg)) {
+		if core.IsStallGuardNudgeMessage(msg) || isCompactionControlPromptText(core.MessageText(msg)) {
 			continue
 		}
 		if i == skipBriefIndex {
@@ -694,7 +694,7 @@ type renderedPreviousTurn struct {
 func previousTurnEntries(messages []core.Message) []previousTurnEntry {
 	latestUserIndex := -1
 	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == core.RoleUser && !isInternalCompactionSummaryMessage(messages[i]) && strings.TrimSpace(messageStaticText(messages[i])) != "" {
+		if messages[i].Role == core.RoleUser && !core.IsStallGuardNudgeMessage(messages[i]) && !isInternalCompactionSummaryMessage(messages[i]) && strings.TrimSpace(messageStaticText(messages[i])) != "" {
 			latestUserIndex = i
 			break
 		}
@@ -702,6 +702,9 @@ func previousTurnEntries(messages []core.Message) []previousTurnEntry {
 
 	entries := make([]previousTurnEntry, 0, len(messages))
 	for i, msg := range messages {
+		if core.IsStallGuardNudgeMessage(msg) {
+			continue // synthetic control text is not a user instruction to summarize
+		}
 		label := roleLabel(msg.Role)
 		internalCompaction := isInternalCompactionSummaryMessage(msg)
 		if internalCompaction {

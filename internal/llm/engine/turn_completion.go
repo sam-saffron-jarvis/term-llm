@@ -40,6 +40,8 @@ type engineTurnCompletion struct {
 	finish                                        finishStatus
 	preserveInlineToolOrder, syncToolsExecuted    bool
 	inlineToolLoop                                bool
+	terminationReason                             string
+	stallGuard                                    *stallGuardRunState
 	hasFinalAnswer, replayFollowup, briefToolCall bool
 	recoveredToolWork                             bool
 	recoveryPriorErr, uncommittedPriorErr         error
@@ -243,7 +245,7 @@ func (e *Engine) completeSyncTurn(c *engineTurnCompletion) (bool, error) {
 			}
 			if canFlushSteering && canContinue {
 				var err error
-				continued, err = e.continueWithSteering(ctx, send, &req, turnCallback, attempt, core.Message{}, true, attempt < maxTurns-2)
+				continued, err = e.continueWithSteering(ctx, send, &req, turnCallback, attempt, core.Message{}, true, attempt < maxTurns-2, c.stallGuard)
 				if err != nil {
 					return true, err
 				}
@@ -265,28 +267,10 @@ func (e *Engine) completeSyncTurn(c *engineTurnCompletion) (bool, error) {
 		}
 		req.Messages = rejectedFinishFollowup(req.Messages, c.inlineToolLoop, finish)
 
-		// Check for user steering (MCP sync path)
+		// Check for user steering (MCP sync path).
 		if steering := e.drainSteeringForNextTurn(attempt < maxTurns-2); len(steering) > 0 {
-			steeringMsgs := make([]core.Message, 0, len(steering))
-			for _, steering := range steering {
-				steeringMsg := steering.Message
-				steeringMsg.Role = core.RoleUser
-				req.Messages = append(req.Messages, steeringMsg)
-				steeringMsgs = append(steeringMsgs, steeringMsg)
-			}
-			if turnCallback != nil {
-				cbCtx, cancel := callbackContext(ctx)
-				_ = turnCallback(cbCtx, attempt, steeringMsgs, core.TurnMetrics{})
-				cancel()
-			}
-			for _, steering := range steering {
-				text := steering.DisplayText
-				if text == "" {
-					text = core.MessageText(steering.Message)
-				}
-				if err := send.Send(core.Event{Type: core.EventSteering, Text: text, SteeringID: steering.ID, Message: steering.Message, SteeringStatus: core.SteeringCommitted}); err != nil {
-					return true, err
-				}
+			if err := appendTurnSteering(ctx, send, &req, turnCallback, attempt, steering, c.stallGuard); err != nil {
+				return true, err
 			}
 			if !inlineToolLoop {
 				if err := e.applyPendingRequestModelSwitch(ctx, &req, send, runID, &modelSwitchOrdinal, attempt+1); err != nil {
@@ -385,7 +369,7 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 				cancel()
 			}
 		}
-		continued, err := e.continueWithSteering(ctx, send, &req, turnCallback, attempt, finalMsg, attempt < maxTurns-1, attempt < maxTurns-2)
+		continued, err := e.continueWithSteering(ctx, send, &req, turnCallback, attempt, finalMsg, attempt < maxTurns-1, attempt < maxTurns-2, c.stallGuard)
 		if err != nil {
 			return err
 		}
@@ -460,6 +444,7 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 	if err != nil {
 		return err
 	}
+	c.stallGuard.observeToolResults(toolResults...)
 
 	finish = max(finish, batchFinish)
 
@@ -516,30 +501,9 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 	}
 
 	// Check for user steering queued during this turn.
-	// If present, inject them as FIFO user messages so the LLM sees them on the next turn.
 	if steering := e.drainSteeringForNextTurn(attempt < maxTurns-2); len(steering) > 0 {
-		steeringMsgs := make([]core.Message, 0, len(steering))
-		for _, steering := range steering {
-			steeringMsg := steering.Message
-			steeringMsg.Role = core.RoleUser
-			req.Messages = append(req.Messages, steeringMsg)
-			steeringMsgs = append(steeringMsgs, steeringMsg)
-		}
-		// Fire turn callback so steering are persisted
-		if turnCallback != nil {
-			cbCtx, cancel := callbackContext(ctx)
-			_ = turnCallback(cbCtx, attempt, steeringMsgs, core.TurnMetrics{})
-			cancel()
-		}
-		// Emit events so UIs can display committed steering inline
-		for _, steering := range steering {
-			text := steering.DisplayText
-			if text == "" {
-				text = core.MessageText(steering.Message)
-			}
-			if err := send.Send(core.Event{Type: core.EventSteering, Text: text, SteeringID: steering.ID, Message: steering.Message, SteeringStatus: core.SteeringCommitted}); err != nil {
-				return err
-			}
+		if err := appendTurnSteering(ctx, send, &req, turnCallback, attempt, steering, c.stallGuard); err != nil {
+			return err
 		}
 		if err := e.applyPendingRequestModelSwitch(ctx, &req, send, runID, &modelSwitchOrdinal, attempt+1); err != nil {
 			return err

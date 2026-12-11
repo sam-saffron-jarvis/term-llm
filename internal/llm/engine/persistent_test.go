@@ -273,3 +273,20 @@ func TestPersistentReactiveCompactionUsesAnIsolatedBriefAndRestoresRun(t *testin
 		t.Fatalf("compaction did not restore the same deadline and budgets: %+v", final)
 	}
 }
+
+func TestPersistentStopDoesNotStartStallGuardFollowup(t *testing.T) {
+	f := newStallFixture(t, 1, stopGateFunc(func(context.Context, StopReview) (bool, string) {
+		t.Error("unexpected automatic stop review")
+		return true, "unfinished"
+	}))
+	f.e.provider = &persistentFixture{fakeProvider: f.p}
+	f.req.Persistent = core.NewPersistentTurn()
+	f.p.script = func(n int, req core.Request) []core.Event {
+		if n == 0 {
+			return stallTool("one")
+		}
+		return stallText(stallPromise)
+	}
+	f.run(t)
+	f.assertOutcome(t, 2, 0, 1)
+}

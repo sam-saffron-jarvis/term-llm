@@ -43,6 +43,21 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 		nextTurn = resume.Turn
 		baseMessageCount = resume.BaseMessageCount
 	}
+	// An opted-in Persistent turn accepts user steering, not an automatic
+	// follow-up after the provider stops.
+	var stallGuard *stallGuardRunState
+	if req.Persistent == nil {
+		stallGuard = newStallGuardRunState(e.StallGuard(), req.Messages, baseMessageCount, resume)
+	}
+	if stallGuard != nil {
+		defer func() {
+			var suspended *SuspendedError
+			if errors.As(returnErr, &suspended) {
+				checkpoint := stallGuard.StallGuardCheckpoint
+				suspended.Continuation.StallGuard = &checkpoint
+			}
+		}()
+	}
 	var checkpointErr error
 	defer func() {
 		var alreadySuspended *SuspendedError
@@ -158,7 +173,7 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 			return e.suspend(req, resume.Turn, resume.Pending, resume.Interrupted, baseMessageCount, resume.PendingMetrics)
 		}
 		nextTurn = resume.Turn + 1
-		finish, err := e.resumePending(ctx, &req, resume, send, turnCallback)
+		finish, err := e.resumePending(ctx, &req, resume, send, turnCallback, stallGuard)
 		if err != nil {
 			return err
 		}
@@ -197,7 +212,7 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 			recoveredAtMessageCount: &recoveredAtMessageCount, recoveryPriorErr: &recoveryPriorErr,
 			uncommittedStreamRetries: &uncommittedStreamRetries, uncommittedPriorErr: &uncommittedPriorErr,
 			activeSyncTools: &activeSyncTools, nextTurn: &nextTurn, providerInFlight: &providerInFlight,
-			sendDone: sendDone, doneEvent: &doneEvent, replayFollowup: replayFollowup,
+			sendDone: sendDone, doneEvent: &doneEvent, replayFollowup: replayFollowup, stallGuard: stallGuard,
 		}, attempt)
 		if errors.Is(turnErr, errEngineTurnRetry) {
 			attempt--
@@ -312,7 +327,9 @@ func buildApprovalTranscript(prefix, messages []core.Message, assistant core.Mes
 
 func appendApprovalEvidence(dst []core.Message, messages ...core.Message) []core.Message {
 	for _, msg := range messages {
-		dst = append(dst, withoutProviderReplayParts(msg))
+		if !core.IsStallGuardNudgeMessage(msg) {
+			dst = append(dst, withoutProviderReplayParts(msg))
+		}
 	}
 	return dst
 }

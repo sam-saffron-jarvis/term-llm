@@ -322,12 +322,15 @@ type responsesAPIResponse struct {
 // output_item.done. Read only identity and disposition from that snapshot, not
 // a second copy of its text, encrypted reasoning or generated images.
 type responsesOutputItemHeader struct {
-	Type   string `json:"type"`
-	ID     string `json:"id,omitempty"`
-	Role   string `json:"role,omitempty"`
-	Phase  string `json:"phase,omitempty"`
-	Agent  string `json:"agent,omitempty"`
-	Status string `json:"status,omitempty"`
+	Type         string `json:"type"`
+	ID           string `json:"id,omitempty"`
+	Role         string `json:"role,omitempty"`
+	Phase        string `json:"phase,omitempty"`
+	Agent        string `json:"agent,omitempty"`
+	Status       string `json:"status,omitempty"`
+	ContentKinds []struct {
+		Type string `json:"type"`
+	} `json:"content,omitempty"`
 }
 
 func (item responsesOutputItemHeader) isFinalAnswer() bool {
