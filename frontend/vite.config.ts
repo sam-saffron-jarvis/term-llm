@@ -25,6 +25,11 @@ export default defineConfig({
   plugins: [deterministicStyles(), preact()],
   publicDir: false,
   build: {
+    modulePreload: {
+      // The DB chunk has no CSS and imports only code already loaded by its
+      // caller. Do not copy the chat entry's preload list into the JS host.
+      resolveDependencies: (file, deps) => (file.startsWith('chunks/extension-db-') ? [] : deps),
+    },
     chunkSizeWarningLimit: 550,
     outDir: resolve(import.meta.dirname, '../internal/serveui/static/dist'),
     emptyOutDir: true,

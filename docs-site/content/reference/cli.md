@@ -580,6 +580,10 @@ Install and manage web extensions
 |---|---|---|
 | `--dir` | string | Extensions directory (default: serve.extensions_dir or &lt;config dir&gt;/extensions) |
 
+### `term-llm extensions approve-db`
+
+Review and approve an extension's current server-side SQL
+
 ### `term-llm extensions install`
 
 Install an extension from GitHub
@@ -587,6 +591,7 @@ Install an extension from GitHub
 | Flag | Type | Description |
 |---|---|---|
 | `--accept-risk` | bool | With --yes, proceed even when the checks flag high-severity issues |
+| `--allow-db` | bool | Approve installing or updating server-side SQL |
 | `--name` | string | Extension ID to install as (default: derived from the source) |
 | `--no-scan` | bool | Skip the AI review (the static check still runs) |
 | `--provider` | string | Provider and model for the AI review (provider:model); implies --scan |
@@ -617,6 +622,7 @@ Review and apply updates to installed extensions
 |---|---|---|
 | `--accept-risk` | bool | With --yes, proceed even when the checks flag high-severity issues |
 | `--all` | bool | Update every installed extension |
+| `--allow-db` | bool | Approve installing or updating server-side SQL |
 | `--allow-js` | bool | Approve updates that add JavaScript to a CSS-only extension |
 | `--no-scan` | bool | Skip the AI review (the static check still runs) |
 | `--overwrite-local` | bool | Approve updates that replace files edited since install |

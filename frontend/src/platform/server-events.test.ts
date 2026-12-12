@@ -46,6 +46,16 @@ describe('server event protocol', () => {
     ).toMatchObject({ type: 'snapshot.required', reason: 'store_cursor_gap' });
   });
 
+  it('projects a DB event and requires a nonempty extension ID', () => {
+    const dbEvent = { ...event, type: 'extension.db_changed' };
+    expect(parseServerEvent({ ...dbEvent, extension_id: 'task-board' })).toMatchObject({
+      type: 'extension.db_changed',
+      extensionId: 'task-board',
+    });
+    for (const extension_id of [undefined, '', 42, {}])
+      expect(parseServerEvent({ ...dbEvent, extension_id })).toBeNull();
+  });
+
   it('rejects unknown versions, types, and invalid cursors', () => {
     expect(parseServerEvent({ ...event, v: 2 })).toBeNull();
     expect(parseServerEvent({ ...event, type: 'response.output_text.delta' })).toBeNull();

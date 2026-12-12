@@ -36,7 +36,7 @@ export type LinkedDevicesStatus = { "state": LinkedDevicesState; "reason"?: stri
 
 export type ServeContextUsage = { "used_tokens": number; "input_limit"?: number; "cached_input_tokens"?: number; "estimated": boolean; "auto_compact_at"?: number; };
 
-export type ServeEvent = { "v": number; "sequence": number; "instance_id": string; "type": string; "occurred_at": number; "session_id"?: string; "response_id"?: string; "project_id"?: string; "parent_session_id"?: string; "transcript_rev"?: number; "run_epoch"?: number; "operation_id"?: string; "reason"?: string; };
+export type ServeEvent = { "v": number; "sequence": number; "instance_id": string; "type": string; "occurred_at": number; "session_id"?: string; "response_id"?: string; "project_id"?: string; "extension_id"?: string; "parent_session_id"?: string; "transcript_rev"?: number; "run_epoch"?: number; "operation_id"?: string; "reason"?: string; };
 
 export type ServeMentionModelItem = { "label": string; "description": string; "badge": string; "insert_text": string; "continues": boolean; };
 

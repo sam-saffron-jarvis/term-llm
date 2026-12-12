@@ -67,6 +67,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/branchnotes` — owns conversation branch endpoints, web path-note jobs and branch context preparation helpers.
 - `internal/app/serve/browserauth` — owns shared browser passkey authentication and native-client handoff for Web and Hub hosts.
 - `internal/app/serve/commitops` — owns web Git commit workflows, operations and publish endpoints.
+- `internal/app/serve/extdbweb` — owns the lifetime and wire contract of enabled extension databases.
 - `internal/app/serve/filechanges` — serves session file-change history and Git diff endpoints.
 - `internal/app/serve/hub` — provides shared Hub configuration, authentication, protocol and dashboard helpers.
 - `internal/app/serve/hubhost` — hosts the Hub HTTP control plane, proxy, and reverse-node transport.
@@ -136,6 +137,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/emoji` — searches the English Unicode emoji catalog for composer completions.
 - `internal/exitcode` — defines term-llm's process exit codes and the error type carrying them.
 - `internal/extensions` — discovers trusted local CSS/JavaScript web extensions.
+- `internal/extensions/extdb` — runs named, operator-approved SQL programs against a web extension's own SQLite database.
 - `internal/filelock` — takes cross-process advisory file locks on shared state files.
 - `internal/fileprivacy` — owns owner-only filesystem policy for application state: private file/directory modes, permission checks, and atomic private-file creation.
 - `internal/filetrack` — records file changes made by agent tools so sessions can expose a cumulative diff (baseline = file state at first touch in a session).

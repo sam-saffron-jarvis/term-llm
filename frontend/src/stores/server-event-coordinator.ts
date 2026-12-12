@@ -47,6 +47,12 @@ const sleep = (milliseconds: number, signal: AbortSignal): Promise<void> =>
 /** Owns the server-authored event cursor and transparently moves between SSE and long poll. */
 export class ServerEventCoordinator {
   mode: ServerEventTransport = 'stopped';
+  /** Installed by the lazy DB host. An omitted ID means reconcile all watches. */
+  extensionDBChanged?: (id?: string) => void;
+
+  get signal(): AbortSignal {
+    return this.lifetime.signal;
+  }
 
   private instanceId = '';
   private cursor: number | null = null;
@@ -187,13 +193,11 @@ export class ServerEventCoordinator {
   private setMode(mode: ServerEventTransport): void {
     const wasHealthy = this.isHealthy();
     this.mode = mode;
-    this.services.setEventFeedHealthy(this.isHealthy());
-    if (
-      wasHealthy &&
-      !this.isHealthy() &&
-      !this.services.isDisposed &&
-      !this.lifetime.signal.aborted
-    )
+    const healthy = this.isHealthy();
+    this.services.setEventFeedHealthy(healthy);
+    // SSE can reconnect directly after an interest change without going offline.
+    if (healthy && (mode === 'sse' || !wasHealthy)) this.extensionDBChanged?.();
+    if (wasHealthy && !healthy && !this.services.isDisposed && !this.lifetime.signal.aborted)
       this.host.eventFeedHealthChanged();
   }
 
@@ -463,6 +467,8 @@ export class ServerEventCoordinator {
         this.statusPending = true;
         if (event.parentSessionId) this.childrenParents.add(event.parentSessionId);
         break;
+      case 'extension.db_changed':
+        return this.extensionDBChanged?.(event.extensionId);
       case 'snapshot.required':
         this.recoveryPending = true;
         this.recoveryReason = event.reason || event.type;

@@ -7,6 +7,7 @@ export interface WebExtension {
   description: string;
   css?: string;
   js?: string;
+  database?: boolean;
   /** An SVG sprite whose symbols replace UI icons by name. */
   icons?: string;
   icon_symbols?: string[];

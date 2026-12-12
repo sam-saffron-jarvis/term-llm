@@ -1,5 +1,6 @@
 extensions * /admin/extensions/activate serve-auth wrappers=auth(cors(h))
 extensions * /admin/extensions/config serve-auth wrappers=auth(cors(h))
+extensions * /admin/extensions/db serve-auth wrappers=auth(cors(h))
 extensions * /admin/extensions/reload serve-auth wrappers=auth(cors(h))
 extensions * /admin/extensions/status serve-auth wrappers=auth(cors(h))
 extensions * /extensions/ serve-auth wrappers=auth(h)

@@ -3,7 +3,7 @@ import { syncDetachedIcons } from '../components/Icon';
 import { iconOverrides, iconOverridesFrom, type IconSprite } from '../components/icon-overrides';
 import { extensionRuntime, type ExtensionStatus } from '../stores/extension-runtime';
 
-async function activationTimeout<T>(promise: Promise<T>): Promise<T> {
+export async function activationTimeout<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -162,14 +162,13 @@ async function loadEnabledExtensions(
       }
       if (entry.js) {
         // No script host or project actions on stock or CSS-only pages.
-        const [module, { extensionHost }] = await activationTimeout(
+        const [module, { activateExtension }] = await activationTimeout(
           Promise.all([
             import(/* @vite-ignore */ base + entry.js),
             import('../stores/extension-host'),
           ]),
         );
-        if (typeof module.activate === 'function')
-          await activationTimeout(Promise.resolve(module.activate(extensionHost(store, id))));
+        await activateExtension(store, entry, status.generation, module);
       }
       extensionRuntime.loaded.value = [...extensionRuntime.loaded.peek(), id];
     } catch (error) {

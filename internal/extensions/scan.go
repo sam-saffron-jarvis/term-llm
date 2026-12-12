@@ -42,6 +42,8 @@ type Finding struct {
 var scriptExts = []string{".js", ".mjs"}
 
 var staticRules = []*Rule{
+	{ID: "sql-files", Label: "mentions opening server files or loading native code from SQL", Severity: SeverityHigh, exts: []string{".sql"},
+		pattern: regexp.MustCompile(`(?i)\b(?:attach|detach)\b|\bvacuum\s+into\b|\b(?:load_extension|readfile|writefile)\s*\(`)},
 	{ID: "token", Label: "reads the web UI's sign-in token", Severity: SeverityHigh, exts: scriptExts,
 		pattern: regexp.MustCompile(`term_llm_token`)},
 	{ID: "remote-code", Label: "loads code from another site", Severity: SeverityHigh, exts: scriptExts,

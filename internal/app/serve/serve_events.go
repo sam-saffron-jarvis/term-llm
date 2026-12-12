@@ -45,6 +45,7 @@ const (
 	serveEventRunFinished              = "run.finished"
 	serveEventInteractionChanged       = "interaction.changed"
 	serveEventChildrenChanged          = "children.changed"
+	serveEventExtensionDBChanged       = "extension.db_changed"
 	serveEventFilesChanged             = "files.changed"
 	serveEventSnapshotRequired         = "snapshot.required"
 )
@@ -56,7 +57,7 @@ var validServeEventTypes = map[string]struct{}{
 	serveEventSessionDeleted: {}, serveEventProjectCreated: {}, serveEventProjectUpdated: {},
 	serveEventProjectDeleted: {}, serveEventProjectMembershipChanged: {}, serveEventRunStarted: {}, serveEventRunFinished: {},
 	serveEventInteractionChanged: {}, serveEventChildrenChanged: {}, serveEventFilesChanged: {},
-	serveEventSnapshotRequired: {},
+	serveEventExtensionDBChanged: {}, serveEventSnapshotRequired: {},
 }
 
 type serveEvent struct {
@@ -68,6 +69,7 @@ type serveEvent struct {
 	SessionID       string `json:"session_id,omitempty"`
 	ResponseID      string `json:"response_id,omitempty"`
 	ProjectID       string `json:"project_id,omitempty"`
+	ExtensionID     string `json:"extension_id,omitempty"`
 	ParentSessionID string `json:"parent_session_id,omitempty"`
 	TranscriptRev   int64  `json:"transcript_rev,omitempty"`
 	RunEpoch        int64  `json:"run_epoch,omitempty"`
@@ -80,6 +82,7 @@ type serveEventInput struct {
 	SessionID       string
 	ResponseID      string
 	ProjectID       string
+	ExtensionID     string
 	ParentSessionID string
 	TranscriptRev   int64
 	RunEpoch        int64
@@ -150,7 +153,7 @@ func (b *serveEventBroker) Publish(input serveEventInput) (serveEvent, error) {
 		Version: 1, Sequence: b.sequence, InstanceID: b.instanceID,
 		Type: input.Type, OccurredAt: time.Now().UnixMilli(),
 		SessionID: input.SessionID, ResponseID: input.ResponseID, ProjectID: input.ProjectID,
-		ParentSessionID: input.ParentSessionID, TranscriptRev: input.TranscriptRev,
+		ExtensionID: input.ExtensionID, ParentSessionID: input.ParentSessionID, TranscriptRev: input.TranscriptRev,
 		RunEpoch: input.RunEpoch, OperationID: input.OperationID, Reason: input.Reason,
 	}
 	b.events = append(b.events, event)
@@ -373,7 +376,7 @@ func serveEventRelevant(event serveEvent, channels map[string]struct{}) bool {
 	case serveEventSessionCreated, serveEventSessionMetadataChanged, serveEventSessionDeleted,
 		serveEventSessionAttentionChanged, serveEventSessionLifecycleChanged,
 		serveEventProjectCreated, serveEventProjectUpdated, serveEventProjectDeleted,
-		serveEventProjectMembershipChanged, serveEventRunStarted, serveEventRunFinished, serveEventSnapshotRequired:
+		serveEventProjectMembershipChanged, serveEventRunStarted, serveEventRunFinished, serveEventExtensionDBChanged, serveEventSnapshotRequired:
 		return true
 	case serveEventChildrenChanged:
 		_, ok := channels["children:"+event.ParentSessionID]

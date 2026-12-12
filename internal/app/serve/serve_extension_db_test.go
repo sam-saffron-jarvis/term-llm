@@ -1,0 +1,139 @@
+package serve
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/extensions"
+	"github.com/term-llm/term-llm/internal/session"
+)
+
+func TestExtensionDatabaseLifecycle(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	e := extensionFixture(t)
+	defer e.closeDatabases()
+	root := e.manager.Status().Directory
+	write := func(name, body string) {
+		t.Helper()
+		p := filepath.Join(root, "dracula", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("extension.yaml", "title: Dracula\nformat_version: 1\njs: main.js\ndatabase: true\n")
+	write("database/migrations/001_create.sql", `CREATE TABLE data(k TEXT PRIMARY KEY,v TEXT NOT NULL)`)
+	const program = `-- name: put :exec
+ INSERT INTO data VALUES(:key,:value);
+ -- name: list :many
+ SELECT k,v FROM data ORDER BY k;`
+	write("database/queries.sql", program)
+	reload := func() string {
+		t.Helper()
+		if err := e.reload(); err != nil {
+			t.Fatal(err)
+		}
+		return e.manager.Status().Generation
+	}
+	approve := func() string {
+		t.Helper()
+		if ok, err := extensions.ApproveDatabase(root, "dracula", func(string, map[string][]byte) (bool, error) { return true, nil }); err != nil || !ok {
+			t.Fatalf("approval %v: %v", ok, err)
+		}
+		return reload()
+	}
+	generation := approve()
+	if _, err := os.Stat(filepath.Join(data, "term-llm", "extension-data")); !os.IsNotExist(err) {
+		t.Fatalf("approval/rescan created a database: %v", err)
+	}
+	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	s := &serveServer{extensions: e, cfg: serveServerConfig{requireAuth: true, token: "test"}}
+	mux := http.NewServeMux()
+	s.registerExtensionRoutes(mux)
+	call := func(body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/admin/extensions/db", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer test")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != want || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("want %d got %d %s headers=%v", want, w.Code, w.Body, w.Header())
+		}
+		return w.Body.String()
+	}
+	list := func() string {
+		return fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"query","name":"list"}`, generation)
+	}
+	call(list(), 503)
+	if !strings.Contains(e.status().Entries[0].Error, "session store") {
+		t.Fatal("missing diagnostic")
+	}
+	s.store = store
+	reload()
+	call(strings.TrimSuffix(list(), "}")+`,"sql":"SELECT 1"}`, 400)
+	call(list()+`{}`, 400)
+	call(strings.Replace(list(), "dracula", "missing", 1), 409)
+	call(strings.Replace(list(), "list", "put", 1), 422)
+	broker := s.ensureEventBroker()
+	defer broker.Close()
+	sub, err := broker.Subscribe(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"execute","name":"put","params":{"key":"book","value":"review"}}`, generation)
+	if got := call(put, 200); !strings.Contains(got, `"changes":1`) {
+		t.Fatal(got)
+	}
+	select {
+	case ev := <-sub.Events:
+		b, _ := json.Marshal(ev)
+		if ev.Type != serveEventExtensionDBChanged || ev.ExtensionID != "dracula" || !serveEventRelevant(ev, nil) || bytes.Contains(b, []byte("review")) {
+			t.Fatal(string(b))
+		}
+	default:
+		t.Fatal("no post-commit event")
+	}
+	call(put, 422)
+	check := func() {
+		t.Helper()
+		if got := call(list(), 200); !strings.Contains(got, `"v":"review"`) {
+			t.Fatal(got)
+		}
+	}
+	check()
+	select {
+	case ev := <-sub.Events:
+		t.Fatalf("unexpected event %v", ev)
+	default:
+	}
+	write("database/queries.sql", program+"\n-- revision 2")
+	reload()
+	call(list(), 409)
+	next := approve()
+	call(list(), 409)
+	generation = next
+	check()
+	if err := e.save([]string{}, e.manager.Status().ConfigRevision); err != nil {
+		t.Fatal(err)
+	}
+	call(list(), 409)
+	if err := e.save([]string{"dracula"}, e.manager.Status().ConfigRevision); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}

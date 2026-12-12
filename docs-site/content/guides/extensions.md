@@ -3,7 +3,7 @@ title: "Make UI Mine: web extensions"
 description: "Personalize term-llm's web interface with local CSS and JavaScript, or ask the extension builder to build a look for you."
 ---
 
-Web extensions are trusted local CSS and JavaScript loaded by `term-llm serve web`. A theme can be CSS-only; a utility can use JavaScript. Multiple extensions can run together, in the order you choose. No frontend rebuild is needed.
+`term-llm serve web` loads trusted extensions in order without rebuilding. Use CSS for themes, JavaScript for controls and optional server-side SQLite for shared data.
 
 ## Make UI Mine
 
@@ -13,9 +13,7 @@ Try:
 
 > Make this feel like a quiet reading room. Warm colors, compact navigation, and slightly softer borders. Keep code easy to read.
 
-The extension builder can inspect the app's actual source, write extension files, update the enabled list in config, and reload extension discovery. Its `ui_activate_extensions` tool requests automatic browser activation after its changes; no manual activation step is needed. Connected HTTP browsers reload when responses finish, drafts/attachments are clear, and dialogs are closed. Safe-mode tabs never auto-activate. The verified built-in web agent automatically receives file-tool access only to the extension directory, not the main config, its parent, or shell commands. Custom agents and child agents do not inherit this capability.
-
-Extensions affect the web process, not only the browser that enabled them. Other clients see changes when they reload. The settings panel shows whether the enabled list comes from config or boot flags.
+The builder can inspect source, edit extensions and request activation with `ui_activate_extensions`. HTTP browsers reload when responses finish, drafts and attachments are clear and dialogs are closed. Safe-mode tabs never auto-activate. Only the verified built-in web builder gets automatic file-tool access to the extension directory, not parent directories, main config or shell. It cannot approve SQL. Extensions apply across browsers on this server.
 
 ## Install from GitHub
 
@@ -29,9 +27,7 @@ term-llm extensions install https://github.com/owner/repo/tree/main/themes/dracu
 term-llm extensions install owner/repo --name glow         # choose the extension ID
 ```
 
-term-llm resolves the ref to an exact commit, downloads that commit's archive and shows the title, source, commit, file count and whether the extension contains JavaScript before asking to install. It does not run `git` or anything from the repository. Only the manifest, supported assets, and Markdown, text and license files are kept; links and hidden files are not. The same file-count and size limits as the extension scanner apply, and the files are validated before they are moved into place. The ID defaults to the subdirectory name, or the repository name without a `term-llm-` prefix.
-
-Installed extensions start disabled. Enable them in Settings like any other extension. Install refuses an ID that the enabled list (`extensions.yaml`, or `serve.extensions` when that file does not exist) already names, so nothing turns on without you choosing it.
+The installer resolves an exact commit, shows its source, contents and size, then asks for confirmation. It validates the archive without executing code or `git`. Only the manifest, supported assets, database SQL, Markdown, text and licenses are kept; hidden files and links aren't. IDs default to the subdirectory or repository name (minus `term-llm-`). Installs start disabled and refuse already enabled IDs, including legacy config defaults. Enable in Settings.
 
 ```bash
 term-llm extensions                   # list extensions, their status and source
@@ -42,23 +38,19 @@ term-llm extensions rollback dracula  # restore the version the last update repl
 term-llm extensions remove dracula    # also removes it from the enabled list
 ```
 
-Extensions never update on their own. An update lists the files it adds, changes and removes relative to the installed copy, and asks again before turning a CSS-only extension into one that runs JavaScript; `--yes` does not approve that, so unattended updates need `--allow-js` as well. The install record keeps a hash of every file, so an update also lists the files you or the extension builder edited, added or deleted since install. It asks again before replacing them, and unattended updates need `--overwrite-local`. Installs recorded before per-file hashes existed can only tell that something was edited, not which files. Files in the installed copy that are not extension files, such as local build output, are listed and left in the rollback copy. The replaced version is kept in `.previous/` for one rollback; running `rollback` again returns to the newer version. `install`, `update` and `remove` ask for confirmation; pass `--yes` to skip it, which is required without a terminal.
+Updates are manual. Check the file diff and local edits before confirming. `--yes` skips ordinary prompts and is required without a terminal. Unattended updates also need `--allow-js` to add JavaScript, `--overwrite-local` to replace local edits, and `--allow-db` for database extensions (also on install). `.previous/` keeps one rollback copy, including dropped files. Rollback swaps code, **not data**.
 
-Install, update, rollback and remove take a lock on the extensions directory, as does saving the enabled list in Settings, so concurrent runs wait for each other. Each multi-step change is journaled; if one is interrupted, the next command (or a rescan in Settings) finishes it when its install record was written and undoes it otherwise. An update also stops if the installed files change between showing you the update and applying it.
+Install, update, rollback, remove and Settings saves share a directory lock. Interrupted changes recover on the next command or rescan, finishing recorded installs and undoing others. Updates stop if files change during review. `extensions/extensions.lock.json` records source and file hashes; older records may only detect edits, not identify them. Local extensions aren't tracked, updated or removed by the installer.
 
-Install records live in `extensions/extensions.lock.json`. Extensions you made yourself have no record, and `update` and `remove` refuse to touch them. Set `GITHUB_TOKEN` for private repositories and higher GitHub API rate limits; `GITHUB_API_URL` points at another API root, and the token is only sent to it over HTTPS or loopback. A running `term-llm serve web` picks up changes after **Rescan files** in Settings.
+Use `GITHUB_TOKEN` for private repositories or higher limits. `GITHUB_API_URL` overrides the API root; tokens require HTTPS or loopback. After CLI changes select **Rescan files** in Settings, then reload.
 
 ### Safety checks
 
-Before every install and update, a static check reads JavaScript, CSS and SVG without running them. It flags patterns such as session creation (`ui.sessions.create`), network requests (`fetch`, `WebSocket`, `sendBeacon`), `eval`, remote or runtime-chosen imports, reading the web UI's sign-in token or browser storage, encoded strings, external URLs, minified code, remote CSS `url()` and scripts in SVG. Lines that are only comments are not checked for URLs, so bundled libraries' license headers don't flag. The check is a fixed set of patterns: text in the code cannot argue it out of a finding, but a determined author can write code it misses, and some findings are harmless. Findings are shown with their file, line and severity.
+A static scan reports file, line and severity for patterns including network calls, token access, session creation, dynamic code, external assets and server file operations. It never runs the code. False positives and missed findings are possible.
 
-For an extension with JavaScript that isn't official, term-llm then offers an AI review. Official means a repository in the `term-llm` GitHub organization at a commit on that repository's default branch. GitHub serves commits from forks through the parent repository, so a commit from a pull request or fork is shown as an unverified publisher and treated like any other community extension. A repository that redirects (for example after moving out of the organization) is not official either:
+Community JavaScript and SQL also prompt for AI review. Only default-branch commits in non-redirected `term-llm` GitHub repositories count as official, not fork commits accessible through the parent repository.
 
-```text
-This extension contains JavaScript. Scan it before installing? [Y/n]
-```
-
-The review uses the built-in `extension-reviewer` agent's prompt and model preferences, and your default provider otherwise. It runs as a single model call with no tools: the extension's files are sent in the prompt as untrusted data, so nothing in them can make the reviewer run anything. It explains in plain words what the code does and lists concerns with a severity. Updates send added files, and diffs plus the full new text of changed files; when the manifest changes, its entry points are sent in full too. The static check on an update covers lines that are not already in the installed copy. Large extensions are reviewed in part, and the review says which files it skipped. Without a configured provider, only the static check runs; when you asked for the review with `--scan` or `--provider`, the command stops instead. Choosing a provider asks for the review the same way `--scan` does.
+The built-in `extension-reviewer` makes one tool-free model call using its provider preferences or your default. Files go to the provider as untrusted data. Updates review changed files, including diffs, entry points when the manifest changes, and the whole SQL program. Oversized reviews list omissions; SQL must fit in full. Without a provider only static checks run, unless you explicitly requested AI review, which then fails.
 
 ```bash
 term-llm extensions install owner/repo --scan              # always review, even official or CSS-only
@@ -66,7 +58,7 @@ term-llm extensions install owner/repo --no-scan           # static check only
 term-llm extensions install owner/repo --provider claude-bin:sonnet
 ```
 
-With `--yes`, the AI review runs without asking. When either check reports a high-severity issue, the review is incomplete (files left out to fit its size limit could hold anything), or the review runs but fails (a reply it can't read counts, since extension code can cause one on purpose), the confirmation asks to proceed anyway and `--yes` alone does not approve it; pass `--accept-risk` as well. Extensions that call the term-llm API read the sign-in token and get a high-severity static finding, as do bundles that build code at runtime with `new Function`, so installing them unattended needs `--accept-risk`. Neither check is a guarantee. Only install code you trust.
+`--yes` accepts the default AI review. High-severity findings (including sign-in token access and runtime code generation), failed or incomplete reviews require additional confirmation or `--accept-risk`. Neither check guarantees safety.
 
 ## Directory and manifest
 
@@ -124,9 +116,9 @@ The web UI draws its line icons from an SVG sprite. An extension can replace any
 </svg>
 ```
 
-Icons you don't list keep the built-in drawing. Every icon in the page carries its name in a `data-icon` attribute, so inspecting one shows what to call its symbol; the full set is `frontend/src/components/icons.svg` in the source, which the extension builder can read. Unknown names are ignored. When several enabled extensions replace the same icon, the later one in the enabled list wins.
+Inspect `data-icon` for names or see `frontend/src/components/icons.svg`. Unknown symbols are ignored; unspecified icons keep their defaults and later extensions win conflicts. IDs use lowercase letters, numbers and hyphens. Sprites support any `viewBox` up to 1 MiB per file.
 
-Symbols are drawn in the current text colour and inherit `fill="none"`, `stroke="currentColor"`, round line caps and the stroke width, so 24×24 line icons such as Lucide's need no attributes of their own. For a filled icon, set `fill="currentColor" stroke="none"` on its shapes. Any `viewBox` works. Symbol ids use lowercase letters, numbers and hyphens, and a sprite may be up to 1 MiB.
+Symbols inherit `fill="none"`, `stroke="currentColor"`, round caps and stroke width. Use `fill="currentColor" stroke="none"` for filled shapes.
 
 To change only the weight of every line icon, set `--icon-stroke-width` in your stylesheet (the default is `1.9`):
 
@@ -236,9 +228,48 @@ export function activate(ui) {
 
 ### Sidebar session metadata
 
-Read `data-session-id` instead of matching titles on ordinary, pinned, project and search-result rows. `data-session-agent` identifies the recorded session agent, not per-turn delegates or a picker default; absent if unknown. Unsent drafts expose neither.
+Read `data-session-id` instead of matching titles on ordinary, pinned, project and search-result rows. `data-session-agent` identifies the recorded session agent, not per-turn delegates or a picker default; absent if unknown. Drafts expose neither. Treat these authorized attributes as text, never HTML. Keep secrets out of agent names.
 
-Observe these read-only attributes as text, never HTML. They expose existing authorized chat data, not public shares or exports. Keep secrets out of agent names.
+## Server-side SQLite
+
+For a searchable prompt collection, add `database: true` to a JavaScript manifest. Create `database/migrations/001_prompts.sql`:
+
+```sql
+CREATE VIRTUAL TABLE prompts USING fts5(body);
+```
+
+In `database/queries.sql`, name each operation:
+
+```sql
+-- name: recent :many
+SELECT rowid, body FROM prompts ORDER BY rowid DESC LIMIT 10;
+
+-- name: search :many
+SELECT rowid, body FROM prompts WHERE prompts MATCH :q ORDER BY rank, rowid LIMIT 20;
+
+-- name: save :exec
+INSERT INTO prompts(body) VALUES(:body);
+```
+
+Inside `activate(ui)`, call by name, never with SQL:
+
+```js
+const stop = ui.db.watch('recent', {}, ({ rows }) => render(rows), console.error);
+// In a click handler:
+await ui.db.execute('save', { body: 'Check Postgres plans' });
+const { rows, truncated } = await ui.db.query('search', { q: 'postgres' });
+// Call stop() on teardown.
+```
+
+- `:many` reads one query; `:one` additionally rejects multiple rows. Both return `{rows, truncated}`. Use distinct column names. Page in SQL with a deterministic order. Results stop at 500 rows or 1 MiB of row JSON; oversized first rows fail. Large integers return as strings; BLOB results aren't supported.
+- `:exec` commits up to 32 writes together, returning `{changes}`. Never retry uncertain writes automatically. Bind exactly the named JSON scalars (64 parameters, 256 KiB request). Use strings outside JavaScript's safe integer range.
+- `watch` returns an unsubscribe function. It delivers an initial read and refreshes after this extension commits, including from other browsers. Reload stale tabs after extension changes.
+
+**SQL runs on the server.** Review before approving. For local or edited SQL, run `term-llm extensions approve-db <id>` interactively, then rescan. Approval binds the directory, ID and SQL content. SQL isn't served as an asset. All authenticated clients can call enabled operations. Restrictions on functions, schema changes and attached databases aren't a sandbox.
+
+Keep SQL under 64 KiB. Number immutable migrations consecutively (`001_name.sql`, `002_name.sql`). First use applies pending migrations and validates operations in one transaction. Changed history and older code targeting a newer schema fail closed. Check Settings and rescan after fixing errors. Operations have a two-second deadline; initialization gets ten.
+
+One server owns each database under `$XDG_DATA_HOME/term-llm/extension-data/<store>/ext-<id>.sqlite3` (default data home `~/.local/share`). Data is shared per session store and ID, survives uninstall, and counts toward a 16,384-page limit. Reusing an ID reuses its data. Upgrades save one `.previous` backup. To reset or restore, stop the server, move the database and sidecars aside and optionally copy a matching backup into place. Restoring loses later edits.
 
 ## Recovery
 

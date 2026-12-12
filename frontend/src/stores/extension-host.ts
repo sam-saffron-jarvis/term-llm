@@ -3,8 +3,29 @@ import type { AppStore } from './app-store';
 import { ExtensionProjects, type ExtensionProjectsHost } from './extension-projects';
 import type { ContextUsage } from '../domain/types';
 import { iconElement } from '../components/Icon';
+import { activationTimeout } from '../api/extensions';
+import type { ExtensionDatabase } from '../api/extension-db';
+import type { WebExtension } from './extension-runtime';
+
+export async function activateExtension(
+  store: AppStore,
+  entry: WebExtension,
+  generation: string,
+  module: { activate?: (ui: ExtensionHost) => unknown },
+): Promise<void> {
+  const { activate } = module;
+  if (typeof activate !== 'function') return;
+  if (entry.database === true) {
+    const db = await activationTimeout(import('../api/extension-db'));
+    return db.activateWithDatabase(store, entry.id, generation, (api) =>
+      activate(extensionHost(store, entry.id, api)),
+    );
+  }
+  await activationTimeout(Promise.resolve(activate(extensionHost(store, entry.id))));
+}
 
 export interface ExtensionHost extends ExtensionProjectsHost {
+  db?: ExtensionDatabase;
   root: HTMLElement;
   mount: HTMLElement;
   getContext(): { sessionId: string; version: string; prefix: string };
@@ -16,7 +37,7 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   icon(name: string): SVGSVGElement;
 }
 
-export function extensionHost(store: AppStore, id: string): ExtensionHost {
+export function extensionHost(store: AppStore, id: string, db?: ExtensionDatabase): ExtensionHost {
   const projects = (store.extensionProjects.value ??= new ExtensionProjects(store));
   const root = document.getElementById('root')!;
   const mount = document.createElement('div');
@@ -29,6 +50,7 @@ export function extensionHost(store: AppStore, id: string): ExtensionHost {
   return Object.freeze({
     root,
     mount,
+    ...(db && { db }),
     ...projects.forExtension(id),
     getContext: () => ({
       sessionId: store.activeSessionId.peek(),

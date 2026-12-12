@@ -1239,6 +1239,7 @@ export class AppStore {
       this.networkState.value = 'offline';
       return;
     }
+    if (options.authoritative) this.serverEventCoordinator.extensionDBChanged?.();
     if (reason === 'focus') {
       await this.refreshStatus(options.authoritative).catch(() => undefined);
       await this.refreshSidebar(false).catch(() => undefined);

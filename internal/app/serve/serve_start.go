@@ -377,6 +377,7 @@ func runServeWith(parentCtx context.Context, deps serveDeps, opts *Options, args
 			if err != nil {
 				return fmt.Errorf("extensions: %w", err)
 			}
+			defer s.extensions.closeDatabases()
 		}
 		if hasJobs {
 			jobsV2, err = newServeJobsV2Manager(cfg, opts.JobsWorkers, resolvedApproval, s.notifyJobsV2RunDone, deps.SessionStore, deps.MemoryPaths, *opts, deps.DebugRaw)

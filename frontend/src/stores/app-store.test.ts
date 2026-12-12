@@ -8190,10 +8190,13 @@ describe('AppStore compatibility behavior', () => {
     internals.refreshStatus = vi.fn(() => status.promise);
     store.endpoints.sessionState = vi.fn(async () => ({}));
 
+    const dbChanged = vi.fn();
+    store.serverEventCoordinator.extensionDBChanged = dbChanged;
     const first = internals.authoritativeRecovery('event-gap');
     const second = internals.authoritativeRecovery('event-instance');
     expect(first).toBe(second);
     expect(internals.refreshStatus).toHaveBeenCalledOnce();
+    expect(dbChanged).toHaveBeenCalledOnce();
     status.resolve();
     await Promise.all([first, second]);
   });
