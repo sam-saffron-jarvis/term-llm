@@ -1106,11 +1106,12 @@ func (m *Model) cancelSelectedPendingSteering() bool {
 }
 
 func (m *Model) applyInterruptAction(steeringID, content string, action engine.InterruptAction) {
-	m.applyInterruptActionWithParts(steeringID, content, nil, action)
+	m.applyInterruptActionWithParts(steeringID, core.Part{Type: core.PartText, Text: content}, nil, action)
 }
 
-func (m *Model) applyInterruptActionWithParts(steeringID, content string, parts []core.Part, action engine.InterruptAction) {
+func (m *Model) applyInterruptActionWithParts(steeringID string, prompt core.Part, parts []core.Part, action engine.InterruptAction) {
 	m.setTextareaValue("")
+	content := prompt.Text
 
 	summary := content
 	if strings.TrimSpace(summary) == "" && len(parts) > 0 {
@@ -1133,17 +1134,13 @@ func (m *Model) applyInterruptActionWithParts(steeringID, content string, parts 
 			m.interruptNotice = "✕ cancelled current response — draft restored below"
 			m.setTextareaValue(content)
 		}
-		// Image attachments remain in the composer; explicit /stop and /cancel
-		// consume only their command text.
-		if len(parts) > 0 {
-			// Parts already came from current composer images, so leave m.images as-is if still present.
-		}
+		// Keep composer images; /stop and /cancel consume only command text.
 		if m.streamCancelFunc != nil {
 			m.setStreamCancelRequested(true)
 			m.streamCancelFunc()
 		}
 	case engine.InterruptSteer:
-		msg := m.newSteeringUserTurn(content, parts)
+		msg := m.newSteeringUserTurn(prompt, parts)
 		steering := engine.QueuedSteering{ID: steeringID, Message: msg, DisplayText: summary, Origin: engine.SteeringOriginForMessage(msg)}
 		queueStatus := engine.SteeringQueueRunFinished
 		if m.mainRunManager != nil && m.mainRunManager.HasActive(m.SessionID()) {

@@ -516,7 +516,7 @@ func (m *Model) sendUserTurn(content string, persistent *core.PersistentTurn) (t
 		m.hideMentionPopup()
 		return m.showFooterError(err.Error())
 	}
-	content = m.expandedPastePlaceholders(content)
+	original, content := content, m.expandedPastePlaceholders(content)
 
 	m.selection = Selection{}
 	m.interruptNotice = ""
@@ -549,13 +549,13 @@ func (m *Model) sendUserTurn(content string, persistent *core.PersistentTurn) (t
 	imageLabels := m.imageAttachmentLabels()
 	parts := m.imagePartList()
 	if content != "" {
-		parts = append(parts, core.Part{Type: core.PartText, Text: content})
+		parts = append(parts, core.UserPromptPart(original, content))
 	}
 	if delegationContext != "" {
 		parts = append(parts, core.Part{Type: core.PartAgentMention, Text: delegationContext})
 	}
 	if explicitFiles != "" {
-		parts = append(parts, core.Part{Type: core.PartText, Text: explicitFiles})
+		parts = append(parts, core.UserPromptPart("", explicitFiles))
 	}
 	parts = append(parts, fileParts...)
 	if mentionContext != "" {

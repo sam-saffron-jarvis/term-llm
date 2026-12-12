@@ -103,7 +103,7 @@ func providerSafeRequestMessages(messages []core.Message) []core.Message {
 	for index, message := range messages {
 		needsRewrite := false
 		for _, part := range message.Parts {
-			if part.Type == core.PartDisplayText || part.Type == core.PartConversationStart || part.Type == core.PartPlatformContext || part.Type == core.PartSkillActivation || part.Type == core.PartAgentMention || part.Type == core.PartDiffComment || part.Type == core.PartGoalSteering || part.Type == core.PartJobNotification || part.Type == core.PartStallGuardNudge {
+			if part.PromptExcerpt != nil || part.Type == core.PartDisplayText || part.Type == core.PartConversationStart || part.Type == core.PartPlatformContext || part.Type == core.PartSkillActivation || part.Type == core.PartAgentMention || part.Type == core.PartDiffComment || part.Type == core.PartGoalSteering || part.Type == core.PartJobNotification || part.Type == core.PartStallGuardNudge {
 				needsRewrite = true
 				break
 			}
@@ -126,6 +126,7 @@ func providerSafeRequestMessages(messages []core.Message) []core.Message {
 			case core.PartAgentMention:
 				part.Type = core.PartText
 			}
+			part.PromptExcerpt = nil
 			copyMessage.Parts = append(copyMessage.Parts, part)
 		}
 		if len(copyMessage.Parts) > 0 {

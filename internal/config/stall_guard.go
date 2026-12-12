@@ -18,6 +18,7 @@ const (
 // StallGuardConfig holds shared classifier settings and defaults. It does not
 // enable the guard on any provider or model.
 type StallGuardConfig struct {
+	Shadow    bool    `mapstructure:"shadow" yaml:"shadow"`
 	Provider  string  `mapstructure:"provider" yaml:"provider,omitempty"`
 	TimeoutMS int     `mapstructure:"timeout_ms" yaml:"timeout_ms"`
 	Threshold float64 `mapstructure:"threshold" yaml:"threshold"`
@@ -26,6 +27,7 @@ type StallGuardConfig struct {
 
 // StallGuardOverride optionally overrides individual fields at provider or model scope.
 type StallGuardOverride struct {
+	Shadow    *bool    `mapstructure:"shadow" yaml:"shadow,omitempty"`
 	Enabled   *bool    `mapstructure:"enabled" yaml:"enabled,omitempty"`
 	Threshold *float64 `mapstructure:"threshold" yaml:"threshold,omitempty"`
 	MaxNudges *int     `mapstructure:"max_nudges" yaml:"max_nudges,omitempty"`
@@ -77,6 +79,7 @@ func (c *Config) validateStallGuard() error {
 
 // StallGuardPolicy is the resolved set of settings for one provider and model.
 type StallGuardPolicy struct {
+	Shadow    bool
 	Enabled   bool
 	Threshold float64
 	MaxNudges int
@@ -89,7 +92,7 @@ func StallGuardForProviderModel(cfg *Config, provider, model string) StallGuardP
 	if cfg == nil {
 		return StallGuardPolicy{}
 	}
-	policy := StallGuardPolicy{Threshold: cfg.StallGuard.Threshold, MaxNudges: cfg.StallGuard.MaxNudges}
+	policy := StallGuardPolicy{Shadow: cfg.StallGuard.Shadow, Threshold: cfg.StallGuard.Threshold, MaxNudges: cfg.StallGuard.MaxNudges}
 	provider = strings.TrimSpace(provider)
 	policy.apply(cfg.Providers[provider].StallGuard)
 	if entry, ok := ModelConfigForProviderModel(cfg, provider, model); ok {
@@ -101,6 +104,9 @@ func StallGuardForProviderModel(cfg *Config, provider, model string) StallGuardP
 func (p *StallGuardPolicy) apply(o *StallGuardOverride) {
 	if o == nil {
 		return
+	}
+	if o.Shadow != nil {
+		p.Shadow = *o.Shadow
 	}
 	if o.Enabled != nil {
 		p.Enabled = *o.Enabled

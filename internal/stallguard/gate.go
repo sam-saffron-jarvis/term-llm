@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
 )
@@ -56,28 +57,40 @@ func (g *Gate) backendFor(ctx context.Context) classify.Backend {
 // ReviewStop nudges only on a valid answer at or below the stopping model's
 // threshold. Details are safe to log; never include classifier errors or text.
 func (g *Gate) ReviewStop(ctx context.Context, r engine.StopReview) (bool, string) {
+	p, _, failure := g.Score(ctx, r)
+	if failure != "" {
+		return false, failure
+	}
+	return p <= r.Threshold, fmt.Sprintf("P(turn_complete)=%g threshold=%g", p, r.Threshold)
+}
+
+// Score returns the probability of completion independently of the live threshold.
+// A non-empty failure is safe to log and means the probability must be ignored.
+func (g *Gate) Score(ctx context.Context, r engine.StopReview) (probability float64, usage classify.Usage, failure string) {
 	ctx, cancel := context.WithTimeout(ctx, g.budget)
 	defer cancel()
 	backend := g.backendFor(ctx)
 	if ctx.Err() != nil {
-		return false, "classifier deadline or cancellation"
+		return 0, usage, "classifier deadline or cancellation"
 	}
 	if backend == nil {
-		return false, "classifier unavailable"
+		return 0, usage, "classifier unavailable"
 	}
 	response, err := backend.Classify(ctx, reviewRequest(g.model, r))
+	if response != nil {
+		usage = response.Usage
+	}
 	if ctx.Err() != nil {
-		return false, "classifier deadline or cancellation"
+		return 0, usage, "classifier deadline or cancellation"
 	}
 	if err != nil || response == nil {
-		return false, "classifier error"
+		return 0, usage, "classifier error"
 	}
 	answer := response.Answers[questionID]
 	if answer.Type != classify.TypeNoul || answer.Validate(questionID) != nil {
-		return false, "missing or invalid classifier answer"
+		return 0, usage, "missing or invalid classifier answer"
 	}
-	p := *answer.Noul
-	return p <= r.Threshold, fmt.Sprintf("P(turn_complete)=%g threshold=%g", p, r.Threshold)
+	return *answer.Noul, usage, ""
 }
 
 type toolState struct {
@@ -95,10 +108,9 @@ type reviewState struct {
 }
 
 func reviewRequest(model string, r engine.StopReview) classify.Request {
-	const textCap = 1500
-	user, final := []rune(r.UserRequest), []rune(r.FinalText)
+	final := []rune(r.FinalText)
 	state := reviewState{
-		UserRequest: string(user[:min(textCap, len(user))]), FinalText: string(final[max(0, len(final)-textCap):]),
+		UserRequest: core.PromptExcerpt(r.UserRequest), FinalText: string(final[max(0, len(final)-core.StallGuardTextCap):]),
 		FinalTextChars: len(final), ToolsThisRun: r.ToolsThisRun,
 		LastTool: toolState{Name: r.LastToolName, Error: r.LastToolError},
 	}

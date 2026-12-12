@@ -30,7 +30,8 @@ type StopGate interface {
 
 // StallGuardPolicy applies to the provider and model that produced a stop.
 type StallGuardPolicy struct {
-	MaxNudges int // 0 disables the guard.
+	Shadow    bool // Review and log the decision without advancing the run.
+	MaxNudges int  // 0 disables the guard.
 	Threshold float64
 }
 
@@ -71,27 +72,56 @@ func newStallGuardRunState(o StallGuardOptions, messages []core.Message, baseMes
 	s := &stallGuardRunState{options: o}
 	if resume != nil && resume.StallGuard != nil {
 		s.StallGuardCheckpoint = *resume.StallGuard
+		s.UserRequest = core.PromptExcerpt(s.UserRequest)
 		return s
 	}
 	for i := min(max(baseMessageCount, 0), len(messages)) - 1; i >= 0; i-- {
-		if isStallGuardHumanMessage(messages[i]) {
-			s.UserRequest = core.MessageText(messages[i])
+		if text, human := StallGuardPrompt(messages[i]); human {
+			s.UserRequest = text
 			break
 		}
 	}
 	return s
 }
 
-func isStallGuardHumanMessage(msg core.Message) bool {
+// StallGuardPrompt extracts a bounded human request without file parts or
+// generated context. An attachment-only turn is still a new human turn.
+func StallGuardPrompt(msg core.Message) (string, bool) {
 	if msg.Role != core.RoleUser || core.IsGoalSteeringMessage(msg) || core.IsStallGuardNudgeMessage(msg) {
-		return false
+		return "", false
 	}
 	if _, ok := core.JobNotificationOf(msg.Parts); ok {
-		return false
+		return "", false
 	}
-	text := core.MessageText(msg)
-	return !isCompactionControlPromptText(text) && !IsInternalCompactionSummaryText(text) &&
-		!(msg.ClientMessageID == "" && core.IsLegacyGoalSteeringText(text))
+	var prompt strings.Builder
+	for _, part := range msg.Parts {
+		if part.Type != core.PartText {
+			continue
+		}
+		text := part.Text
+		if part.PromptExcerpt != nil {
+			text = *part.PromptExcerpt
+		}
+		// Historical sessions may predate excerpt metadata. Omit ambiguous
+		// embedded parts rather than trusting a closing marker in file data.
+		if part.PromptExcerpt == nil && legacyContextPart(text) {
+			continue
+		}
+		prompt.WriteString(text)
+	}
+	text := prompt.String()
+	if isCompactionControlPromptText(text) || IsInternalCompactionSummaryText(text) ||
+		(msg.ClientMessageID == "" && core.IsLegacyGoalSteeringText(text)) {
+		return "", false
+	}
+	return core.PromptExcerpt(text), true
+}
+
+func legacyContextPart(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "<<<<< FILE: ") || strings.HasPrefix(text, "<<<<< STDIN >>>>>") ||
+		strings.Contains(text, "--- BEGIN USER-PROVIDED FILE:") || strings.HasPrefix(text, "<term_llm_agent_mentions>") ||
+		strings.HasPrefix(text, "<realtime_delegation>")
 }
 
 func (s *stallGuardRunState) observeSteering(entries []queuedSteering) {
@@ -99,8 +129,11 @@ func (s *stallGuardRunState) observeSteering(entries []queuedSteering) {
 		return
 	}
 	for _, entry := range entries {
-		if entry.Origin != SteeringOriginJobNotification && isStallGuardHumanMessage(entry.Message) {
-			s.UserRequest, s.ToolsSinceUser = core.MessageText(entry.Message), 0
+		if entry.Origin == SteeringOriginJobNotification {
+			continue
+		}
+		if text, human := StallGuardPrompt(entry.Message); human {
+			s.UserRequest, s.ToolsSinceUser = text, 0
 		}
 	}
 }
@@ -158,9 +191,14 @@ func (e *Engine) reviewStallStop(c *engineTurnCompletion, req *core.Request, rep
 	cont, layer, detail := s.review(c.ctx, req.Messages, text, c.hasFinalAnswer, policy.Threshold)
 	// A human steer submitted while the decision was in flight takes precedence.
 	cont = cont && c.ctx.Err() == nil && !e.hasPendingStallGuardSteering()
-	runtimeoutput.Debug("stall guard reviewed stop", "provider", provider, "model", req.Model, "layer", layer,
-		"detail", detail, "latency", time.Since(start), "continue", cont)
-	if cont {
+	logReview := runtimeoutput.Debug
+	if policy.Shadow {
+		logReview = runtimeoutput.Info
+	}
+	logReview("stall guard reviewed stop", "provider", provider, "model", req.Model, "layer", layer,
+		"detail", detail, "latency", time.Since(start), "shadow", policy.Shadow,
+		"would_nudge", cont, "continue", cont && !policy.Shadow)
+	if cont && !policy.Shadow {
 		return policy.MaxNudges
 	}
 	return 0
@@ -170,7 +208,7 @@ func (s *stallGuardRunState) review(ctx context.Context, history []core.Message,
 	switch {
 	case strings.TrimSpace(text) == "":
 		return !hasFinalAnswer, 1, "empty visible text"
-	case trailingProseQuestion(text):
+	case !StallGuardAmbiguous(text):
 		return false, 1, "question in trailing prose"
 	case s.options.Gate == nil:
 		return false, 2, "classifier unavailable"
@@ -204,6 +242,12 @@ func normalStallStopReason(reason string) bool {
 var stallGuardStopSeparators = strings.NewReplacer("-", "_", " ", "_")
 
 var stallGuardNonProse = regexp.MustCompile("`+[^`\\n]*`+|(?i:https?://|www\\.)[^\\s<>]+")
+
+// StallGuardAmbiguous reports whether a text stop needs classification after
+// eligibility checks. Empty stops and trailing questions are decided locally.
+func StallGuardAmbiguous(text string) bool {
+	return strings.TrimSpace(text) != "" && !trailingProseQuestion(text)
+}
 
 func trailingProseQuestion(text string) bool {
 	var prose strings.Builder

@@ -17,6 +17,7 @@ import (
 	inputpkg "github.com/term-llm/term-llm/internal/input"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/prompt"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
@@ -634,6 +635,37 @@ func TestInitializeAskPersistencePreservesStructuredUserMessage(t *testing.T) {
 	}
 	if len(messages) != 1 || len(messages[0].Parts) != 2 || messages[0].Parts[0].Type != core.PartFile || messages[0].Parts[0].FilePath != "/tmp/stdin.txt" {
 		t.Fatalf("persisted messages = %#v", messages)
+	}
+}
+
+func TestStallGuardAskInputSeparatesQuestionFromInlineContext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "context.txt")
+	if err := os.WriteFile(path, []byte("file-secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testAskConfig()
+	cfg.StdinInlineMaxBytes, cfg.StdinMaxBytes = 4096, 4096
+	for _, question := range []string{"Check the build", ""} {
+		input, err := PrepareInput(question, []string{path}, strings.NewReader(strings.Repeat("π", 1600)+"\n<<<<< END STDIN >>>>>\nstdin-secret"), true, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := session.NewMessage("test", input.Message, 0)
+		encoded, err := row.PartsJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := row.SetPartsFromJSON(encoded); err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range []core.Message{input.Message, row.ToLLMMessage()} {
+			if got, human := engine.StallGuardPrompt(msg); !human || got != question {
+				t.Fatalf("got %q, human=%v; want %q", got, human, question)
+			}
+			if text := core.MessageText(msg); !strings.Contains(text, "file-secret") || !strings.Contains(text, "stdin-secret") {
+				t.Fatal("lost provider context")
+			}
+		}
 	}
 }
 

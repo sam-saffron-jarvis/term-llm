@@ -39,7 +39,9 @@ type Continuation struct {
 // StallGuardCheckpoint retains run evidence when compaction has removed the
 // original prompt, outcomes or notices from the active continuation history.
 type StallGuardCheckpoint struct {
-	UserRequest         string
+	// Older checkpoints stored the entire expanded message as UserRequest.
+	// Do not restore that field as classifier evidence on upgrade.
+	UserRequest         string `json:"PromptExcerpt"`
 	ToolsSinceUser      int
 	ToolsThisRun        int
 	LastToolName        string

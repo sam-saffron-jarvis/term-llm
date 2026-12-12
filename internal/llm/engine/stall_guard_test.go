@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -550,4 +552,77 @@ func TestStallGuardPolicyUsesConfiguredProviderKey(t *testing.T) {
 	}
 	f.run(t)
 	f.assertOutcome(t, 3, 1, 1)
+}
+
+func TestStallGuardShadow(t *testing.T) {
+	for _, tc := range []struct {
+		name, text           string
+		classify, wouldNudge bool
+	}{
+		{"empty", "", false, true},
+		{"promise", stallPromise, true, true},
+		{"accepted", "Done.", true, false},
+		{"question", "Do you agree?", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+			var reviews int
+			f := newStallFixture(t, 1, stopGateFunc(func(context.Context, StopReview) (bool, string) {
+				reviews++
+				return tc.wouldNudge, "fixture"
+			}))
+			o := f.e.StallGuard()
+			o.Policy = func(string, string) StallGuardPolicy { return StallGuardPolicy{MaxNudges: 1, Shadow: true} }
+			f.e.SetStallGuard(o)
+			f.p.script = func(n int, _ core.Request) []core.Event {
+				if n == 0 {
+					return stallTool("one")
+				}
+				return stallText(tc.text)
+			}
+			f.run(t)
+			f.assertOutcome(t, 2, 0, 1)
+			if (reviews == 1) != tc.classify || !strings.Contains(log.String(), fmt.Sprintf("shadow=true would_nudge=%t continue=false", tc.wouldNudge)) || strings.Contains(log.String(), "Check the build") || strings.Contains(log.String(), stallPromise) {
+				t.Errorf("reviews=%d log=%q", reviews, log.String())
+			}
+		})
+	}
+}
+
+func TestStallGuardPromptEvidence(t *testing.T) {
+	const secret = "not for classification"
+	want := strings.Repeat("界", core.StallGuardTextCap)
+	m := core.Message{Role: core.RoleUser, DisplayText: secret, Parts: []core.Part{
+		{Type: core.PartFile, Text: secret},
+		{Type: core.PartAgentMention, Text: secret},
+		core.UserPromptPart("", secret),
+		core.UserPromptPart(want+"omit", secret+want+"omit"),
+	}}
+	s := newStallGuardRunState(StallGuardOptions{Policy: func(string, string) StallGuardPolicy { return StallGuardPolicy{MaxNudges: 1} }}, []core.Message{m}, 1, nil)
+	provider := providerSafeRequestMessages([]core.Message{m})[0]
+	if provider.Parts[2].PromptExcerpt != nil || provider.Parts[2].Text != secret || m.Parts[2].PromptExcerpt == nil {
+		t.Fatal("provider projection leaked prompt metadata or modified the original message")
+	}
+	if s.UserRequest != want {
+		t.Fatalf("unexpected checkpoint prompt: %q", s.UserRequest)
+	}
+	s.ToolsSinceUser = 3
+	steer := core.UserText("new request")
+	steer.Parts = append(steer.Parts, core.Part{Type: core.PartFile, Text: secret}, core.Part{Type: core.PartText, Text: "\n\n--- BEGIN USER-PROVIDED FILE: " + secret})
+	s.observeSteering([]queuedSteering{{Message: steer, DisplayText: secret}})
+	if s.UserRequest != "new request" || s.ToolsSinceUser != 0 {
+		t.Fatalf("steering evidence: %+v", s.StallGuardCheckpoint)
+	}
+	for _, legacy := range []string{"<<<<< FILE: f >>>>>\n", "<<<<< STDIN >>>>>\n", "<term_llm_agent_mentions>"} {
+		if got, human := StallGuardPrompt(core.UserText(legacy + secret)); !human || got != "" {
+			t.Errorf("legacy context: %q, human=%v", got, human)
+		}
+	}
+	var old core.StallGuardCheckpoint
+	if err := json.Unmarshal([]byte(`{"UserRequest":"old expanded files","ToolsSinceUser":1}`), &old); err != nil || old.UserRequest != "" || old.ToolsSinceUser != 1 {
+		t.Fatalf("old checkpoint = %+v, err=%v", old, err)
+	}
 }
