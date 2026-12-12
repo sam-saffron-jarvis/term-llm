@@ -321,3 +321,35 @@ func TestCurrentTimeDefaults(t *testing.T) {
 		t.Fatalf("timestamp defaults: %s, %v", r.Rows, err)
 	}
 }
+
+func TestWatchScopes(t *testing.T) {
+	for _, text := range []string{
+		"-- scope: items\n-- name: lookup :one\nSELECT 1",
+		"-- name: lookup :one\n-- scope: items :missing\nSELECT 1",
+		"-- name: lookup :one\n-- scope: items :id extra\nSELECT :id",
+		"-- name: lookup :one\n-- scope: items\n-- scope: other\nSELECT 1",
+		"-- name: lookup :one\nSELECT 1\n-- scope: items",
+	} {
+		p := &program{ops: map[string]*operation{}}
+		if err := p.parseOperations(text); err == nil {
+			t.Errorf("accepted ambiguous scope %q", text)
+		}
+	}
+	f := promptFiles()
+	f[queries] = []byte(`-- name: lookup :one
+ -- scope: items :id
+ SELECT title FROM prompts WHERE id=:id;
+ -- name: clear :exec
+ -- scope: items
+ DELETE FROM prompts;
+ -- name: all :many
+ SELECT '-- scope: private' AS literal;`)
+	d := openTest(t, filepath.Join(t.TempDir(), "scope.db"), f)
+	if d.Scope("clear", nil) != "items" || d.Scope("all", nil) != "" {
+		t.Fatal("expected group and database scopes")
+	}
+	scope := func(v any) string { return d.Scope("lookup", map[string]any{"id": v}) }
+	if scope(nil) != "items" || scope(false) != "items" || scope(1.5) != "items" || scope(1.0) != scope("1") || scope(1.0) == scope(2.0) {
+		t.Fatal("expected opaque, canonical IDs and conservative non-ID fallback")
+	}
+}

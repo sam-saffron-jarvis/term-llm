@@ -257,13 +257,15 @@ describe('ServerEventCoordinator', () => {
       type: 'extension.db_changed',
       occurredAt: 1,
       extensionId: 'task-board',
+      extensionRevision: 'epoch:1',
+      extensionScope: 'roster',
     };
     await internals.accept(event);
     expect(onDBChange).not.toHaveBeenCalled();
     startupDone.value = true;
     coordinator.flushBuffered();
     await internals.accept(event); // duplicate on replay
-    expect(onDBChange).toHaveBeenCalledExactlyOnceWith('task-board');
+    expect(onDBChange).toHaveBeenCalledExactlyOnceWith('task-board', 'epoch:1', 'roster');
     expect(vi.getTimerCount()).toBe(0);
     expect(calls.catalog).not.toHaveBeenCalled();
     coordinator.dispose();

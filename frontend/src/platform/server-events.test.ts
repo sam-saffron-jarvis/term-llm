@@ -47,10 +47,17 @@ describe('server event protocol', () => {
   });
 
   it('projects a DB event and requires a nonempty extension ID', () => {
-    const dbEvent = { ...event, type: 'extension.db_changed' };
+    const dbEvent = {
+      ...event,
+      type: 'extension.db_changed',
+      extension_revision: 'db:42',
+      extension_scope: 'rosters:opaque',
+    };
     expect(parseServerEvent({ ...dbEvent, extension_id: 'task-board' })).toMatchObject({
       type: 'extension.db_changed',
       extensionId: 'task-board',
+      extensionRevision: 'db:42',
+      extensionScope: 'rosters:opaque',
     });
     for (const extension_id of [undefined, '', 42, {}])
       expect(parseServerEvent({ ...dbEvent, extension_id })).toBeNull();

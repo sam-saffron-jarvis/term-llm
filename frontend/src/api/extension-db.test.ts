@@ -33,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   store.dispose();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -150,6 +151,115 @@ describe('extension database capability', () => {
 });
 
 describe('extension database watches', () => {
+  it('shares one immutable page across subscribers and releases it on last unsubscribe', async () => {
+    const { db } = extensionDB(store, id, generation);
+    const first = vi.fn();
+    const second = vi.fn();
+    const late = vi.fn();
+    const a = db.watch('list', { a: 1, b: '2' }, first);
+    const b = db.watch('list', { b: '2', a: 1 }, second);
+    await vi.waitFor(() => expect(second).toHaveBeenCalledOnce());
+    const page = first.mock.calls[0][0] as typeof rows;
+    expect(page).toEqual(rows);
+    expect(Object.isFrozen(page.rows[0])).toBe(true);
+    expect(second.mock.calls[0][0]).toBe(page);
+    const c = db.watch('list', { a: 1, b: '2' }, late);
+    expect(late).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(late.mock.calls[0][0]).toBe(page);
+    expect(transport).toHaveBeenCalledOnce();
+    a();
+    a();
+    c();
+    store.serverEventCoordinator.extensionDBChanged?.(id);
+    await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(2));
+    expect(first).toHaveBeenCalledOnce();
+    expect(late).toHaveBeenCalledOnce();
+    b();
+    const d = db.watch('list', { a: 1, b: '2' }, first);
+    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(2));
+    expect(transport).toHaveBeenCalledTimes(3);
+    d();
+  });
+
+  it('deduplicates write echoes, limits bursts to fixed windows and recovers across gaps', async () => {
+    vi.useFakeTimers();
+    const { db } = extensionDB(store, id, generation);
+    const event = store.serverEventCoordinator.extensionDBChanged!;
+    const onResult = vi.fn();
+    let revision = 'open:0';
+    const scope = 'rosters:abc';
+    transport.mockImplementation(async (_url, init) => {
+      const { kind } = JSON.parse(String(init?.body)) as { kind: string };
+      if (kind === 'revision') return Response.json({ revision });
+      if (kind === 'execute') return Response.json({ changes: 1, revision, scope });
+      return Response.json({ ...rows, revision, scope });
+    });
+    const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const stop = db.watch('list', {}, onResult);
+    await tick(0);
+    expect(onResult).toHaveBeenCalledExactlyOnceWith(rows);
+    revision = 'open:1';
+    expect(await db.execute('save')).toEqual({ changes: 1 });
+    await tick(100);
+    expect(onResult).toHaveBeenCalledTimes(2);
+    event(id, revision, scope); // delayed echo after the SQL read completed
+    event(id, 'open:0', scope); // stale replay
+    await tick(120);
+    expect(transport).toHaveBeenCalledTimes(3);
+    for (let i = 2; i <= 11; i++) {
+      revision = `open:${i}`;
+      event(id, revision, scope);
+      await tick(9);
+    }
+    expect(onResult).toHaveBeenCalledTimes(2);
+    await tick(10); // measured from the first event, not the last
+    expect(onResult).toHaveBeenCalledTimes(3);
+    event();
+    event();
+    await tick(250);
+    expect(transport).toHaveBeenCalledTimes(5); // only one lightweight probe
+    expect(onResult).toHaveBeenCalledTimes(3);
+    revision = 'open:13';
+    event(id, revision, 'other'); // lost :12 may have matched
+    await tick(100);
+    expect(onResult).toHaveBeenCalledTimes(4);
+    revision = 'restart:0';
+    event();
+    await tick(220);
+    expect(onResult).toHaveBeenCalledTimes(5);
+    event(id, 'restart:1', scope);
+    stop();
+    await tick(200);
+    expect(onResult).toHaveBeenCalledTimes(5);
+    expect(transport).toHaveBeenCalledTimes(8);
+  });
+
+  it('narrows by group and key only when both ends opt in', async () => {
+    vi.useFakeTimers();
+    const { db } = extensionDB(store, id, generation);
+    const event = store.serverEventCoordinator.extensionDBChanged!;
+    const scopes = ['rosters:a', 'rosters:b', 'rosters', 'other', undefined];
+    let serial = 0;
+    transport.mockImplementation(async (_url, init) => {
+      const { params } = JSON.parse(String(init?.body)) as { params: { index: number } };
+      return Response.json({ ...rows, revision: `db:${serial}`, scope: scopes[params.index] });
+    });
+    const hits = scopes.map(() => 0);
+    scopes.forEach((_, index) => db.watch('list', { index }, () => hits[index]++));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hits).toEqual([1, 1, 1, 1, 1]);
+    event(id, `db:${++serial}`, 'rosters:a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(hits).toEqual([2, 1, 2, 1, 2]);
+    event(id, `db:${++serial}`, 'rosters');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(hits).toEqual([3, 2, 3, 1, 3]);
+    event(id, `db:${++serial}`);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(hits).toEqual([4, 3, 4, 2, 4]);
+  });
+
   it('refreshes when the tab becomes visible even without a replayed DB event', async () => {
     const { db } = extensionDB(store, id, generation);
     const onResult = vi.fn();
@@ -160,16 +270,19 @@ describe('extension database watches', () => {
     const refreshAgents = vi.spyOn(store, 'refreshHubAgents').mockResolvedValue(undefined);
     try {
       (store as unknown as { installLifecycle(): void }).installLifecycle();
+      transport.mockResolvedValueOnce(Response.json({ ...rows, revision: 'db:0' }));
       db.watch('list_tasks', undefined, onResult);
       await vi.waitFor(() => expect(onResult).toHaveBeenCalledOnce());
       document.dispatchEvent(new Event('visibilitychange'));
       await Promise.resolve();
       expect(transport).toHaveBeenCalledOnce();
 
+      transport.mockResolvedValueOnce(Response.json({ revision: 'db:3' }));
       visibility.mockReturnValue('visible');
       document.dispatchEvent(new Event('visibilitychange'));
       await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
-      expect(transport).toHaveBeenCalledTimes(2);
+      expect(transport).toHaveBeenCalledTimes(3);
+      expect(JSON.parse(String(transport.mock.calls[1][1]?.body)).kind).toBe('revision');
     } finally {
       visibility.mockRestore();
       refreshSidebar.mockRestore();
@@ -214,12 +327,12 @@ describe('extension database watches', () => {
     event(); // reconnect / authoritative recovery, including visibility
     event();
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(3));
-    expect(transport).toHaveBeenCalledTimes(4);
+    expect(transport).toHaveBeenCalledTimes(5);
     stop();
     stop();
     event();
     await Promise.resolve();
-    expect(transport).toHaveBeenCalledTimes(4);
+    expect(transport).toHaveBeenCalledTimes(5);
   });
 
   it('continues refreshing after transport errors and isolates failed callbacks', async () => {

@@ -48,7 +48,7 @@ const sleep = (milliseconds: number, signal: AbortSignal): Promise<void> =>
 export class ServerEventCoordinator {
   mode: ServerEventTransport = 'stopped';
   /** Installed by the lazy DB host. An omitted ID means reconcile all watches. */
-  extensionDBChanged?: (id?: string) => void;
+  extensionDBChanged?: (id?: string, revision?: string, scope?: string) => void;
 
   get signal(): AbortSignal {
     return this.lifetime.signal;
@@ -468,7 +468,11 @@ export class ServerEventCoordinator {
         if (event.parentSessionId) this.childrenParents.add(event.parentSessionId);
         break;
       case 'extension.db_changed':
-        return this.extensionDBChanged?.(event.extensionId);
+        return this.extensionDBChanged?.(
+          event.extensionId,
+          event.extensionRevision,
+          event.extensionScope,
+        );
       case 'snapshot.required':
         this.recoveryPending = true;
         this.recoveryReason = event.reason || event.type;

@@ -32,6 +32,8 @@ const eventStrings = [
   ['operationId', 'operation_id'],
   ['reason', 'reason'],
   ['extensionId', 'extension_id'],
+  ['extensionRevision', 'extension_revision'],
+  ['extensionScope', 'extension_scope'],
 ] as const satisfies ReadonlyArray<readonly [keyof ServerEvent, keyof ServeEvent]>;
 
 // Validated and camel-cased UI projection of generated ServeEvent wire JSON.
@@ -50,6 +52,8 @@ export interface ServerEvent {
   operationId?: string;
   reason?: string;
   extensionId?: string;
+  extensionRevision?: string;
+  extensionScope?: string;
 }
 
 export interface ServerEventReady {

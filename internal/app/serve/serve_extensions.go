@@ -385,7 +385,7 @@ func (s *serveServer) handleExtensionDB(w http.ResponseWriter, r *http.Request) 
 	}
 	e := s.extensions
 	// Keep the current generation alive through commit, not request/response I/O.
-	status, result, err := func() (int, any, error) {
+	status, result, err := func() (int, extdbweb.Response, error) {
 		e.mu.RLock()
 		defer e.mu.RUnlock()
 		return e.databases.Call(r.Context(), e.manager, s.store, req)
@@ -395,7 +395,8 @@ func (s *serveServer) handleExtensionDB(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.Kind == "execute" {
-		s.publishEvent(serveEventInput{Type: serveEventExtensionDBChanged, ExtensionID: req.ID})
+		s.publishEvent(serveEventInput{Type: serveEventExtensionDBChanged, ExtensionID: req.ID,
+			ExtensionRevision: result.Revision, ExtensionScope: result.Scope})
 	}
 	writeJSON(w, status, result)
 }

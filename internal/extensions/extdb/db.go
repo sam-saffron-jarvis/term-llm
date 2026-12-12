@@ -2,7 +2,11 @@ package extdb
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +26,7 @@ type DB struct {
 	ops            map[string]*operation
 	reader, writer *sql.DB
 	unlock         func() error
+	scopeKey       []byte
 }
 
 // Open never touches the session database. The caller supplies a host-owned
@@ -38,7 +43,7 @@ func Open(ctx context.Context, path string, files map[string][]byte) (*DB, error
 	if err != nil {
 		return nil, fmt.Errorf("extension database needs an exclusive serve owner: %w", err)
 	}
-	d := &DB{ops: prog.ops, unlock: unlock}
+	d := &DB{ops: prog.ops, unlock: unlock, scopeKey: []byte(rand.Text())}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err = d.open(ctx, path, prog.migrations); err != nil {
@@ -99,6 +104,36 @@ func (d *DB) Close() error {
 		err = errors.Join(err, d.writer.Close())
 	}
 	return errors.Join(err, d.unlock())
+}
+
+// Scope returns the approved invalidation group for a successful operation.
+// Never broadcast a bound value. A per-open key keeps even low-entropy IDs
+// opaque; the host also changes the revision epoch whenever this DB reopens.
+func (d *DB) Scope(name string, params map[string]any) string {
+	op := d.ops[name]
+	if op == nil {
+		return ""
+	}
+	if op.key == "" {
+		return op.scope
+	}
+	// Use canonical text or integral IDs. Other bindings may represent
+	// multiple rows (e.g. NULL for all projects); invalidate the whole group.
+	var key string
+	switch v := params[op.key].(type) {
+	case string:
+		key = v
+	case float64:
+		if math.Trunc(v) != v {
+			return op.scope
+		}
+		key = strconv.FormatInt(int64(v), 10)
+	default:
+		return op.scope
+	}
+	mac := hmac.New(sha256.New, d.scopeKey)
+	fmt.Fprintf(mac, "%s\x00%s", op.scope, key)
+	return op.scope + ":" + hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
 const maxRows = 500

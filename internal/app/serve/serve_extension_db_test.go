@@ -36,7 +36,11 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	write("extension.yaml", "title: Dracula\nformat_version: 1\njs: main.js\ndatabase: true\n")
 	write("database/migrations/001_create.sql", `CREATE TABLE data(k TEXT PRIMARY KEY,v TEXT NOT NULL)`)
 	const program = `-- name: put :exec
+ -- scope: items :key
  INSERT INTO data VALUES(:key,:value);
+ -- name: one :one
+ -- scope: items :key
+ SELECT v FROM data WHERE k=:key;
  -- name: list :many
  SELECT k,v FROM data ORDER BY k;`
 	write("database/queries.sql", program)
@@ -85,12 +89,31 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	list := func() string {
 		return fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"query","name":"list"}`, generation)
 	}
+	stamp := func(body string) (out struct{ Revision, Scope string }) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(body), &out); err != nil || out.Revision == "" {
+			t.Fatalf("missing revision: %s, %v", body, err)
+		}
+		return out
+	}
+	probe := func() string {
+		return fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"revision"}`, generation)
+	}
+	first := stamp(call(probe(), 200))
+	if _, err := os.Stat(filepath.Join(data, "term-llm", "extension-data")); !os.IsNotExist(err) {
+		t.Fatalf("probing opened SQLite: %v", err)
+	}
+	call(strings.TrimSuffix(probe(), "}")+`,"name":"put"}`, 400)
 	call(list(), 503)
 	if !strings.Contains(e.status().Entries[0].Error, "session store") {
 		t.Fatal("missing diagnostic")
 	}
 	s.store = store
 	reload()
+	start := stamp(call(probe(), 200))
+	if first == start || stamp(call(list(), 200)) != start {
+		t.Fatal("rescan must replace the revision epoch; reads must not change it")
+	}
 	call(strings.TrimSuffix(list(), "}")+`,"sql":"SELECT 1"}`, 400)
 	call(list()+`{}`, 400)
 	call(strings.Replace(list(), "dracula", "missing", 1), 409)
@@ -102,12 +125,21 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	put := fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"execute","name":"put","params":{"key":"book","value":"review"}}`, generation)
-	if got := call(put, 200); !strings.Contains(got, `"changes":1`) {
+	got := call(put, 200)
+	written := stamp(got)
+	if !strings.Contains(got, `"changes":1`) || written.Revision == start.Revision || !strings.HasPrefix(written.Scope, "items:") {
 		t.Fatal(got)
+	}
+	one := fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"query","name":"one","params":{"key":"book"}}`, generation)
+	if stamp(call(one, 200)) != written || stamp(call(strings.Replace(one, "book", "other", 1), 200)).Scope == written.Scope {
+		t.Fatal("scope must match only the affected key")
 	}
 	select {
 	case ev := <-sub.Events:
 		b, _ := json.Marshal(ev)
+		if ev.ExtensionRevision != written.Revision || ev.ExtensionScope != written.Scope || bytes.Contains(b, []byte("book")) {
+			t.Fatalf("expected the same opaque invalidation as the write reply: %s", b)
+		}
 		if ev.Type != serveEventExtensionDBChanged || ev.ExtensionID != "dracula" || !serveEventRelevant(ev, nil) || bytes.Contains(b, []byte("review")) {
 			t.Fatal(string(b))
 		}
@@ -119,6 +151,9 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	defer cancel()
 	request(expired, strings.Replace(put, "book", "expired", 1), http.StatusServiceUnavailable)
 	call(put, 422)
+	if stamp(call(probe(), 200)).Revision != written.Revision {
+		t.Fatal("failed writes advanced the revision")
+	}
 	check := func() {
 		t.Helper()
 		if got := call(list(), 200); !strings.Contains(got, `"v":"review"`) {
@@ -134,6 +169,7 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	write("database/queries.sql", program+"\n-- revision 2")
 	reload()
 	call(list(), 409)
+	call(probe(), 409)
 	next := approve()
 	call(list(), 409)
 	generation = next

@@ -263,7 +263,21 @@ const { rows, truncated } = await ui.db.query('search', { q: 'postgres' });
 
 - `:many` reads one query; `:one` additionally rejects multiple rows. Both return `{rows, truncated}`. Use distinct column names. Page in SQL with a deterministic order. Results stop at 500 rows or 1 MiB of row JSON; oversized first rows fail. Large integers return as strings; BLOB results aren't supported.
 - `:exec` commits up to 32 writes together, returning `{changes}`. Never retry uncertain writes automatically. Bind exactly the named JSON scalars (64 parameters, 256 KiB request). Use strings outside JavaScript's safe integer range.
-- `watch` returns an unsubscribe function. It delivers an initial read and refreshes after this extension commits, including from other browsers. Reload stale tabs after extension changes.
+- `watch` returns an unsubscribe function. Within one activation, identical watches share a read and an immutable result. The first read runs immediately. Commits, including from other browsers, trigger refreshes in 100 ms windows. No polling. Reconnecting checks the revision before rereading. Reload stale tabs after extension changes.
+
+By default every commit refreshes every watch for this extension. To narrow updates, put matching `-- scope:` lines directly below the operation headers:
+
+```sql
+-- name: roster :many
+-- scope: rosters :project
+SELECT agent, avatar FROM roster WHERE project=:project ORDER BY agent;
+
+-- name: avatar :exec
+-- scope: rosters :project
+UPDATE roster SET avatar=:avatar WHERE project=:project AND agent=:agent;
+```
+
+Use consistent text or integer IDs. `-- scope: rosters` covers all projects in that group. An unscoped operation on either side matches everything. Scopes are promises, not inferred dependencies: include trigger effects and leave cross-group operations unscoped. Missed revisions force a full refresh.
 
 **SQL runs on the server.** Review before approving. For local or edited SQL, run `term-llm extensions approve-db <id>` interactively, then rescan. Approval binds the directory, ID and SQL content. SQL isn't served as an asset. All authenticated clients can call enabled operations. Restrictions on functions, schema changes and attached databases aren't a sandbox.
 

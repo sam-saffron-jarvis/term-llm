@@ -1,10 +1,10 @@
-import { APIError } from './client';
+import { watchPool, type Stamp } from './extension-watches';
 import type { AppStore } from '../stores/app-store';
 import { extensionRuntime } from '../stores/extension-runtime';
 import type { ServerEventCoordinator } from '../stores/server-event-coordinator';
 import { activationTimeout } from './extensions';
 
-type Listener = (id?: string) => void;
+type Listener = NonNullable<ServerEventCoordinator['extensionDBChanged']>;
 const listeners = new WeakMap<ServerEventCoordinator, Set<Listener>>();
 
 export async function activateWithDatabase(
@@ -22,8 +22,8 @@ export async function activateWithDatabase(
   }
 }
 
-type DBParams = Record<string, string | number | boolean | null>;
-interface QueryResult {
+export type DBParams = Record<string, string | number | boolean | null>;
+export interface QueryResult {
   rows: Record<string, string | number | null>[];
   truncated: boolean;
 }
@@ -63,9 +63,6 @@ function namedParams(params: DBParams | undefined): DBParams {
   return values;
 }
 
-const reloadNeeded = (error: unknown): error is APIError =>
-  error instanceof APIError && error.status === 409;
-
 /** Constructed only for an approved JS activation; never derives authority from script arguments. */
 export function extensionDB(store: AppStore, id: string, generation: string) {
   const events = store.serverEventCoordinator;
@@ -73,17 +70,16 @@ export function extensionDB(store: AppStore, id: string, generation: string) {
   if (!watchListeners) {
     const callbacks = new Set<Listener>();
     listeners.set(events, callbacks);
-    events.extensionDBChanged = (id) => callbacks.forEach((callback) => callback(id));
+    events.extensionDBChanged = (...args) => callbacks.forEach((callback) => callback(...args));
     watchListeners = callbacks;
   }
   const subscriptions = watchListeners;
   const lifetime = new AbortController();
   const dispose = () => {
+    subscriptions.delete(changed);
     lifetime.abort();
     events.signal.removeEventListener('abort', dispose);
   };
-  if (events.signal.aborted) dispose();
-  else events.signal.addEventListener('abort', dispose);
 
   const report = (error: unknown) => {
     if (lifetime.signal.aborted) return;
@@ -92,7 +88,7 @@ export function extensionDB(store: AppStore, id: string, generation: string) {
     if (!errors.includes(message)) extensionRuntime.errors.value = [...errors, message];
   };
   const request = async <T>(
-    kind: 'query' | 'execute',
+    kind: 'query' | 'execute' | 'revision',
     name: string,
     params: DBParams,
     signal = lifetime.signal,
@@ -119,14 +115,34 @@ export function extensionDB(store: AppStore, id: string, generation: string) {
     }
   };
 
+  const pool = watchPool(
+    lifetime.signal,
+    (name, params, signal) => request<QueryResult & Stamp>('query', name, params, signal),
+    () => request<Stamp>('revision', '', {}),
+    report,
+  );
+  const changed: Listener = (extension, revision, scope) => {
+    if (extension === undefined) pool.reconcile();
+    else if (extension === id) pool.change(revision, scope);
+  };
+  if (events.signal.aborted) dispose();
+  else {
+    subscriptions.add(changed);
+    events.signal.addEventListener('abort', dispose);
+  }
   const db: ExtensionDatabase = Object.freeze({
     async query(name: string, params?: DBParams) {
-      return request<QueryResult>('query', name, namedParams(params));
+      const { rows, truncated } = await request<QueryResult>('query', name, namedParams(params));
+      return { rows, truncated };
     },
     async execute(name: string, params?: DBParams) {
-      const result = await request<ExecuteResult>('execute', name, namedParams(params));
-      events.extensionDBChanged?.(id);
-      return result;
+      const { changes, revision, scope } = await request<ExecuteResult & Stamp>(
+        'execute',
+        name,
+        namedParams(params),
+      );
+      events.extensionDBChanged?.(id, revision, scope);
+      return { changes };
     },
     watch(
       name: string,
@@ -134,68 +150,21 @@ export function extensionDB(store: AppStore, id: string, generation: string) {
       onResult: (result: QueryResult) => void,
       onError?: (error: unknown) => void,
     ) {
-      const controller = new AbortController();
-      const { signal } = controller;
-      let dirty = false;
-      let busy = false;
-      const stop = () => {
-        controller.abort();
-        subscriptions.delete(invalidate);
-        lifetime.signal.removeEventListener('abort', stop);
-      };
-      // Isolate thrown and rejected callbacks without blocking later refreshes.
-      const notify = async <T>(callback: (value: T) => void, value: T) => {
-        try {
-          await callback(value);
-        } catch (error) {
-          if (!signal.aborted) report(error);
-        }
-      };
-      const fail = (error: unknown) => {
-        if (onError) void notify(onError, error);
-        else report(error);
-      };
-      let values: DBParams;
-      const refresh = async () => {
-        if (signal.aborted) return;
-        dirty = false;
-        try {
-          const result = await request<QueryResult>('query', name, values, signal);
-          // Reads are serial. If writes outpace round trips, dropping each dirty
-          // result would starve the watch. Deliver it, then read the latest page.
-          if (!signal.aborted) void notify(onResult, result);
-        } catch (error) {
-          if (!signal.aborted) {
-            fail(error);
-            if (reloadNeeded(error)) stop();
-          }
-        } finally {
-          busy = false;
-          if (dirty) invalidate();
-        }
-      };
-      const invalidate = (changed?: string) => {
-        if (signal.aborted || (changed !== undefined && changed !== id)) return;
-        dirty = true;
-        if (busy) return;
-        // One in-flight read per watch. Changes during that read need one follow-up.
-        busy = true;
-        queueMicrotask(() => void refresh());
-      };
-      if (lifetime.signal.aborted) return stop;
+      if (lifetime.signal.aborted) return () => {};
       try {
-        // A watch keeps the parameters it was registered with, not a mutable input object.
-        values = namedParams(params);
+        if (typeof name !== 'string') throw new TypeError('Expected a named database operation');
+        return pool.watch(name, namedParams(params), onResult, onError);
       } catch (error) {
-        queueMicrotask(() => {
-          if (!signal.aborted && !lifetime.signal.aborted) fail(error);
-        });
-        return stop;
+        let active = true;
+        void Promise.resolve()
+          .then(() => {
+            if (active && !lifetime.signal.aborted) return (onError ?? report)(error);
+          })
+          .catch(report);
+        return () => {
+          active = false;
+        };
       }
-      subscriptions.add(invalidate);
-      lifetime.signal.addEventListener('abort', stop);
-      invalidate();
-      return stop;
     },
   });
   return { db, dispose };

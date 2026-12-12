@@ -250,8 +250,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
 		"dist/chunks/extension-host.js": {raw: 3_200, gzip: 1_500},
-		// Only database-enabled scripts load the named-operation and watch helpers.
-		"dist/chunks/extension-db.js": {raw: 2_800, gzip: 1_400},
+		// Only database-enabled scripts load this chunk. The named operations,
+		// shared watches and revision recovery measure 4.08/1.89 kB raw/gzip.
+		"dist/chunks/extension-db.js": {raw: 4_200, gzip: 1_950},
 		// Unicode/gemoji data and its search load at a composer shortcode's colon:
 		// measured 344.65/53.17 kB.
 		"dist/chunks/emoji-search.js": {raw: 345_000, gzip: 53_400},

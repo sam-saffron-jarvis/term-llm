@@ -16,6 +16,7 @@ type operation struct {
 	statements []string
 	columns    []string
 	params     map[string]bool
+	scope, key string
 }
 
 type migration struct {
@@ -60,6 +61,7 @@ func parse(files map[string][]byte) (*program, error) {
 // so neither semicolons nor operation headers inside them change the program.
 var token = regexp.MustCompile(`(?s)^('(?:''|[^'])*'|"(?:""|[^"])*"|` + "`(?:``|[^`])*`" + `|\[[^\]]*\]|/\*.*?\*/|--[^\n]*|:[A-Za-z][A-Za-z0-9_]*|[\t\n\r\f ]+|[^'"` + "`" + `\[;:/?$@\t\n\r\f -]+|.)`)
 var header = regexp.MustCompile(`^--\s*name:\s*([a-zA-Z][a-zA-Z0-9_]{0,63})\s+:(many|one|exec)$`)
+var scopeHeader = regexp.MustCompile(`^--\s*scope:\s*([a-zA-Z][a-zA-Z0-9_]{0,63})(?:\s+:([a-zA-Z][a-zA-Z0-9_]*))?$`)
 
 func (p *program) parseOperations(text string) error {
 	var op *operation
@@ -75,7 +77,15 @@ func (p *program) parseOperations(text string) error {
 		text = text[len(tok):]
 		switch {
 		case strings.HasPrefix(tok, "--"):
-			if strings.HasPrefix(strings.TrimSpace(tok[2:]), "name:") {
+			comment := strings.TrimSpace(tok[2:])
+			switch {
+			case strings.HasPrefix(comment, "scope:"):
+				m := scopeHeader.FindStringSubmatch(strings.TrimSpace(tok))
+				if m == nil || op == nil || op.scope != "" || len(op.statements) != 0 || strings.TrimSpace(sql.String()) != "" {
+					return fmt.Errorf("expected one -- scope: group [:key] after a name: %.100s", tok)
+				}
+				op.scope, op.key = m[1], m[2]
+			case strings.HasPrefix(comment, "name:"):
 				finish()
 				m := header.FindStringSubmatch(strings.TrimSpace(tok))
 				if m == nil || p.ops[m[1]] != nil {
@@ -104,6 +114,9 @@ func (p *program) parseOperations(text string) error {
 	}
 	finish()
 	for name, op := range p.ops {
+		if op.key != "" && !op.params[op.key] {
+			return fmt.Errorf("%s: scope key :%s is not a bound parameter", name, op.key)
+		}
 		if len(op.statements) == 0 || len(op.statements) > 32 || (op.kind != "exec" && len(op.statements) != 1) || len(op.params) > 64 {
 			return fmt.Errorf("%s: expected one query or up to 32 writes and at most 64 parameters", name)
 		}

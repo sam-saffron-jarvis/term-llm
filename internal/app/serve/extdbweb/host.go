@@ -4,6 +4,7 @@ package extdbweb
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/term-llm/term-llm/internal/appdata"
 	"github.com/term-llm/term-llm/internal/extensions"
@@ -26,6 +28,8 @@ import (
 type Host struct{ slots sync.Map }
 type slot struct {
 	generation string
+	epoch      string
+	serial     atomic.Uint64
 	files      map[string][]byte
 	once       sync.Once
 	db         *extdb.DB
@@ -70,8 +74,10 @@ func Decode(w http.ResponseWriter, r *http.Request) (Request, error) {
 	if err := dec.Decode(&req); err != nil {
 		return req, err
 	}
-	if dec.Decode(new(any)) != io.EOF || !extensions.ValidID(req.ID) || req.Name == "" || len(req.Name) > 64 || (req.Kind != "query" && req.Kind != "execute") || len(req.Params) > 64 {
-		return req, errors.New("expected one named extension database operation")
+	operation := (req.Kind == "query" || req.Kind == "execute") && req.Name != "" && len(req.Name) <= 64 && len(req.Params) <= 64
+	probe := req.Kind == "revision" && req.Name == "" && len(req.Params) == 0
+	if dec.Decode(new(any)) != io.EOF || !extensions.ValidID(req.ID) || (!operation && !probe) {
+		return req, errors.New("expected a named extension database operation or revision check")
 	}
 	return req, nil
 }
@@ -107,39 +113,66 @@ func open(ctx context.Context, store session.Store, id string, files map[string]
 
 var stale = errors.New("extension not active in this generation; reload the UI")
 
+// Response metadata is private to the browser host, not part of ui.db's API.
+type Response struct {
+	*extdb.Result
+	Changes  *int64 `json:"changes,omitempty"`
+	Revision string `json:"revision"`
+	Scope    string `json:"scope,omitempty"`
+}
+
+func (s *slot) revision(n uint64) string { return fmt.Sprintf("%s:%d", s.epoch, n) }
+
 // Call returns an HTTP status and a committed result or an error. Bind cached
 // handles to the generation too: an old tab must not call new SQL by name.
-func (h *Host) Call(ctx context.Context, m *extensions.Manager, store session.Store, r Request) (int, any, error) {
+func (h *Host) Call(ctx context.Context, m *extensions.Manager, store session.Store, r Request) (int, Response, error) {
 	v, ok := h.slots.Load(r.ID)
 	if !ok {
 		files, enabled := m.Database(r.Generation, r.ID)
 		if !enabled {
-			return http.StatusConflict, nil, stale
+			return http.StatusConflict, Response{}, stale
 		}
-		v, _ = h.slots.LoadOrStore(r.ID, &slot{generation: r.Generation, files: files})
+		v, _ = h.slots.LoadOrStore(r.ID, &slot{generation: r.Generation, files: files, epoch: rand.Text()})
 	}
 	s := v.(*slot)
 	if s.generation != r.Generation {
-		return http.StatusConflict, nil, stale
+		return http.StatusConflict, Response{}, stale
+	}
+	// Reconcile on reconnect without opening SQLite or running a named query.
+	if r.Kind == "revision" {
+		return http.StatusOK, Response{Revision: s.revision(s.serial.Load())}, nil
 	}
 	s.once.Do(func() { s.db, s.err = open(ctx, store, r.ID, s.files); s.files = nil })
 	if s.err != nil {
 		if ctx.Err() != nil {
 			h.slots.CompareAndDelete(r.ID, s)
 		}
-		return http.StatusServiceUnavailable, nil, s.err
+		return http.StatusServiceUnavailable, Response{}, s.err
 	}
+	var out Response
 	if r.Kind == "query" {
+		// Sample before reading: a racing commit can cause a redundant refresh,
+		// but never label an older snapshot as already covering that commit.
+		out.Revision = s.revision(s.serial.Load())
 		result, err := s.db.Query(ctx, r.Name, r.Params)
-		return resultStatus(err), result, err
+		if err != nil {
+			return resultStatus(err), Response{}, err
+		}
+		out.Result = &result
+	} else {
+		changes, err := s.db.Execute(ctx, r.Name, r.Params)
+		if err != nil {
+			return resultStatus(err), Response{}, err
+		}
+		out.Changes = &changes
+		out.Revision = s.revision(s.serial.Add(1))
 	}
-	changes, err := s.db.Execute(ctx, r.Name, r.Params)
-	return resultStatus(err), map[string]int64{"changes": changes}, err
+	out.Scope = s.db.Scope(r.Name, r.Params)
+	return http.StatusOK, out, nil
 }
+
 func resultStatus(err error) int {
 	switch {
-	case err == nil:
-		return 200
 	case errors.Is(err, context.DeadlineExceeded):
 		// 408 is for incomplete request uploads, not a server-side execution deadline.
 		return http.StatusServiceUnavailable
