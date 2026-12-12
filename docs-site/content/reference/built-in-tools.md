@@ -111,7 +111,8 @@ Only metadata and requested samples reach the model. No URLs or hosted uploads.
 term-llm ask -p openai:gpt-6.3-astra --tools inspect_media -f clip.mp4 "When does the colour change?"
 ```
 
-Public OpenAI Astra adds native client `video_read` for attached MP4/WebM:
+OpenAI Astra (direct or via the `openai` credential-proxy profile) adds
+native client `video_read` for attached MP4/WebM:
 up to 30 seconds, 48 cropped/resized JPEGs and aligned WAV (8 MiB/read).
 ChatGPT uses sampled inspection: `mode: metadata`, then `mode: read` with
 `start_ms`, exclusive `end_ms`, `fps` and optional `include_audio` (12 JPEGs,

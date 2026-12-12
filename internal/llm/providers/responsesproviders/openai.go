@@ -167,6 +167,16 @@ func (p *OpenAIProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	return models, nil
 }
 
+// A delegated API root is not evidence of OpenAI support by itself. Check
+// the actual Responses operation: a more specific binding can shadow its root.
+func (p *OpenAIProvider) supportsAstraMedia() bool {
+	if p.endpoint.BaseURL == openaiapi.DefaultBaseURL {
+		return true
+	}
+	b, ok := proxyclient.Lookup(p.endpoint.URL("responses"))
+	return ok && b.InferenceProfile == "openai" && proxyclient.SameRoot(p.endpoint.BaseURL, b.Root) && b.SamePrincipal(proxyclient.Binding{Token: p.apiKey})
+}
+
 func (p *OpenAIProvider) Stream(ctx context.Context, req Request) (Stream, error) {
 	req.MaxOutputTokens = ClampOutputTokens(req.MaxOutputTokens, chooseModel(req.Model, p.model))
 	// Reuse client to maintain server state across requests
@@ -196,8 +206,9 @@ func (p *OpenAIProvider) Stream(ctx context.Context, req Request) (Stream, error
 		tools = append([]any{webSearchTool}, tools...)
 	}
 
+	astraMedia := model == Astra63 && p.supportsAstraMedia()
 	responsesReq := ResponsesRequest{
-		AudioInput:                     model == Astra63 && p.endpoint.BaseURL == openaiapi.DefaultBaseURL,
+		AudioInput:                     astraMedia,
 		Model:                          model,
 		Messages:                       req.Messages,
 		IncludeDeveloperInContinuation: req.IncludeDeveloperInContinuation,
@@ -238,7 +249,7 @@ func (p *OpenAIProvider) Stream(ctx context.Context, req Request) (Stream, error
 		responsesReq.MaxOutputTokens = req.MaxOutputTokens
 	}
 	effort = configureOpenAIReasoning(&responsesReq, req, effort, responsesOptions)
-	if model == Astra63 && p.endpoint.BaseURL == openaiapi.DefaultBaseURL && !p.disableEncryptedReasoning && !responsesOptions.MultiAgent.Enabled && req.ToolMap["inspect_media"] == "" {
+	if astraMedia && !p.disableEncryptedReasoning && !responsesOptions.MultiAgent.Enabled && req.ToolMap["inspect_media"] == "" {
 		responsesReq.EnableClientVideo(req.Tools)
 	}
 	guardReplayedWebSearch(&responsesReq, scanResponsesHistory(req.Messages))
