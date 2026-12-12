@@ -2,6 +2,7 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/extensions"
 	"github.com/term-llm/term-llm/internal/session"
@@ -64,9 +66,9 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	s := &serveServer{extensions: e, cfg: serveServerConfig{requireAuth: true, token: "test"}}
 	mux := http.NewServeMux()
 	s.registerExtensionRoutes(mux)
-	call := func(body string, want int) string {
+	request := func(ctx context.Context, body string, want int) string {
 		t.Helper()
-		r := httptest.NewRequest("POST", "/admin/extensions/db", strings.NewReader(body))
+		r := httptest.NewRequestWithContext(ctx, "POST", "/admin/extensions/db", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer test")
 		w := httptest.NewRecorder()
@@ -75,6 +77,10 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 			t.Fatalf("want %d got %d %s headers=%v", want, w.Code, w.Body, w.Header())
 		}
 		return w.Body.String()
+	}
+	call := func(body string, want int) string {
+		t.Helper()
+		return request(t.Context(), body, want)
 	}
 	list := func() string {
 		return fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"query","name":"list"}`, generation)
@@ -108,6 +114,10 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	default:
 		t.Fatal("no post-commit event")
 	}
+	// A server execution deadline is not an incomplete HTTP upload (408).
+	expired, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+	request(expired, strings.Replace(put, "book", "expired", 1), http.StatusServiceUnavailable)
 	call(put, 422)
 	check := func() {
 		t.Helper()
@@ -135,5 +145,21 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	if err := e.save([]string{"dracula"}, e.manager.Status().ConfigRevision); err != nil {
 		t.Fatal(err)
 	}
+	check()
+
+	// Same extension, directory and data home; a different session store must
+	// see a new database. Reopening the original store restores its own rows.
+	other, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	e.closeDatabases()
+	s.store = other
+	if got := call(list(), 200); !strings.Contains(got, `"rows":[]`) {
+		t.Fatalf("session stores shared extension rows: %s", got)
+	}
+	e.closeDatabases()
+	s.store = store
 	check()
 }

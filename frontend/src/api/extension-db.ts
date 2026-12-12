@@ -161,7 +161,9 @@ export function extensionDB(store: AppStore, id: string, generation: string) {
         dirty = false;
         try {
           const result = await request<QueryResult>('query', name, values, signal);
-          if (!signal.aborted && !dirty) void notify(onResult, result);
+          // Reads are serial. If writes outpace round trips, dropping each dirty
+          // result would starve the watch. Deliver it, then read the latest page.
+          if (!signal.aborted) void notify(onResult, result);
         } catch (error) {
           if (!signal.aborted) {
             fail(error);

@@ -141,7 +141,8 @@ func resultStatus(err error) int {
 	case err == nil:
 		return 200
 	case errors.Is(err, context.DeadlineExceeded):
-		return http.StatusRequestTimeout
+		// 408 is for incomplete request uploads, not a server-side execution deadline.
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusUnprocessableEntity
 	}

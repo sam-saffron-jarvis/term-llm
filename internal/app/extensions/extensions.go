@@ -279,7 +279,7 @@ func (o Options) updateOne(ctx context.Context, in *ext.Installer, id string) (b
 	if err := in.ApplyWithDatabaseApproval(plan); err != nil {
 		return false, err
 	}
-	fmt.Fprintf(o.Out, "Updated %s. Undo with `term-llm extensions rollback %s`.\n", id, id)
+	fmt.Fprintf(o.Out, "Updated %s. Restore the previous files with `term-llm extensions rollback %s`.\n", id, id)
 	return true, nil
 }
 
@@ -333,6 +333,9 @@ func (o Options) Rollback(id string) error {
 		return err
 	}
 	fmt.Fprintf(o.Out, "Rolled %s back to %s. Run rollback again to return to %s.\n", id, short(restored.Commit), short(restored.Previous.Commit))
+	if restored.Files["database/queries.sql"] != "" || restored.Previous.Files["database/queries.sql"] != "" {
+		fmt.Fprintln(o.Out, "Rollback restores files, not database contents. Older code may refuse a newer schema; use matching code or restore a matching backup offline.")
+	}
 	fmt.Fprintln(o.Out, rescanHint)
 	return nil
 }

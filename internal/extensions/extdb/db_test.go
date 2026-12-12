@@ -234,3 +234,75 @@ func TestConcurrentOperations(t *testing.T) {
 		t.Fatalf("%d rows: %v", len(r.Rows), err)
 	}
 }
+
+func TestRebuildPreservesChildren(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "rebuild.db")
+	f := map[string][]byte{
+		initial: []byte(`CREATE TABLE parents(id INTEGER PRIMARY KEY);
+			CREATE TABLE children(parent INTEGER REFERENCES parents(id) ON DELETE CASCADE);
+			INSERT INTO parents VALUES(1); INSERT INTO children VALUES(1);`),
+		queries: []byte(`-- name: list :many
+			SELECT parent FROM children;
+			-- name: orphan :exec
+			INSERT INTO children VALUES(2);`),
+	}
+	check := func(t *testing.T) {
+		d := openTest(t, path, f)
+		if _, err := d.Execute(ctx, "orphan", nil); err == nil {
+			t.Fatal("runtime writer did not enforce foreign keys")
+		}
+		r, err := d.Query(ctx, "list", nil)
+		if err != nil || len(r.Rows) != 1 || string(r.Rows[0]) != `{"parent":1}` {
+			t.Fatalf("lost child: %s, %v", r.Rows, err)
+		}
+	}
+	t.Run("create", check)
+	f[upgrade] = []byte(`CREATE TABLE parents_new(id INTEGER PRIMARY KEY, name TEXT);
+		INSERT INTO parents_new(id) SELECT id FROM parents;
+		DROP TABLE parents;
+		ALTER TABLE parents_new RENAME TO parents;`)
+	t.Run("rebuild", check)
+	const broken = "database/migrations/003_broken.sql"
+	f[broken] = []byte(`DELETE FROM parents;`)
+	if d, err := Open(ctx, path, f); err == nil {
+		d.Close()
+		t.Fatal("accepted migration leaving an orphan")
+	} else if !strings.Contains(err.Error(), "foreign key") {
+		t.Fatal(err)
+	}
+	delete(f, broken)
+	t.Run("original schema after failed migration", check)
+}
+
+func TestDateTextRoundTrip(t *testing.T) {
+	f := map[string][]byte{
+		initial: []byte(`CREATE TABLE times(d DATE, stamp DATETIME, t TIMESTAMP);
+			INSERT INTO times VALUES ('2026-12-13', '2026-12-12 22:14:53', '2026-12-12 22:14:53.120');`),
+		queries: []byte("-- name: read :one\nSELECT d, stamp, t FROM times"),
+	}
+	d := openTest(t, filepath.Join(t.TempDir(), "dates.db"), f)
+	r, err := d.Query(t.Context(), "read", nil)
+	const want = `{"d":"2026-12-13","stamp":"2026-12-12 22:14:53","t":"2026-12-12 22:14:53.120"}`
+	if err != nil || len(r.Rows) != 1 || string(r.Rows[0]) != want {
+		t.Fatalf("stored date text changed: %s, %v", r.Rows, err)
+	}
+}
+
+func TestCurrentTimeDefaults(t *testing.T) {
+	f := map[string][]byte{
+		initial: []byte(`CREATE TABLE notes(body TEXT, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`),
+		queries: []byte(`-- name: save :exec
+			INSERT INTO notes(body) VALUES('note');
+			-- name: read :one
+			SELECT length(created) AS ts, length(CURRENT_DATE) AS d, length(CURRENT_TIME) AS t FROM notes;`),
+	}
+	d := openTest(t, filepath.Join(t.TempDir(), "defaults.db"), f)
+	if _, err := d.Execute(t.Context(), "save", nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := d.Query(t.Context(), "read", nil)
+	if err != nil || len(r.Rows) != 1 || string(r.Rows[0]) != `{"d":10,"t":8,"ts":19}` {
+		t.Fatalf("timestamp defaults: %s, %v", r.Rows, err)
+	}
+}

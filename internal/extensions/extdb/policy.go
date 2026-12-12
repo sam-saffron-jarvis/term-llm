@@ -22,7 +22,7 @@ const (
 // additional containment, not a sandbox or a process-wide CPU/memory quota.
 var functions = func() map[string]bool {
 	set := map[string]bool{}
-	for _, name := range strings.Fields(`abs avg ceil ceiling changes char coalesce concat concat_ws count date datetime dense_rank
+	for _, name := range strings.Fields(`abs avg ceil ceiling changes char coalesce concat concat_ws count current_date current_time current_timestamp date datetime dense_rank
  first_value floor format glob group_concat hex ifnull iif instr julianday lag last_insert_rowid last_value lead length like
  likelihood likely lower ltrim max min nth_value ntile nullif octet_length percent_rank printf quote random randomblob rank
  replace round row_number rtrim sign strftime substr substring sum time timediff total trim typeof unicode unixepoch unlikely upper zeroblob
@@ -41,8 +41,16 @@ func (p phase) authorize(a sqlite.AuthorizerActionCode, x, y, db, source string)
 	case sqlite.AuthSelect, sqlite.AuthRead, sqlite.AuthRecursive:
 		return sqlite.AuthorizerOK
 	case sqlite.AuthFunction:
-		if functions[strings.ToLower(y)] {
+		fn := strings.ToLower(y)
+		if functions[fn] {
 			return sqlite.AuthorizerOK
+		}
+		// ALTER TABLE RENAME invokes these SQLite schema helpers internally.
+		if p == migrate {
+			switch fn {
+			case "sqlite_rename_table", "sqlite_rename_test", "sqlite_rename_quotefix", "sqlite_rename_column":
+				return sqlite.AuthorizerOK
+			}
 		}
 	case sqlite.AuthPragma:
 		if strings.EqualFold(x, "data_version") && y == "" {

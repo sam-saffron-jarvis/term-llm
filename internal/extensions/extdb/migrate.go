@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 	"modernc.org/sqlite"
@@ -38,7 +39,18 @@ func (d *DB) upgrade(ctx context.Context, c *sql.Conn, path string, list []migra
 			return err
 		}
 	}
-	return nil
+	// Check once, after all pending migrations, while rollback is still possible.
+	var child, parent string
+	var rowid sql.NullInt64 // NULL for WITHOUT ROWID tables.
+	var key int
+	err = c.QueryRowContext(ctx, "PRAGMA foreign_key_check").Scan(&child, &rowid, &parent, &key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check migrated foreign keys: %w", err)
+	}
+	return fmt.Errorf("foreign key %d from %q to %q violated after migration", key, child, parent)
 }
 
 func applied(ctx context.Context, c *sql.Conn, list []migration) (int, error) {
@@ -105,6 +117,7 @@ func (op *operation) prepare(ctx context.Context, c *sql.Conn) error {
 					return fmt.Errorf("duplicate result column %q; use an alias", col.Name)
 				}
 				seen[col.Name] = true
+				op.columns = append(op.columns, col.Name)
 			}
 			return nil
 		})
@@ -122,7 +135,15 @@ func (op *operation) prepare(ctx context.Context, c *sql.Conn) error {
 	if op.kind == "one" {
 		limit = 2
 	}
-	page := fmt.Sprintf("WITH _term_page AS MATERIALIZED (SELECT * FROM (%s) LIMIT %d) SELECT * FROM _term_page", op.statements[0], limit)
+	// SQLite's unary + is a value-preserving expression: it removes the
+	// declared type so modernc won't parse DATE/TIMESTAMP text into Go times.
+	// Keep the original JSON keys separately, never splice names into SQL.
+	aliases := make([]string, len(op.columns))
+	for i := range aliases {
+		aliases[i] = fmt.Sprintf("c%d", i)
+	}
+	page := fmt.Sprintf("WITH _term_page(%s) AS MATERIALIZED (SELECT * FROM (%s) LIMIT %d) SELECT +%s FROM _term_page",
+		strings.Join(aliases, ","), op.statements[0], limit, strings.Join(aliases, ",+"))
 	stmt, err := c.PrepareContext(ctx, page)
 	if err != nil {
 		return err

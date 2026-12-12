@@ -14,6 +14,7 @@ import (
 type operation struct {
 	kind       string
 	statements []string
+	columns    []string
 	params     map[string]bool
 }
 

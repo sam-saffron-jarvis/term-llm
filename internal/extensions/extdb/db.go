@@ -69,12 +69,24 @@ func (d *DB) open(ctx context.Context, path string, migrations []migration) erro
 		return err
 	}
 	defer c.Close()
-	return sqliteutil.WithImmediateConnTx(ctx, c, func() error {
+	// A table rebuild drops the old parent. With enforcement enabled, that
+	// DROP can silently cascade into its children. SQLite requires switching
+	// enforcement outside the transaction; upgrade checks the final state.
+	if _, err := c.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+	if err := sqliteutil.WithImmediateConnTx(ctx, c, func() error {
 		if err := d.upgrade(ctx, c, path, migrations); err != nil {
 			return err
 		}
 		return d.validate(ctx, c)
-	})
+	}); err != nil {
+		return err
+	}
+	// Open closes the unpublished pool on any failure. All subsequent
+	// connections start with enforcement enabled via the DSN.
+	_, err = c.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys=ON")
+	return err
 }
 
 // Close releases the reader pool, writer and cross-process ownership lock.
@@ -122,7 +134,7 @@ func (d *DB) Query(ctx context.Context, name string, params map[string]any) (Res
 			return err
 		}
 		defer rows.Close()
-		return out.collect(rows, op.kind == "one")
+		return out.collect(rows, op)
 	})
 	if err != nil {
 		return Result{}, err
@@ -198,11 +210,8 @@ func (op *operation) bind(params map[string]any) ([]any, error) {
 	return args, nil
 }
 
-func (r *Result) collect(rows *sql.Rows, one bool) error {
-	cols, err := rows.Columns()
-	if err != nil {
-		return err
-	}
+func (r *Result) collect(rows *sql.Rows, op *operation) error {
+	cols := op.columns
 	vals := make([]any, len(cols))
 	dest := make([]any, len(cols))
 	row := make(map[string]any, len(cols))
@@ -212,7 +221,7 @@ func (r *Result) collect(rows *sql.Rows, one bool) error {
 	r.Rows = []json.RawMessage{}
 	size := 0
 	for rows.Next() {
-		if one && len(r.Rows) > 0 {
+		if op.kind == "one" && len(r.Rows) > 0 {
 			return fmt.Errorf(":one query returned multiple rows")
 		}
 		if len(r.Rows) == maxRows {

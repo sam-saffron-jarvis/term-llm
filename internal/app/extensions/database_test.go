@@ -59,7 +59,7 @@ func TestInstallDatabaseNeedsAllowDBAndAcceptRiskSeparately(t *testing.T) {
 
 func TestUpdateDatabaseNeedsAllowDBAndAllowJSSeparately(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	opts, _, f := newOptions(t, "", false)
+	opts, out, f := newOptions(t, "", false)
 	opts.Yes = true
 	ctx := context.Background()
 	if err := opts.Install(ctx, "someone/notes"); err != nil {
@@ -85,6 +85,10 @@ func TestUpdateDatabaseNeedsAllowDBAndAllowJSSeparately(t *testing.T) {
 	review := reviewer.calls[len(reviewer.calls)-1]
 	if !review.Update || review.Files["main.js"] != nil || string(review.Files[testQueries]) != "SELECT 2;\n" || len(review.Files[testMigration]) == 0 {
 		t.Fatalf("SQL-only update review input = %+v", review)
+	}
+	out.Reset()
+	if err := opts.Rollback("notes"); err != nil || !strings.Contains(out.String(), "not database contents") {
+		t.Fatalf("missing code-only rollback warning: %s, %v", out, err)
 	}
 }
 

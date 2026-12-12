@@ -178,7 +178,7 @@ describe('extension database watches', () => {
     }
   });
 
-  it('coalesces in-flight events and writes by extension ID, dropping the stale read', async () => {
+  it('delivers ordered results during continuous invalidation and coalesces follow-up reads', async () => {
     const { db } = extensionDB(store, id, generation);
     const event = store.serverEventCoordinator.extensionDBChanged!;
     const initial = deferred<Response>();
@@ -200,7 +200,9 @@ describe('extension database watches', () => {
 
     transport.mockResolvedValueOnce(Response.json(latest));
     initial.resolve(Response.json(rows));
-    await vi.waitFor(() => expect(onResult).toHaveBeenCalledExactlyOnceWith(latest));
+    await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
+    expect(onResult).toHaveBeenNthCalledWith(1, rows);
+    expect(onResult).toHaveBeenNthCalledWith(2, latest);
     expect(transport).toHaveBeenCalledTimes(3);
     expect(JSON.parse(String(transport.mock.calls[2][1]?.body)).params).toEqual({
       team: 'original',
@@ -211,7 +213,7 @@ describe('extension database watches', () => {
 
     event(); // reconnect / authoritative recovery, including visibility
     event();
-    await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(3));
     expect(transport).toHaveBeenCalledTimes(4);
     stop();
     stop();
