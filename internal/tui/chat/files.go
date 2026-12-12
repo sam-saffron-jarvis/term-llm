@@ -34,6 +34,11 @@ func (m *Model) explicitAttachmentParts() (parts []core.Part, text, display stri
 	var embedded, labels strings.Builder
 	for _, f := range m.files {
 		fileNames = append(fileNames, f.Name)
+		if f.Video != nil {
+			parts = append(parts, *f.Video)
+			fmt.Fprintf(&labels, "\n\n[Video attachment: %q]", f.Name)
+			continue
+		}
 		if f.Audio != nil {
 			parts = append(parts, *f.Audio)
 			fmt.Fprintf(&labels, "\n\n[Audio attachment: %q]", f.Name)

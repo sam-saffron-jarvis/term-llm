@@ -21,9 +21,10 @@ const (
 )
 
 var (
-	errUnsupported = errors.New("unsupported media (use self-contained MP4, WebM, MP3, WAV, Ogg, FLAC or M4A)")
-	errBusy        = errors.New("media inspection is busy; retry after another inspection finishes")
-	decoderSlots   = make(chan struct{}, 2)
+	errUnsupported        = errors.New("unsupported media (use self-contained MP4, WebM, MP3, WAV, Ogg, FLAC or M4A)")
+	errBusy               = errors.New("media inspection is busy; retry after another inspection finishes")
+	errDecoderOutputLimit = errors.New("output byte limit")
+	decoderSlots          = make(chan struct{}, 2)
 )
 
 // sourceFile binds decoding to one open file. Use it serially while holding a slot
@@ -126,7 +127,7 @@ func (s *sourceFile) run(ctx context.Context, name string, limit int, trace *pro
 		return nil, ctx.Err()
 	}
 	if stdout.exceeded {
-		return nil, fmt.Errorf("%s exceeded the output byte limit", name)
+		return nil, fmt.Errorf("%s exceeded the %w", name, errDecoderOutputLimit)
 	}
 	if err != nil {
 		if strings.Contains(stderr.String(), "Protocol not found") {

@@ -25,7 +25,7 @@ type responsesStreamEventHandler struct {
 	hasRefusal                     bool
 	outputItems                    []ResponsesInputItem
 	replayItems                    []ProviderReplayItem
-	persistent                     *persistentOutputState
+	ordered                        *orderedOutputState
 	replayItemHeaders              []responsesOutputItemHeader
 	terminalOutput                 []responsesOutputItemHeader
 	hasUnreplayedDiscovery         bool
@@ -86,9 +86,9 @@ func (h *responsesStreamEventHandler) ReplayInputItems() []ResponsesInputItem {
 
 func (h *responsesStreamEventHandler) FunctionCallIDs() []string {
 	ids := make([]string, 0)
-	for _, item := range h.outputItems {
-		if item.Type == "function_call" && strings.TrimSpace(item.CallID) != "" {
-			ids = append(ids, item.CallID)
+	for _, index := range h.toolState.order {
+		if state := h.toolState.calls[index]; state != nil && state.finished && strings.TrimSpace(state.callID) != "" {
+			ids = append(ids, state.callID)
 		}
 	}
 	return ids
@@ -407,6 +407,13 @@ func (h *responsesStreamEventHandler) recordDoneItem(ctx responsesEventContext, 
 	if item.Type == "message" && item.ID != "" {
 		if _, done := h.doneMessageItemIDs[item.ID]; done {
 			return nil
+		}
+	}
+	if item.Type == videoReadCall || item.Type == videoMetadataCall {
+		var err error
+		raw, err = h.bindVideoCall(outputIndex, raw)
+		if err != nil {
+			return err
 		}
 	}
 	// json.RawMessage from the event decoder already owns these bytes.
@@ -729,14 +736,14 @@ func (h *responsesStreamEventHandler) handleResponseTerminal(ctx responsesEventC
 	h.terminationReason = strings.TrimPrefix(eventType, "response.")
 	if eventType != "response.incomplete" {
 		h.terminalOutput = event.Response.Output
-		if h.persistent != nil {
-			if err := h.reconcilePersistentOutput(ctx); err != nil {
+		if h.ordered != nil {
+			if err := h.reconcileOrderedOutput(ctx); err != nil {
 				return false, err
 			}
 		}
 		return true, h.reconcileTerminalFinals(ctx, event.Response.Output)
 	}
-	if event.Response.IncompleteDetails.Reason == reasoningDeadlineExceeded && h.persistent != nil {
+	if event.Response.IncompleteDetails.Reason == reasoningDeadlineExceeded && h.ordered != nil && h.ordered.turn != nil {
 		return false, h.persistentExpiry(ctx.send)
 	}
 	if err := h.FinishIncomplete(ctx.send); err != nil {
@@ -785,7 +792,7 @@ func (h *responsesStreamEventHandler) handleResponseError(ctx responsesEventCont
 		return fmt.Errorf("Responses API error: unknown error")
 	}
 	apiErr.Message = string(redactResponsesAudioBytes([]byte(apiErr.Message)))
-	if apiErr.Code == reasoningDeadlineExceeded && h.persistent != nil {
+	if apiErr.Code == reasoningDeadlineExceeded && h.ordered != nil && h.ordered.turn != nil {
 		return core.ErrPersistentDeadlineExceeded
 	}
 	return &responsesAPIEventError{Status: event.Status, APIError: apiErr, diagnosticText: h.diagnosticText}
@@ -936,7 +943,7 @@ func (h *responsesStreamEventHandler) emitUsage(send eventSender) error {
 }
 
 func (h *responsesStreamEventHandler) FinishIncomplete(send eventSender) error {
-	if h.persistent != nil {
+	if h.ordered != nil {
 		return h.emitUsage(send)
 	}
 	// Do not interpose hidden replay events before the transport's incomplete

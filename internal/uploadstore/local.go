@@ -14,13 +14,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
-// LocalAttachment is an explicitly approved local text or audio attachment.
+// LocalAttachment is an explicitly approved local text, audio or video attachment.
 type LocalAttachment struct {
 	Path    string
 	Name    string
 	Content string
 	Size    int64
 	Audio   *core.Part `json:",omitempty"`
+	Video   *core.Part `json:",omitempty"`
 }
 
 // ReadApprovedLocalAttachment is for explicit local paths after app approval.
@@ -60,6 +61,14 @@ func ReadApprovedLocalAttachment(ctx context.Context, path string) (*LocalAttach
 			return nil, err
 		}
 		attachment.Audio = &part
+		return attachment, nil
+	}
+	if mt := VideoMediaType(content); mt != "" {
+		part, err := StoreVideoPart(ctx, attachment.Name, mt, content)
+		if err != nil {
+			return nil, err
+		}
+		attachment.Video = &part
 		return attachment, nil
 	}
 	// Other binary attachments still require their dedicated UI path.

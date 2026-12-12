@@ -295,6 +295,9 @@ func scriptToolErrorOutput(ctx context.Context, name, text string) string {
 // executeBoundToolCall executes a single tool call and retains its
 // structured output for both transcript and bridge result adapters.
 func (e *Engine) executeBoundToolCall(ctx context.Context, call core.ToolCall, send corestream.Sender, debug bool, debugRaw bool, tool core.Tool, ok bool) toolCallOutcome {
+	if call.VideoUploadID != "" && (!ok || !tool.Spec().ClientVideo) {
+		return toolCallOutcome{call: call, err: fmt.Errorf("native video requires the built-in attachment reader")}
+	}
 	if !ok && nestedExecution(ctx) {
 		return toolCallOutcome{call: call, err: fmt.Errorf("nested tool not registered: %s", call.Name)}
 	}
@@ -327,6 +330,9 @@ func (e *Engine) executeBoundToolCall(ctx context.Context, call core.ToolCall, s
 
 	// Add call ID to context for spawn_agent event bubbling
 	toolCtx := core.ContextWithCallID(ctx, call.ID)
+	if call.VideoUploadID != "" {
+		toolCtx = core.ContextWithVideoUpload(toolCtx, call.VideoUploadID)
+	}
 	if !nestedExecution(ctx) {
 		switch call.Name {
 		case codemode.LegacyToolName:

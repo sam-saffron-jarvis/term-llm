@@ -238,6 +238,9 @@ func (p *OpenAIProvider) Stream(ctx context.Context, req Request) (Stream, error
 		responsesReq.MaxOutputTokens = req.MaxOutputTokens
 	}
 	effort = configureOpenAIReasoning(&responsesReq, req, effort, responsesOptions)
+	if model == Astra63 && p.endpoint.BaseURL == openaiapi.DefaultBaseURL && !p.disableEncryptedReasoning && !responsesOptions.MultiAgent.Enabled && req.ToolMap["inspect_media"] == "" {
+		responsesReq.EnableClientVideo(req.Tools)
+	}
 	guardReplayedWebSearch(&responsesReq, scanResponsesHistory(req.Messages))
 
 	if req.Debug {

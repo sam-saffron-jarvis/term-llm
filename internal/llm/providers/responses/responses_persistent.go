@@ -72,18 +72,22 @@ func (r ResponsesRequest) httpResponseStateAllowed(c *ResponsesClient) bool {
 	return !c.DisableServerState && r.Persistent == nil
 }
 
-type persistentOutputState struct {
+type orderedOutputState struct {
+	video    *clientVideo
 	turn     *core.PersistentTurn
 	seen     map[int]bool
 	indices  []int
 	deadline time.Time
 }
 
-func (r ResponsesRequest) persistentOutput() *persistentOutputState {
-	if r.Persistent == nil {
+func (r ResponsesRequest) orderedOutput() *orderedOutputState {
+	if r.Persistent == nil && r.video == nil {
 		return nil
 	}
-	state := &persistentOutputState{turn: r.Persistent, seen: make(map[int]bool)}
+	state := &orderedOutputState{turn: r.Persistent, video: r.video, seen: make(map[int]bool)}
+	if r.Persistent == nil {
+		return state
+	}
 	for _, msg := range r.Messages {
 		for _, part := range msg.Parts {
 			if replay := part.ProviderReplay; replay != nil && replay.PersistentTurn == r.Persistent && replay.PersistentDeadline {
@@ -105,11 +109,14 @@ func readPersistentDeadline(raw json.RawMessage) time.Time {
 
 func (h *responsesStreamEventHandler) appendReplayItem(index int, item responsesOutputItem, raw json.RawMessage) error {
 	replay := ProviderReplayItem{Raw: raw}
-	if state := h.persistent; state != nil {
+	if state := h.ordered; state != nil {
+		if state.video != nil && state.seen[index] {
+			return errors.New("repeated output index in video response")
+		}
 		state.seen[index] = true
 		state.indices = append(state.indices, index)
 		replay.PersistentTurn = state.turn
-		if item.Type == "reasoning_deadline" {
+		if state.turn != nil && item.Type == "reasoning_deadline" {
 			replay.PersistentDeadline = true
 			deadline := readPersistentDeadline(raw)
 			if deadline.IsZero() || (!state.deadline.IsZero() && !deadline.Equal(state.deadline)) {
@@ -123,7 +130,7 @@ func (h *responsesStreamEventHandler) appendReplayItem(index int, item responses
 	return nil
 }
 
-func (h *responsesStreamEventHandler) reconcilePersistentOutput(ctx responsesEventContext) error {
+func (h *responsesStreamEventHandler) reconcileOrderedOutput(ctx responsesEventContext) error {
 	var snapshot struct {
 		Response struct {
 			Output []json.RawMessage `json:"output"`
@@ -132,12 +139,23 @@ func (h *responsesStreamEventHandler) reconcilePersistentOutput(ctx responsesEve
 	if err := ctx.decode(&snapshot); err != nil {
 		return err
 	}
-	state := h.persistent
+	state := h.ordered
 	for index, raw := range snapshot.Response.Output {
 		if !state.seen[index] {
 			if err := h.recordDoneItem(ctx, index, raw); err != nil {
 				return err
 			}
+		}
+	}
+	if state.video != nil {
+		slices.Sort(h.toolState.order)
+		ids := make(map[string]bool, len(h.toolState.order))
+		for _, index := range h.toolState.order {
+			id := h.toolState.calls[index].callID
+			if ids[id] {
+				return errors.New("repeated tool call ID in video response")
+			}
+			ids[id] = true
 		}
 	}
 	// output_item.done events can arrive out of index order, especially with

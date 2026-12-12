@@ -31,6 +31,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/filemime"
 	"github.com/term-llm/term-llm/internal/prompt"
 	"github.com/term-llm/term-llm/internal/tools"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/term"
 )
@@ -245,6 +246,10 @@ func prepareAskStructuredBytes(filename, sourceName string, raw []byte, maxBytes
 			return core.Part{}, "", fmt.Errorf("stage %s audio: %w", sourceName, err)
 		}
 		return part, "", nil // An approved original must remain available on resume.
+	}
+	if mt := uploadstore.VideoMediaType(raw); mt != "" {
+		part, err := uploadstore.StoreVideoPart(context.Background(), filename, mt, raw)
+		return part, "", err
 	}
 	if mediaType, extension, width, height, ok := classifyAskImage(raw); ok {
 		filename = askFilenameForMediaType(filename, mediaType, extension)

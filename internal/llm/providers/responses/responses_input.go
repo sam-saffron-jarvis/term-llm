@@ -21,6 +21,7 @@ func BuildResponsesInputWithInstructionsAndFilePolicy(messages []Message, policy
 }
 
 type responsesInputOptions struct {
+	video      *clientVideo
 	policy     FilePolicy
 	audioInput bool
 }
@@ -46,29 +47,31 @@ func buildResponsesInputWithInstructions(messages []Message, options responsesIn
 // message sanitizer repaired or removed, so pair calls and outputs again after
 // replay items have been expanded.
 func sanitizeResponsesToolItems(items []ResponsesInputItem) []ResponsesInputItem {
-	pending := make(map[string][]int)
+	type key struct{ kind, id string }
+	pending := make(map[key][]int)
 	matched := make([]bool, len(items))
 	toolItem := make([]bool, len(items))
 
 	for i, item := range items {
 		itemType, callID := responsesToolItemRef(item)
+		k := key{strings.TrimSuffix(itemType, "_output"), callID}
 		switch itemType {
-		case "function_call":
+		case "function_call", videoReadCall, videoMetadataCall:
 			toolItem[i] = true
 			if callID != "" {
-				pending[callID] = append(pending[callID], i)
+				pending[k] = append(pending[k], i)
 			}
-		case "function_call_output":
+		case "function_call_output", videoReadCall + "_output", videoMetadataCall + "_output":
 			toolItem[i] = true
-			calls := pending[callID]
+			calls := pending[k]
 			if callID == "" || len(calls) == 0 {
 				continue
 			}
 			callIndex := calls[0]
 			if len(calls) == 1 {
-				delete(pending, callID)
+				delete(pending, k)
 			} else {
-				pending[callID] = calls[1:]
+				pending[k] = calls[1:]
 			}
 			matched[callIndex] = true
 			matched[i] = true
@@ -85,10 +88,10 @@ func sanitizeResponsesToolItems(items []ResponsesInputItem) []ResponsesInputItem
 }
 
 func responsesToolItemRef(item ResponsesInputItem) (itemType, callID string) {
-	if len(item.Raw) == 0 {
+	if len(item.Raw) == 0 || videoOutputType(item.Type) {
 		return strings.TrimSpace(item.Type), strings.TrimSpace(item.CallID)
 	}
-	if !bytes.Contains(item.Raw, []byte(`"function_call`)) {
+	if !bytes.Contains(item.Raw, []byte(`"function_call`)) && !bytes.Contains(item.Raw, []byte(`"video_`)) {
 		return "", ""
 	}
 	var ref struct {
@@ -197,13 +200,14 @@ func buildResponsesInputForRole(msg Message, options responsesInputOptions) []Re
 	case RoleAssistant:
 		return buildResponsesAssistantItems(msg.Parts)
 	case RoleTool:
-		return buildResponsesToolResultItems(msg.Parts, options.audioInput)
+		return buildResponsesToolResultItems(msg.Parts, options)
 	default:
 		return nil
 	}
 }
 
-func buildResponsesToolResultItems(parts []Part, orderedMedia bool) []ResponsesInputItem {
+func buildResponsesToolResultItems(parts []Part, options responsesInputOptions) []ResponsesInputItem {
+	orderedMedia := options.audioInput
 	var items []ResponsesInputItem
 	for _, part := range parts {
 		if part.Type != PartToolResult || part.ToolResult == nil {
@@ -212,6 +216,10 @@ func buildResponsesToolResultItems(parts []Part, orderedMedia bool) []ResponsesI
 		result := part.ToolResult
 		callID := strings.TrimSpace(result.ID)
 		if callID == "" {
+			continue
+		}
+		if v := options.video; v != nil && v.calls[callID] != "" {
+			items = append(items, videoResultItem(v.calls[callID], result))
 			continue
 		}
 		output := ResponsesInputItem{Type: "function_call_output", CallID: callID, Caller: result.Caller}
@@ -260,6 +268,12 @@ func buildResponsesMessageItems(role string, parts []Part, options responsesInpu
 				items = append(items, ResponsesInputItem{Type: "message", Role: role, Content: images})
 			}
 		case PartFile:
+			if options.video != nil && role == "user" && videoUpload(part) != "" {
+				flushText()
+				ref := ResponsesContentPart{Type: "input_video_reference", Execution: "client", VideoID: videoID(part.FileData.UploadID)}
+				items = append(items, ResponsesInputItem{Type: "message", Role: role, Content: []ResponsesContentPart{ref}})
+				continue
+			}
 			if file, text := responsesFileOrAudio(part, options); file != nil {
 				flushText()
 				items = append(items, ResponsesInputItem{Type: "message", Role: role, Content: []ResponsesContentPart{*file}})

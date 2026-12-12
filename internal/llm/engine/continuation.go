@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
-
 	"github.com/term-llm/term-llm/internal/restart"
 )
 
@@ -22,6 +23,20 @@ func (e *Engine) restoreStreamRequest(req core.Request) (core.Request, error) {
 	if resume := req.Resume; resume != nil {
 		req = resume.Request
 		req.Resume = resume
+		// ToolSpec capabilities are intentionally absent from serialized schemas.
+		// Rebind only to the current local implementation, not a client-supplied name.
+		if name := resume.VideoReader; name != "" {
+			if tool, ok := e.tools.Get(name); ok && tool.Spec().ClientVideo {
+				req.Tools = slices.Clone(req.Tools)
+				for i, spec := range req.Tools {
+					if spec.Name == name {
+						req.Tools[i].ClientVideo = true
+					}
+				}
+			} else if len(resume.PendingVideoUploads) > 0 {
+				return core.Request{}, errors.New("cannot resume pending video read without the original reader")
+			}
+		}
 		if req.Persistent != nil {
 			return core.Request{}, core.ErrPersistentRestart
 		}
@@ -42,6 +57,20 @@ func (e *Engine) suspend(req core.Request, turn int, pending []core.ToolCall, in
 	}
 	req.Resume = nil
 	state := &core.Continuation{BaseMessageCount: baseMessageCount, Request: req, Turn: turn, Pending: pending, Interrupted: interrupted}
+	for _, spec := range req.Tools {
+		if spec.ClientVideo {
+			state.VideoReader = spec.Name
+			break
+		}
+	}
+	for _, call := range pending {
+		if call.VideoUploadID != "" {
+			if state.PendingVideoUploads == nil {
+				state.PendingVideoUploads = make(map[string]string)
+			}
+			state.PendingVideoUploads[call.ID] = call.VideoUploadID
+		}
+	}
 	if len(metrics) > 0 {
 		state.PendingMetrics = metrics[0]
 	}
@@ -84,6 +113,12 @@ func (e *Engine) resumePending(ctx context.Context, req *core.Request, resume *c
 			names[calls[i].ID] = calls[i].Name
 			calls[i].Name = mapped
 		}
+		if id := resume.PendingVideoUploads[calls[i].ID]; id != "" {
+			if calls[i].Name != resume.VideoReader || !hasVideoAttachment(req.Messages, id) {
+				return notFinishing, errors.New("video attachment no longer available for pending read")
+			}
+			calls[i].VideoUploadID = id
+		}
 		if _, ok := e.tools.Get(calls[i].Name); !ok {
 			return notFinishing, fmt.Errorf("continuation tool %q is no longer available", calls[i].Name)
 		}
@@ -118,6 +153,20 @@ func (e *Engine) resumePending(ctx context.Context, req *core.Request, resume *c
 		}
 	}
 	return finish, ctx.Err()
+}
+
+func hasVideoAttachment(messages []core.Message, id string) bool {
+	for _, m := range messages {
+		if m.Role != core.RoleUser {
+			continue
+		}
+		for _, p := range m.Parts {
+			if p.Type == core.PartFile && p.FileData != nil && p.FileData.UploadID == id && (p.FileData.MediaType == "video/mp4" || p.FileData.MediaType == "video/webm") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func interruptedForRestart(ctx context.Context) bool {

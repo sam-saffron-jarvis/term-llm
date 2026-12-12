@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
 // ParseInlinePart accepts legacy data URLs only. Reference identities and
@@ -77,6 +78,9 @@ func ParseUploadedFilePart(filename, mediaType, b64 string) (core.Part, error) {
 	mediaType = NormalizeMediaType(filename, mediaType, raw)
 	if core.AudioMediaType(mediaType) != "" {
 		return StoreAudioPart(context.Background(), filename, mediaType, raw)
+	}
+	if mt := uploadstore.VideoMediaType(raw); mt != "" {
+		return uploadstore.StoreVideoPart(context.Background(), filename, mt, raw)
 	}
 	path, err := SaveBytes(filename, raw)
 	if err != nil {

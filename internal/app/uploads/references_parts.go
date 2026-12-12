@@ -27,6 +27,10 @@ func ParseReferencePart(part map[string]json.RawMessage) (core.Part, error) {
 		ref.MediaType = audio
 		return uploadstore.AudioReferencePart(context.Background(), ref, path, raw)
 	}
+	if mt := uploadstore.VideoMediaType(raw); mt != "" {
+		ref.MediaType = mt
+		return uploadstore.VideoReferencePart(ref, path), nil
+	}
 	if !IsLLMImageType(ref.MediaType) {
 		return FilePart(ref.Filename, ref.MediaType, path, raw, base64.StdEncoding.EncodeToString(raw)), nil
 	}

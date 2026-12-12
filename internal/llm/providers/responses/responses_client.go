@@ -134,18 +134,25 @@ func cloneResponsesClient(c *ResponsesClient) *ResponsesClient {
 
 // Stream makes a streaming request to the Responses API and returns events via a Stream
 func (c *ResponsesClient) Stream(ctx context.Context, req ResponsesRequest, debugRaw bool) (openedStream Stream, openErr error) {
+	req.stripUnsupportedVideo()
+	if req.video != nil && c.DisableServerState {
+		req.Store = boolPtr(false)
+	}
 	audioPresent, err := prepareResponsesAudio(ctx, &req)
 	if err != nil {
 		return nil, err
 	}
+	if req.video != nil && !videoMediaFits(req.Messages, 512<<20) {
+		return nil, errors.New("video request exceeds the 512 MiB inline media limit; compact or start a new session")
+	}
 	// Neither request dumps nor raw events should contain recording bytes.
-	debugRaw = debugRaw && !audioPresent
+	debugRaw = debugRaw && !audioPresent && req.video == nil
 	defer addResponsesAudioNotice(&openedStream, req)
 	req.preparePersistentReplay()
 	buildFullInput, buildContinuationInput := responsesRequestInputBuilders(req)
 
 	lastResponseID, responseStateGeneration, responseStateSessionID := c.responseState()
-	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation {
+	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation || req.omittedVideo {
 		lastResponseID = ""
 	}
 
@@ -278,7 +285,7 @@ func (c *ResponsesClient) streamWithFallbacks(ctx context.Context, wsReq, httpPa
 }
 
 func responsesRequestInputBuilders(req ResponsesRequest) (buildFull, buildContinuation func() []ResponsesInputItem) {
-	options := responsesInputOptions{policy: req.FileUploadPolicy, audioInput: req.AudioInput}
+	options := responsesInputOptions{policy: req.FileUploadPolicy, audioInput: req.AudioInput, video: req.video}
 	fullInput := req.Input
 	fullInputBuilt := req.Input != nil
 	buildFullInput := func() []ResponsesInputItem {
@@ -438,7 +445,7 @@ func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload Re
 		var eventData []byte
 		handler := newResponsesStreamEventHandler(client, responseStateGeneration, debugRaw, "Responses API SSE", httpPayload.httpResponseStateAllowed(client), httpPayload.SessionID, httpPayload.suppressReasoningSummaryDeltas())
 		handler.diagnosticText = providerhttp.NewDiagnosticRedactor(client.directConfiguredHeaders())
-		handler.persistent = httpPayload.persistentOutput()
+		handler.ordered = httpPayload.orderedOutput()
 		sawTerminal := false
 
 		flushEvent := func() (bool, error) {
@@ -744,7 +751,7 @@ func (c *ResponsesClient) websocketServerStateEnabled() bool {
 func trimResponsesContinuationToDiscoveryOutput(input []ResponsesInputItem) []ResponsesInputItem {
 	lastOutput := -1
 	for i, item := range input {
-		if len(item.Raw) == 0 {
+		if len(item.Raw) == 0 || videoOutputType(item.Type) {
 			continue
 		}
 		var ref struct {
@@ -775,7 +782,7 @@ func filterToNewInput(input []ResponsesInputItem) []ResponsesInputItem {
 			start--
 			continue
 		}
-		if item.Type == "function_call_output" {
+		if item.Type == "function_call_output" || videoOutputType(item.Type) {
 			sawToolOutput = true
 			start--
 			continue
