@@ -248,6 +248,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/PathNotes.js":         {raw: 4_500, gzip: 1_800},
 		"dist/chunks/BranchModals.js":      {raw: 9_500, gzip: 3_650},
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
+		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
+		"dist/chunks/extension-host.js": {raw: 3_200, gzip: 1_500},
 		// Unicode/gemoji data and its search load at a composer shortcode's colon:
 		// measured 344.65/53.17 kB.
 		"dist/chunks/emoji-search.js": {raw: 345_000, gzip: 53_400},

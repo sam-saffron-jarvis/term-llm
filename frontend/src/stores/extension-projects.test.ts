@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppStore } from './app-store';
+import { extensionHost } from './extension-host';
+import { deferred, testConfig } from './store-test-fixtures';
+
+let store: AppStore;
+const project = { id: 'p1', name: 'One' };
+const options = { projectId: project.id, agent: 'reviewer' };
+const created = { id: 's2', number: 23, project_id: project.id, agent: 'reviewer' };
+
+function setup(config = { ...testConfig, agentNames: ['developer', 'reviewer'] }) {
+  store = new AppStore(config);
+  store.projectsEnabled.value = true;
+  store.projects.value = [project];
+  store.endpoints.createBlankSession = vi.fn(async () => ({ session: created }));
+  store.endpoints.selectedSession = vi.fn(async () => ({ selected_session: created }));
+  store.endpoints.sessionState = vi.fn(async () => ({}));
+  store.endpoints.skills = vi.fn(async () => ({ skills: [] }));
+  store.endpoints.tree = vi.fn(async () => ({}));
+  return extensionHost(store, 'example');
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  history.replaceState(null, '', '/ui/');
+  document.body.innerHTML = '<div id="root"></div><div id="extension-mount"></div>';
+});
+afterEach(() => store.dispose());
+
+describe('extension session actions', () => {
+  it('creates a durable bookmark without taking over a draft, then opens it before sidebar sync', async () => {
+    const ui = setup();
+    expect(ui.agents.list()).toEqual(['developer', 'reviewer']);
+    expect(Object.isFrozen(ui.agents.list())).toBe(true);
+    store.newChat(false, project.id);
+    store.setAgentChoice({ kind: 'agent', name: 'developer' });
+    store.prompt.value = 'Work in progress';
+    store.sidebarOpen.value = true;
+    const id = await ui.sessions.create(options);
+    expect(id).toBe('s2');
+    expect(store.endpoints.createBlankSession).toHaveBeenCalledExactlyOnceWith({
+      project_id: 'p1',
+      agent: 'reviewer',
+    });
+    expect(location.pathname).toBe('/ui/');
+    expect(store.prompt.value).toBe('Work in progress');
+    expect(store.sessions.value).toEqual([]);
+    expect(store.sidebarOpen.value).toBe(true);
+    expect(await ui.sessions.open(id)).toBe('opened');
+    expect(store.sidebarOpen.value).toBe(false);
+    expect(store.activeSession.value).toMatchObject({ id, projectId: 'p1', agent: 'reviewer' });
+    expect(location.pathname).toBe('/ui/chat/23');
+    expect(store.prompt.value).toBe('');
+    store.newChat(false, project.id);
+    expect(store.prompt.value).toBe('Work in progress');
+    expect(store.effectiveAgent.value).toBe('developer');
+  });
+
+  it('rejects unavailable projects and agents instead of silently changing the binding', async () => {
+    const { sessions } = setup();
+    await expect(sessions.create({ ...options, agent: 'unknown' })).rejects.toThrow('Agent');
+    for (const entry of [
+      { ...project, archived: true },
+      { ...project, available: false },
+      { id: 'other', name: 'Other' },
+    ]) {
+      store.projects.value = [entry];
+      await expect(sessions.create(options)).rejects.toThrow('Project');
+    }
+    store.projects.value = [project];
+    store.projectsEnabled.value = false;
+    await expect(sessions.create(options)).rejects.toThrow('Project');
+    expect(store.endpoints.createBlankSession).not.toHaveBeenCalled();
+  });
+
+  it('does not retry an uncertain creation or navigate on a mismatched binding', async () => {
+    const { sessions } = setup();
+    const create = vi.mocked(store.endpoints.createBlankSession);
+    create.mockRejectedValueOnce(new Error('offline'));
+    await expect(sessions.create(options)).rejects.toThrow('offline');
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockResolvedValueOnce({ session: { ...created, agent: 'other' } });
+    await expect(sessions.create(options)).rejects.toThrow(/s2.*binding/);
+    expect(store.endpoints.selectedSession).not.toHaveBeenCalled();
+  });
+
+  it('does not offer selectable agents on a pinned host', async () => {
+    const ui = setup({ ...testConfig, agentName: 'fixed', agentNames: [] });
+    expect(ui.agents.list()).toEqual([]);
+    await expect(ui.sessions.create(options)).rejects.toThrow('Agent');
+    expect(store.endpoints.createBlankSession).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes missing bookmarks from lookup errors and never creates on a miss', async () => {
+    const { sessions } = setup();
+    store.prompt.value = 'Unsent';
+    store.endpoints.selectedSession = vi
+      .fn()
+      .mockResolvedValueOnce({ selected_session: null })
+      .mockRejectedValueOnce(new Error('offline'));
+    expect(await sessions.open('  gone  ')).toBe('missing');
+    expect(store.endpoints.selectedSession).toHaveBeenCalledWith('gone');
+    expect(location.pathname).toBe('/ui/');
+    await expect(sessions.open('s2')).rejects.toThrow('offline');
+    expect(store.prompt.value).toBe('Unsent');
+    expect(store.endpoints.createBlankSession).not.toHaveBeenCalled();
+  });
+
+  it('never lets an older lookup displace newer extension or native navigation', async () => {
+    const ui = setup();
+    const other = extensionHost(store, 'second');
+    const slow = deferred<Record<string, unknown>>();
+    const latest = deferred<Record<string, unknown>>();
+    vi.mocked(store.endpoints.selectedSession)
+      .mockReturnValueOnce(slow.promise)
+      .mockReturnValueOnce(latest.promise);
+    const first = ui.sessions.open('old');
+    const second = other.sessions.open('s2');
+    // The old result arrives first, before native navigation advanced its epoch.
+    slow.resolve({ selected_session: { id: 'old' } });
+    expect(await first).toBe('superseded');
+    latest.resolve({ selected_session: created });
+    expect(await second).toBe('opened');
+    expect(store.activeSessionId.value).toBe('s2');
+    const next = ui.sessions.open('s2');
+    store.newChat();
+    expect(await next).toBe('superseded');
+    expect(store.draftActive.value).toBe(true);
+  });
+});

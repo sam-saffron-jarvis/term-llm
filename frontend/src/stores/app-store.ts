@@ -49,6 +49,7 @@ import { deletePersistentUICaches, type PersistentCache } from '../platform/pers
 import { clearHubAgents } from '../platform/hub-agent-cache';
 import { restoredSession, type StartupSnapshot } from './workspace-cache';
 import type { SessionLoadOutcome } from './selection-store';
+import type { ExtensionProjects } from './extension-projects';
 import { RuntimeStore } from './runtime-store';
 import { InteractionStore } from './interaction-store';
 import { SideQuestionStore } from './side-question-store';
@@ -131,6 +132,7 @@ const STARTUP_CACHE_READ_TIMEOUT_MS = 500;
 const EVENT_FEED_HEAD_START_MS = 150;
 
 export class AppStore {
+  readonly extensionProjects = signal<ExtensionProjects | null>(null);
   readonly thinking: ThinkingStore;
   readonly services: AppStoreServices;
   readonly runtime: RuntimeStore;

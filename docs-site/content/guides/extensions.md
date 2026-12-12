@@ -50,7 +50,7 @@ Install records live in `extensions/extensions.lock.json`. Extensions you made y
 
 ### Safety checks
 
-Before every install and update, a static check reads the extension's JavaScript, CSS and SVG without running them and flags patterns such as network requests (`fetch`, `WebSocket`, `sendBeacon`), `eval`, remote or runtime-chosen imports, reading the web UI's sign-in token or browser storage, encoded strings, external URLs, minified code, remote CSS `url()` and scripts in SVG. Lines that are only comments are not checked for URLs, so bundled libraries' license headers don't flag. The check is a fixed set of patterns: text in the code cannot argue it out of a finding, but a determined author can write code it misses, and some findings are harmless. Findings are shown with their file, line and severity.
+Before every install and update, a static check reads JavaScript, CSS and SVG without running them. It flags patterns such as session creation (`ui.sessions.create`), network requests (`fetch`, `WebSocket`, `sendBeacon`), `eval`, remote or runtime-chosen imports, reading the web UI's sign-in token or browser storage, encoded strings, external URLs, minified code, remote CSS `url()` and scripts in SVG. Lines that are only comments are not checked for URLs, so bundled libraries' license headers don't flag. The check is a fixed set of patterns: text in the code cannot argue it out of a finding, but a determined author can write code it misses, and some findings are harmless. Findings are shown with their file, line and severity.
 
 For an extension with JavaScript that isn't official, term-llm then offers an AI review. Official means a repository in the `term-llm` GitHub organization at a commit on that repository's default branch. GitHub serves commits from forks through the parent repository, so a commit from a pull request or fork is shown as an unverified publisher and treated like any other community extension. A repository that redirects (for example after moving out of the organization) is not official either:
 
@@ -165,13 +165,9 @@ After editing files/config manually, use **Rescan files**, then refresh the brow
 
 ## Loading and updates
 
-The server validates and snapshots enabled assets on startup or explicit rescan. A running page never reads half-written files directly. CSS is loaded in enabled-list order, followed by each extension's JavaScript activation. Later CSS obeys the normal cascade.
+The server validates and snapshots enabled assets at startup or rescan. Pages never read half-written files. CSS follows enabled order and the normal cascade. Signed-in pages link stylesheets in `<head>` for first paint. JavaScript activates in order after startup; use plain CSS for the initial look rather than relying on script-added classes.
 
-For signed-in page loads, the server links enabled stylesheets in the page's `<head>`, so themes apply from the first paint instead of after the app starts. JavaScript still activates after startup, so styles that depend on attributes or classes your script sets appear once it runs. Put the default look in plain CSS rules so the first paint is already correct.
-
-The browser uses generation-scoped URLs, and extension assets are excluded from the service-worker shell cache. A browser can keep the assets in its private HTTP cache, but must check with the server before reusing them. If the request is still authorized and the generation is current, the server can confirm the cached copy without sending the asset again. After a rescan, requests for an old generation receive a reload-needed response. A full page reload resets JavaScript effects; there is no hot-uninstall or mandatory publication/revision system.
-
-Direct HTTP and Hub-proxied HTTP connections are supported.
+Direct and Hub-proxied HTTP use generation-specific asset URLs outside the service-worker shell cache. Private browser caches must revalidate; the server can confirm authorized, current assets without retransmitting them. Stale generations require a reload. Reloading resets JavaScript effects; there’s no hot uninstall or required publication step.
 
 ## JavaScript helpers
 
@@ -198,31 +194,51 @@ export function activate(ui) {
 }
 ```
 
-The host provides:
+`ui` provides:
 
-- `root`: the Preact application root.
-- `mount`: a dedicated element outside Preact ownership for your extension.
-- `getContext()`: the current session ID, frontend asset version and app prefix.
-- `onSessionChanged(callback)`: subscribes immediately and on changes; returns an unsubscribe function.
-- `getContextUsage()`: the active session's latest approximate context snapshot, or `null`. The snapshot contains `usedTokens`, optional `inputLimit`, cumulative `cachedInputTokens`, `estimated`, and optional `autoCompactAt`: the occupancy at which term-llm itself compacts, absent when it does not (for example with providers that manage their own context).
-- `onContextUsageChanged(callback)`: delivers that snapshot immediately and after session loads, changes, or completed responses; returns an unsubscribe function.
-- `insertComposerText(text)`: appends draft text without submitting it.
-- `icon(name)`: returns a new `<svg>` element drawing the named icon as the app does, including any extension's replacement, for use in your own controls.
+- `root`: Preact application root. Prefer CSS and your own `mount` element over moving Preact nodes. Private selectors can change; CSS cannot directly restyle terminal canvas contents.
+- `getContext()`: current `sessionId`, frontend `version` and app `prefix`.
+- `onSessionChanged(callback)`: immediate and subsequent session IDs. Returns an unsubscribe function.
+- `getContextUsage()`: active snapshot or `null`. `usedTokens` estimates current occupancy; `cachedInputTokens` is cumulative. Keep `estimated` visible as `~`. Omit percentages without `inputLimit`. `autoCompactAt` is present only when term-llm manages compaction.
+- `onContextUsageChanged(callback)`: subscribes immediately and on loads, changes and completed responses. Returns an unsubscribe function.
+- `insertComposerText(text)`: append without sending.
+- `icon(name)`: new `<svg>` using the app’s current icon, including replacements.
 
-Context usage deliberately differs from aggregate response usage: `usedTokens` approximates current context occupancy, while `cachedInputTokens` is cumulative session accounting. Keep an approximation marker such as `~`, and omit percentages when `inputLimit` is unavailable.
+### Project sidebar and sessions
 
-Direct DOM access is allowed, but prefer CSS and dedicated mounts to moving Preact-owned nodes. Private selectors may change between releases. Canvas-rendered terminal content does not automatically restyle when CSS changes.
+`ui.projects.mount(render)` gives each expanded, available, unarchived project a dedicated element above its chats (`data-extension-slot` contains your extension ID). The synchronous renderer may return a cleanup function to release subscriptions on collapse or removal. `mount` itself returns an unregister function.
+
+```js
+export function activate(ui) {
+  if (!ui.projects || !ui.agents.list().includes('reviewer')) return;
+  ui.projects.mount(({ element, projectId }) => {
+    const button = document.createElement('button');
+    button.textContent = 'New review chat';
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const id = await ui.sessions.create({ projectId, agent: 'reviewer' });
+        if (button.isConnected) await ui.sessions.open(id);
+      } catch (error) {
+        button.textContent = String(error);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    element.append(button);
+  });
+}
+```
+
+`agents.list()` returns selectable names (empty on pinned hosts). Each `sessions.create` persists a blank chat without navigating, sending or consuming a draft. Create only on request; save the returned ID to reuse it. Never retry an uncertain creation automatically.
+
+`sessions.open(id)` uses native navigation, even outside the loaded page. A switch can close the shell or interrupt a connecting voice call before lookup finishes. It resolves to `opened`, `missing` or `superseded` (newer navigation won). Keep bookmarks on supersession or lookup errors. Both helpers can reject.
 
 ### Sidebar session metadata
 
-Rendered sidebar chat rows expose read-only session metadata for extensions:
+Read `data-session-id` instead of matching titles on ordinary, pinned, project and search-result rows. `data-session-agent` identifies the recorded session agent, not per-turn delegates or a picker default; absent if unknown. Unsent drafts expose neither.
 
-- `data-session-id`: the row's session ID, including ordinary, pinned, project and search-result rows. Use this instead of matching titles, which need not be unique.
-- `data-session-agent`: the session's recorded `agent` value, omitted when no agent is recorded. Do not infer a default from the new-chat picker or model. This is session-level metadata, not a history of agents or delegated subagents used for every turn.
-
-Unsent draft rows do not expose these attributes. Extensions can feature-detect the attributes and observe row changes without fetching transcripts or inspecting Preact internals. Treat attribute values as text, not HTML, and do not modify these host-owned attributes.
-
-These values are already present in the authorized browser's session data; the attributes add no new API or permissions. They apply to the chat sidebar, not public share/export pages. Agent names remain visible to trusted page scripts and should not contain secrets.
+Observe these read-only attributes as text, never HTML. They expose existing authorized chat data, not public shares or exports. Keep secrets out of agent names.
 
 ## Recovery
 
