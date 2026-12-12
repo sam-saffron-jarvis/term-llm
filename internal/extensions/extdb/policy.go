@@ -45,10 +45,10 @@ func (p phase) authorize(a sqlite.AuthorizerActionCode, x, y, db, source string)
 		if functions[fn] {
 			return sqlite.AuthorizerOK
 		}
-		// ALTER TABLE RENAME invokes these SQLite schema helpers internally.
+		// ALTER TABLE invokes these SQLite schema helpers internally.
 		if p == migrate {
 			switch fn {
-			case "sqlite_rename_table", "sqlite_rename_test", "sqlite_rename_quotefix", "sqlite_rename_column":
+			case "sqlite_rename_table", "sqlite_rename_test", "sqlite_rename_quotefix", "sqlite_rename_column", "sqlite_drop_column":
 				return sqlite.AuthorizerOK
 			}
 		}

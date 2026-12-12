@@ -275,6 +275,21 @@ func TestRebuildPreservesChildren(t *testing.T) {
 	t.Run("original schema after failed migration", check)
 }
 
+func TestAlterColumns(t *testing.T) {
+	f := map[string][]byte{
+		initial: []byte(`CREATE TABLE notes(id INTEGER PRIMARY KEY, note TEXT, legacy TEXT);
+			INSERT INTO notes VALUES(1, 'kept', 'retired');`),
+		upgrade: []byte(`ALTER TABLE notes RENAME COLUMN note TO body;
+			ALTER TABLE notes DROP COLUMN legacy;`),
+		queries: []byte("-- name: list :many\nSELECT * FROM notes"),
+	}
+	d := openTest(t, filepath.Join(t.TempDir(), "alter.db"), f)
+	r, err := d.Query(t.Context(), "list", nil)
+	if err != nil || len(r.Rows) != 1 || string(r.Rows[0]) != `{"body":"kept","id":1}` {
+		t.Fatalf("unexpected data after ALTER TABLE: %s, %v", r.Rows, err)
+	}
+}
+
 func TestDateTextRoundTrip(t *testing.T) {
 	f := map[string][]byte{
 		initial: []byte(`CREATE TABLE times(d DATE, stamp DATETIME, t TIMESTAMP);
