@@ -1384,17 +1384,22 @@ They don't change how the proxy authenticates clients or its built-in header
 protections. The proxy can still add a header of the same name afterwards,
 for example a configured provider header or a relay's approved client value.
 
-The presets insert the following rules. Only the edited list is saved.
-They are starting points, not exhaustive lists. For example, if Cloudflare
-also adds visitor location headers, add the names you receive, such as
-`CF-IPCity`, `CF-IPLatitude` and `CF-IPLongitude`.
+Presets add missing rules to your draft. Only the edited list is saved.
+Updates to presets never change saved rules. If you used the earlier, narrower
+Cloudflare preset, choose **Cloudflare Tunnel** again to add the two prefixes,
+then review and save.
 
 | Preset | Headers to remove |
 | --- | --- |
-| Cloudflare Tunnel / Access | `CF-Connecting-IP`, `CF-Connecting-IPv6`, `CF-Pseudo-IPv4`, `True-Client-IP`, `CF-IPCountry`, `CF-Ray`, `CF-Visitor`, `CF-Access-*` |
+| Cloudflare Tunnel | `CF-*`, `X-CF-*`, `True-Client-IP` |
 | Tailscale Serve | `Tailscale-User-Login`, `Tailscale-User-Name`, `Tailscale-User-Profile-Pic`, `Tailscale-App-Capabilities` |
 | AWS ALB sign-in | `X-Amzn-Oidc-Accesstoken`, `X-Amzn-Oidc-Data`, `X-Amzn-Oidc-Identity` |
 | Google IAP | `X-Goog-Authenticated-User-Email`, `X-Goog-Authenticated-User-Id`, `X-Goog-IAP-JWT-Assertion` |
+
+**Using Cloudflare AI Gateway?** `CF-*` also removes client-supplied AI Gateway
+headers such as `cf-aig-metadata` and Cloudflare's `CF-EW-Via` loop marker on
+all routes. If you need those fields, replace `CF-*` with specific names or a
+narrower prefix such as `CF-Access-*` before saving.
 
 **If an upstream returns 403 only through a tunnel**, compare a direct request
 and a tunneled request using synthetic data and a controlled upstream. If a
@@ -1405,10 +1410,9 @@ bounded; a removed header can still appear in the first. Capture can include
 unredacted bodies; don't enable it routinely or share captures.
 
 [Cloudflare Transform Rules](https://developers.cloudflare.com/rules/transform/request-header-modification/)
-can't remove most `CF-*` or `X-CF-*` headers. One deployment resolved a 403 with
-`strip_request_headers: ["CF-*", "X-CF-*", "True-Client-IP"]`, but didn't isolate
-the cause. Start with the narrower preset. `CF-*` also removes `cf-aig-metadata`
-used by AI Gateway and Cloudflare's `CF-EW-Via` loop marker.
+can't remove most `CF-*` or `X-CF-*` headers. In [one reported deployment](https://github.com/term-llm/term-llm/pull/1486),
+the ChatGPT model list still returned 403 with the earlier preset. Adding both
+prefixes restored access, but the triggering header wasn't isolated.
 
 ## Storage and operations
 

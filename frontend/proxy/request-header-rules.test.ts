@@ -113,7 +113,7 @@ it('starts empty, shows labelled help, and offers accessible draft-only quick ad
   expect(card().getByRole('button', { name: save })).toBeDisabled();
   expect(card().getByRole('button', { name: discard })).toBeDisabled();
   const presets = within(card().getByRole('group', { name: 'Add a preset' }));
-  for (const name of ['Cloudflare Tunnel / Access', 'Tailscale Serve', 'AWS ALB sign-in', google]) {
+  for (const name of ['Cloudflare Tunnel', 'Tailscale Serve', 'AWS ALB sign-in', google]) {
     expect(presets.getByRole('button', { name })).toHaveAttribute('type', 'button');
   }
   const feedback = card().getByRole('status');
@@ -137,6 +137,26 @@ it('starts empty, shows labelled help, and offers accessible draft-only quick ad
   expect(card().getByRole('button', { name: save })).toBeDisabled();
   expect(card().getByRole('button', { name: discard })).toBeDisabled();
   expect(fetcher).toHaveBeenCalledTimes(2); // auth and initial state only
+});
+
+it('warns when broadening an older Cloudflare list and leaves saved rules alone', async () => {
+  const { card, textarea, click, saveRules } = await setup({
+    strip_request_headers: ['CF-Ray', 'CF-Access-*', 'True-Client-IP'],
+  });
+  const original = 'CF-Ray\nCF-Access-*\nTrue-Client-IP';
+  expect(textarea()).toHaveValue(original);
+  click('Cloudflare Tunnel');
+  expect(textarea()).toHaveValue(`${original}\nCF-*\nX-CF-*`);
+  const feedback = card().getByRole('status');
+  expect(feedback).toHaveTextContent('Added 2 Cloudflare Tunnel rules.');
+  expect(feedback).toHaveTextContent('CF-* also removes Cloudflare AI Gateway headers.');
+  click('Cloudflare Tunnel');
+  expect(feedback).toHaveTextContent('Already covered. No changes.');
+  expect(feedback).toHaveTextContent('Cloudflare AI Gateway');
+  click(discard);
+  expect(textarea()).toHaveValue(original);
+  expect(feedback).not.toHaveTextContent('Cloudflare AI Gateway');
+  expect(saveRules).not.toHaveBeenCalled();
 });
 
 it('saves only the edited rules, reconciles from state with focus, and clears with an empty list', async () => {

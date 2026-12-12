@@ -1,16 +1,14 @@
-export const requestHeaderPresets = [
+interface RequestHeaderPreset {
+  name: string;
+  rules: readonly string[];
+  warning?: string;
+}
+
+export const requestHeaderPresets: readonly RequestHeaderPreset[] = [
   {
-    name: 'Cloudflare Tunnel / Access',
-    rules: [
-      'CF-Connecting-IP',
-      'CF-Connecting-IPv6',
-      'CF-Pseudo-IPv4',
-      'True-Client-IP',
-      'CF-IPCountry',
-      'CF-Ray',
-      'CF-Visitor',
-      'CF-Access-*',
-    ],
+    name: 'Cloudflare Tunnel',
+    rules: ['CF-*', 'X-CF-*', 'True-Client-IP'],
+    warning: 'CF-* also removes Cloudflare AI Gateway headers.',
   },
   {
     name: 'Tailscale Serve',
@@ -33,7 +31,7 @@ export const requestHeaderPresets = [
       'X-Goog-IAP-JWT-Assertion',
     ],
   },
-] as const;
+];
 
 const ruleLimit = 32;
 

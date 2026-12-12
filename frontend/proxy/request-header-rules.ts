@@ -58,7 +58,7 @@ export function requestHeaderRulesView(
     'div',
     el('h3', 'Add a preset'),
     actions(
-      ...requestHeaderPresets.map(({ name, rules }) => {
+      ...requestHeaderPresets.map(({ name, rules, warning }) => {
         const add = button(name, () => {
           const result = addRequestHeaderPreset(draft.value, rules);
           if (result.overBy) {
@@ -67,10 +67,11 @@ export function requestHeaderRulesView(
           } else if (result.added) {
             draft.value = result.draft;
             const noun = result.added === 1 ? 'rule' : 'rules';
-            presetStatus.textContent = `Added ${result.added} ${name} ${noun}. Review and save to apply.`;
+            const hint = warning ? `${warning} Review before saving.` : 'Review and save to apply.';
+            presetStatus.textContent = `Added ${result.added} ${name} ${noun}. ${hint}`;
             updateEditor();
           } else {
-            presetStatus.textContent = 'Already covered. No changes.';
+            presetStatus.textContent = `Already covered. No changes.${warning ? ` ${warning}` : ''}`;
           }
         });
         const plus = el('span', '+ ');

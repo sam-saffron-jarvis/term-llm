@@ -6,20 +6,11 @@ const tailscale = requestHeaderPresets[1].rules;
 const google = requestHeaderPresets[3].rules;
 
 describe('request header presets', () => {
-  it('lists the four shortcuts in order, without broad Cloudflare rules', () => {
-    expect(requestHeaderPresets).toEqual([
+  it('lists the four shortcuts in order with the verified Cloudflare Tunnel rules', () => {
+    expect(requestHeaderPresets.map(({ name, rules }) => ({ name, rules }))).toEqual([
       {
-        name: 'Cloudflare Tunnel / Access',
-        rules: [
-          'CF-Connecting-IP',
-          'CF-Connecting-IPv6',
-          'CF-Pseudo-IPv4',
-          'True-Client-IP',
-          'CF-IPCountry',
-          'CF-Ray',
-          'CF-Visitor',
-          'CF-Access-*',
-        ],
+        name: 'Cloudflare Tunnel',
+        rules: ['CF-*', 'X-CF-*', 'True-Client-IP'],
       },
       {
         name: 'Tailscale Serve',
@@ -43,17 +34,17 @@ describe('request header presets', () => {
         ],
       },
     ]);
-    for (const untouched of ['cf-aig-metadata', 'CF-EW-Via', 'CDN-Loop']) {
-      expect(addRequestHeaderPreset(cloudflare.join('\n'), [untouched]).added).toBe(1);
-    }
+    const covered = ['cf-aig-metadata', 'CF-EW-Via', 'x-cf-example'];
+    expect(addRequestHeaderPreset(cloudflare.join('\n'), covered).added).toBe(0);
+    expect(addRequestHeaderPreset(cloudflare.join('\n'), ['CDN-Loop']).added).toBe(1);
   });
 
   it('adds to existing text by coverage, retaining narrower rules, whitespace and spelling', () => {
-    const draft = ' X-Manual-Trace\t\n\n  cf-ray \nCF-CONNECTING-*\n cF-ACCESS-jwt-assertion\n';
+    const draft = ' X-Manual-Trace\t\n\n  true-client-ip \nCF-Access-*\n cf-ray\n';
     const first = addRequestHeaderPreset(draft, cloudflare);
     expect(first).toEqual({
-      draft: `${draft}CF-Pseudo-IPv4\nTrue-Client-IP\nCF-IPCountry\nCF-Visitor\nCF-Access-*`,
-      added: 5,
+      draft: `${draft}CF-*\nX-CF-*`,
+      added: 2,
       overBy: 0,
     });
     const second = addRequestHeaderPreset(first.draft, tailscale);

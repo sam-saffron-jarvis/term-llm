@@ -219,10 +219,13 @@ test('Admin request header presets edit a draft before a keyboard save', async (
   const save = page.getByRole('button', { name: 'Save header rules' });
   await expect(editor).toHaveValue('X-Employee');
   await expect(save).toBeDisabled();
-  const cloudflare = page.getByRole('button', { name: /Cloudflare Tunnel/ });
+  const cloudflare = page.getByRole('button', { name: 'Cloudflare Tunnel', exact: true });
   await cloudflare.focus();
   await page.keyboard.press('Enter');
-  await expect(editor).toHaveValue(/^X-Employee\n[\s\S]*CF-Access-\*/);
+  await expect(editor).toHaveValue('X-Employee\nCF-*\nX-CF-*\nTrue-Client-IP');
+  await expect(page.getByRole('group', { name: 'Add a preset' }).getByRole('status')).toHaveText(
+    'Added 3 Cloudflare Tunnel rules. CF-* also removes Cloudflare AI Gateway headers. Review before saving.',
+  );
   expect(await editor.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
   await expect(save).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Discard changes' })).toBeEnabled();
