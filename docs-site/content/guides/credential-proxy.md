@@ -1094,9 +1094,17 @@ YAML import/export contains definitions and references, not stored secret values
 client tokens, passkeys or history. Only operator-authored files may introduce
 private regular secret files (maximum 16 KiB, trailing newlines removed).
 
-With `--config ./proxy.yaml`, routes are read-only; explicit reload validates and
-activates atomically, retaining the old configuration on failure. Files are not
-watched. Example:
+**Admin** exports [request header rules](#removing-incoming-request-headers)
+as `strip_request_headers`, including `[]` if none are configured. Importing a
+list replaces the rules; importing `[]` clears them. Importing an older file
+without the key leaves the current rules alone. Before rolling back, note that
+older binaries reject this YAML key. In UI-managed mode they ignore stored
+rules immediately and drop them on the next configuration save.
+
+With `--config ./proxy.yaml`, routes and header rules are read-only in the UI.
+The complete file is authoritative: omitting `strip_request_headers` means no
+additional removals. **Reload file** validates and activates changes atomically,
+retaining the old configuration on failure. Files are not watched. Example:
 
 ```yaml
 providers:
@@ -1316,6 +1324,8 @@ Use real DNS/trusted certificates; `.test` is illustrative. Never disable TLS
 verification. Preserve streaming/cancellation, allow request timeouts, and do not
 add retries. Secure/HttpOnly/SameSite cookies, exact Origin/Host and CSRF protect
 administration; network/rate limits still matter. Protect machine traffic with TLS.
+If your gateway adds identity or visitor headers, decide [which headers should
+stop at the proxy](#removing-incoming-request-headers).
 
 ## Forwarding behavior
 
@@ -1341,6 +1351,64 @@ proxy or TLS interceptor. A trusted upstream can echo
 its own credential. Credential custody also requires separate worker
 filesystems/identities and egress policy: routing settings alone are not an OS
 sandbox.
+
+### Removing incoming request headers
+
+Your gateway might add an employee ID, visitor IP or sign-in assertion for the
+proxy that the upstream provider shouldn't receive. The proxy passes through
+unfamiliar headers by default. If you can't remove them at the gateway:
+
+1. Open **Admin → Request headers**. Choose a preset or enter one header name
+   per line. You can combine presets; they add missing rules to the draft.
+2. Review the list. A rule removes **all incoming values** for that name, even
+   if the client, rather than the gateway, supplied it. Edit or delete any line.
+3. Choose **Save header rules**. Changes apply to new requests without a restart
+   or new client approvals. Save an empty list to clear the additional rules.
+
+For `--config`, edit the top level of the **proxy server's** YAML, not the
+client's `proxy:` block, then choose **Reload file**:
+
+```yaml
+strip_request_headers:
+  - X-Employee
+  - X-Internal-*
+```
+
+Names ignore case. A single trailing `*` matches a prefix. Use up to 32 unique
+entries of at most 128 bytes each. Don't include values, a bare `*`, or patterns
+that match the loop markers `CDN-Loop` or `Via`.
+
+These rules apply to request headers and trailers for **all providers and
+relays**, including WebSocket handshakes, but not native CONNECT tunnels.
+They don't change how the proxy authenticates clients or its built-in header
+protections. The proxy can still add a header of the same name afterwards,
+for example a configured provider header or a relay's approved client value.
+
+The presets insert the following rules. Only the edited list is saved.
+They are starting points, not exhaustive lists. For example, if Cloudflare
+also adds visitor location headers, add the names you receive, such as
+`CF-IPCity`, `CF-IPLatitude` and `CF-IPLongitude`.
+
+| Preset | Headers to remove |
+| --- | --- |
+| Cloudflare Tunnel / Access | `CF-Connecting-IP`, `CF-Connecting-IPv6`, `CF-Pseudo-IPv4`, `True-Client-IP`, `CF-IPCountry`, `CF-Ray`, `CF-Visitor`, `CF-Access-*` |
+| Tailscale Serve | `Tailscale-User-Login`, `Tailscale-User-Name`, `Tailscale-User-Profile-Pic`, `Tailscale-App-Capabilities` |
+| AWS ALB sign-in | `X-Amzn-Oidc-Accesstoken`, `X-Amzn-Oidc-Data`, `X-Amzn-Oidc-Identity` |
+| Google IAP | `X-Goog-Authenticated-User-Email`, `X-Goog-Authenticated-User-Id`, `X-Goog-IAP-JWT-Assertion` |
+
+**If an upstream returns 403 only through a tunnel**, compare a direct request
+and a tunneled request using synthetic data and a controlled upstream. If a
+[private debug capture](#debug-payload-capture) already exists, expand the row in
+**Requests** and choose **View header summaries** or **View raw payload**.
+Compare `request.headers` with `upstream-request.headers`. Both previews are
+bounded; a removed header can still appear in the first. Capture can include
+unredacted bodies; don't enable it routinely or share captures.
+
+[Cloudflare Transform Rules](https://developers.cloudflare.com/rules/transform/request-header-modification/)
+can't remove most `CF-*` or `X-CF-*` headers. One deployment resolved a 403 with
+`strip_request_headers: ["CF-*", "X-CF-*", "True-Client-IP"]`, but didn't isolate
+the cause. Start with the narrower preset. `CF-*` also removes `cf-aig-metadata`
+used by AI Gateway and Cloudflare's `CF-EW-Via` loop marker.
 
 ## Storage and operations
 
