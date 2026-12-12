@@ -285,11 +285,7 @@ func ResolveReference(id string) (Reference, string, []byte, error) {
 		return Reference{}, "", nil, ErrInvalidUpload
 	}
 	defer root.Close()
-	encoded, err := readReferenceFile(root, "upload-refs/"+id+".json", maxMetadataBytes)
-	if err != nil {
-		return Reference{}, "", nil, err
-	}
-	metadata, err := decodeReferenceMetadata(encoded, id)
+	metadata, err := readReferenceMetadata(root, id)
 	if err != nil {
 		return Reference{}, "", nil, err
 	}
@@ -335,10 +331,14 @@ func LookupReference(id string) (Reference, error) {
 		return Reference{}, ErrInvalidUpload
 	}
 	defer root.Close()
+	metadata, err := readReferenceMetadata(root, id)
+	return metadata.Reference, err
+}
+
+func readReferenceMetadata(root *os.Root, id string) (referenceMetadata, error) {
 	encoded, err := readReferenceFile(root, "upload-refs/"+id+".json", maxMetadataBytes)
 	if err != nil {
-		return Reference{}, err
+		return referenceMetadata{}, err
 	}
-	metadata, err := decodeReferenceMetadata(encoded, id)
-	return metadata.Reference, err
+	return decodeReferenceMetadata(encoded, id)
 }

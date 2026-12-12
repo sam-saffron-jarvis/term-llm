@@ -78,6 +78,17 @@ func CallIDFromContext(ctx context.Context) string {
 	return ""
 }
 
+type videoUploadKey struct{}
+
+func ContextWithVideoUpload(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, videoUploadKey{}, id)
+}
+
+func VideoUploadFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(videoUploadKey{}).(string)
+	return id
+}
+
 // sessionIDKey is the context key for the current session ID.
 const sessionIDKey contextKey = "session_id"
 
@@ -643,6 +654,8 @@ func CloneToolDiscoveryOutput(output *ToolDiscoveryOutput) *ToolDiscoveryOutput 
 // maps returned from registries may be shared across calls; provider code that
 // needs to rewrite a schema must copy it first.
 type ToolSpec struct {
+	// ClientVideo marks the built-in attachment reader, not a same-named client function.
+	ClientVideo bool `json:"-"`
 	Name        string
 	Description string
 	Schema      map[string]interface{}
@@ -677,8 +690,10 @@ type ToolChoice struct {
 
 // ToolCall is a model-requested tool invocation.
 type ToolCall struct {
-	ID   string
-	Name string // Canonical executable name after engine routing.
+	// VideoUploadID binds a live native read to an attached original. It cannot be supplied by tool arguments or restored from history.
+	VideoUploadID string `json:"-"`
+	ID            string
+	Name          string // Canonical executable name after engine routing.
 	// Namespace and ChildName preserve an explicit native provider identity.
 	// They are never reconstructed by splitting Name.
 	Namespace  string `json:",omitempty"`

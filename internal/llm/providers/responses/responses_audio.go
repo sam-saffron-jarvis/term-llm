@@ -242,12 +242,14 @@ func hasUntypedResponsesAudio(content any) bool {
 // Error responses can quote part of an invalid data URL. Keep the provider's
 // error shape and message while removing any echoed recording bytes.
 var responsesAudioDataURL = regexp.MustCompile(`(?i)data:audio/[a-z0-9.+-]+;base64,[a-z0-9+/_=-]+`)
+var responsesFrameDataURL = regexp.MustCompile(`(?i)data:image/jpeg;base64,[a-z0-9+/_=-]+`)
 
 func redactResponsesAudioBytes(body []byte) []byte {
 	if !bytes.Contains(body, []byte(";base64,")) {
 		return body
 	}
-	return responsesAudioDataURL.ReplaceAll(body, []byte("[audio data omitted]"))
+	body = responsesAudioDataURL.ReplaceAll(body, []byte("[audio data omitted]"))
+	return responsesFrameDataURL.ReplaceAll(body, []byte("[frame data omitted]"))
 }
 
 // Surface omission to the user as well as including a notice in the prompt.

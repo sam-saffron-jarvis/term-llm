@@ -152,19 +152,18 @@ Steering right away cancels the current run, and cancellation does not roll back
 
 ### TUI attachments
 
-In `term-llm chat`, `/file <path>` attaches text or recordings to your next
-message. Globs work; `/file clear` removes pending files. Text is delimited
-and counts against context. Other binary files are rejected.
+In `term-llm chat`, `/file <path>` attaches text, audio or MP4/WebM to your
+next message (20 MiB each). Globs work; `/file clear` removes pending files.
+Delimited text counts against context. Paste clipboard images directly where
+supported. Other binaries are rejected.
 
-For audio analysis on GPT-6.3 Astra, use `/file`, `ask -f` or a web upload,
-not microphone dictation. PCM/float WAV works directly. MP3, M4A, Ogg and
-audio-only WebM require FFmpeg. Attached recordings go to the provider;
-originals stay local for replay. Limits: 20 MiB per upload, 20 minutes per
-recording, 64 MiB decoded per request including tool results. Current audio
-takes priority. Older recordings that don’t fit and unsupported audio become
-notices, not transcripts.
-
-Pasting an image from the clipboard attaches it as an image when the terminal/clipboard integration exposes image data. Pasted images use the same 20 MB decoded limit as web/API uploads.
+For Astra 6.3 analysis, attach via `/file`, `ask -f` or web upload, not
+dictation. [Video inspection](/reference/built-in-tools/#inspecting-local-media)
+requires `inspect_media`. Recordings go to the provider; originals stay local
+for replay. PCM/float WAV works directly; MP3, M4A, Ogg and audio-only WebM
+require FFmpeg. Audio limits: 20 minutes/recording, 64 MiB decoded/request
+including tools. Current audio takes priority. Unsupported or omitted audio
+becomes a notice, not a transcript.
 
 #### Project, agent, and model `@` mentions
 

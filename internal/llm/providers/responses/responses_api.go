@@ -77,6 +77,8 @@ type ResponsesClient struct {
 
 // ResponsesRequest follows the Open Responses spec
 type ResponsesRequest struct {
+	omittedVideo                    bool
+	video                           *clientVideo
 	Model                           string                       `json:"model"`
 	Instructions                    string                       `json:"instructions,omitempty"` // System instructions (alternative to developer-role input items)
 	Input                           []ResponsesInputItem         `json:"input"`
@@ -211,6 +213,10 @@ func (i *ResponsesInputItem) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
+	if videoOutputType(item.Type) || item.Type == videoReadCall || item.Type == videoMetadataCall {
+		*i = ResponsesInputItem{Type: item.Type, CallID: item.CallID, Raw: append(json.RawMessage(nil), data...)}
+		return nil
+	}
 	if len(value.Output) > 0 {
 		if value.Output[0] == '[' {
 			if err := json.Unmarshal(value.Output, &item.OutputParts); err != nil {
@@ -236,13 +242,15 @@ type ResponsesToolOutputPart struct {
 
 // ResponsesContentPart represents a content part (text, image, file, or audio).
 type ResponsesContentPart struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	ImageURL string `json:"image_url,omitempty"` // Plain URL string for Responses API (not object)
-	Detail   string `json:"detail,omitempty"`
-	Filename string `json:"filename,omitempty"`
-	FileData string `json:"file_data,omitempty"`
-	AudioURL string `json:"audio_url,omitempty"`
+	VideoID   string `json:"video_id,omitempty"`
+	Execution string `json:"execution,omitempty"`
+	Type      string `json:"type"`
+	Text      string `json:"text,omitempty"`
+	ImageURL  string `json:"image_url,omitempty"` // Plain URL string for Responses API (not object)
+	Detail    string `json:"detail,omitempty"`
+	Filename  string `json:"filename,omitempty"`
+	FileData  string `json:"file_data,omitempty"`
+	AudioURL  string `json:"audio_url,omitempty"`
 }
 
 // ResponsesTool represents a tool definition in Open Responses format.

@@ -215,7 +215,7 @@ func (c *responsesWebSocketConnection) matchesToolContinuationLocked(previousRes
 	}
 	outputs := make(map[string]struct{}, len(c.continuationCallIDs))
 	for _, item := range input {
-		if item.Type != "function_call_output" {
+		if item.Type != "function_call_output" && !videoOutputType(item.Type) {
 			continue
 		}
 		if _, expected := c.continuationCallIDs[item.CallID]; !expected {
@@ -731,7 +731,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 		defer stopWatchingContext()
 
 		handler := newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", c.websocketServerStateEnabled(), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
-		handler.diagnosticText, handler.persistent = diagnosticText, wireReq.persistentOutput()
+		handler.diagnosticText, handler.ordered = diagnosticText, wireReq.orderedOutput()
 		retriedFullState := false
 		var (
 			protocolEventCount    uint64
@@ -856,7 +856,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 					wireReq.PreviousResponseID = ""
 					wireReq.Input = fullRequestInput
 					handler = newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", c.websocketServerStateEnabled(), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
-					handler.diagnosticText, handler.persistent = diagnosticText, wireReq.persistentOutput()
+					handler.diagnosticText, handler.ordered = diagnosticText, wireReq.orderedOutput()
 					if debugRaw {
 						debugRawSection(debugRaw, "Responses WebSocket Full-State Retry", err.Error())
 					}
@@ -897,7 +897,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 			// Future continuation checks only compare non-input request metadata. Do
 			// not rebuild or retain the full transcript during local tool execution.
 			lastReq.Input = nil
-			lastReq.Messages = nil
+			lastReq.Messages, lastReq.video = nil, nil
 			lastReq.PreviousResponseID = ""
 			c.wsLastRequest = &lastReq
 		} else {
@@ -905,7 +905,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 			responseActive = false
 			lastReq := wireReq
 			lastReq.Input = nil
-			lastReq.Messages = nil
+			lastReq.Messages, lastReq.video = nil, nil
 			lastReq.PreviousResponseID = ""
 			c.wsLastRequest = &lastReq
 		}
@@ -972,7 +972,7 @@ func isPreviousResponseIDRejected(err error) bool {
 
 func (c *ResponsesClient) prepareWebSocketContinuationLocked(req ResponsesRequest, buildContinuationInput func() []ResponsesInputItem, buildFullInput func() []ResponsesInputItem) ResponsesRequest {
 	lastResponseID, _, responseStateSessionID := c.responseState()
-	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation {
+	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation || req.omittedVideo {
 		lastResponseID = ""
 	}
 	fullInput := buildFullInput()

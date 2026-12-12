@@ -107,10 +107,11 @@ type ToolAudioData struct {
 // ToolContentPart represents one structured piece of tool result content.
 // Use a sequence like [text, image_data, text, audio_data] to preserve multimodal ordering.
 type ToolContentPart struct {
-	Type      ToolContentPartType `json:"type"`
-	Text      string              `json:"text,omitempty"`
-	ImageData *ToolImageData      `json:"image_data,omitempty"`
-	AudioData *ToolAudioData      `json:"audio_data,omitempty"`
+	TimestampSeconds float64             `json:"timestamp_seconds,omitempty"` // Source time of a sampled video frame or soundtrack.
+	Type             ToolContentPartType `json:"type"`
+	Text             string              `json:"text,omitempty"`
+	ImageData        *ToolImageData      `json:"image_data,omitempty"`
+	AudioData        *ToolAudioData      `json:"audio_data,omitempty"`
 }
 
 // MediaArtifact describes a local image, video, audio, or HTML document produced for presentation to

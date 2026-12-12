@@ -58,7 +58,7 @@ type inspectMediaArgs struct {
 
 func (t *InspectTool) Spec() core.ToolSpec {
 	return core.ToolSpec{
-		Name: InspectToolName,
+		Name: InspectToolName, ClientVideo: true,
 		Description: "Sampled inspection of an approved local audio/video file or attachment (MP4, WebM, MP3, WAV, Ogg, FLAC, M4A). " +
 			"Start with metadata, then read a short, explicit interval, and refine with a shorter interval at higher FPS. " +
 			"Samples (JPEGs and optional mono WAV) go to the model; the source stays local. This is not native video or show_media.",
@@ -137,6 +137,9 @@ func IsLocalPath(path string) bool {
 func (t *InspectTool) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
 	if err := ctx.Err(); err != nil {
 		return core.ToolOutput{}, err
+	}
+	if id := core.VideoUploadFromContext(ctx); id != "" {
+		return t.inspectVideo(ctx, id, args)
 	}
 	var a inspectMediaArgs
 	if err := json.Unmarshal(args, &a); err != nil {

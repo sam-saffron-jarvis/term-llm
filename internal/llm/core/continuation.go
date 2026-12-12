@@ -22,15 +22,18 @@ const (
 // contain completed history; Pending contains only calls not yet dispatched.
 // Tool results in Messages are never fed back through the tool executor.
 type Continuation struct {
-	StallGuard       *StallGuardCheckpoint `json:",omitempty"`
-	PendingMetrics   TurnMetrics
-	BaseMessageCount int
-	DiscardPartial   bool
-	Request          Request
-	Turn             int
-	Pending          []ToolCall
-	ProviderState    []byte
-	Interrupted      bool
+	// Private restart state only. Never deserialize execution grants from a tool call.
+	VideoReader         string                `json:",omitempty"`
+	PendingVideoUploads map[string]string     `json:",omitempty"`
+	StallGuard          *StallGuardCheckpoint `json:",omitempty"`
+	PendingMetrics      TurnMetrics
+	BaseMessageCount    int
+	DiscardPartial      bool
+	Request             Request
+	Turn                int
+	Pending             []ToolCall
+	ProviderState       []byte
+	Interrupted         bool
 }
 
 // StallGuardCheckpoint retains run evidence when compaction has removed the

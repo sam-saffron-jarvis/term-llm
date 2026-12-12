@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/prompt"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -665,5 +666,27 @@ func TestStallGuardAskInputSeparatesQuestionFromInlineContext(t *testing.T) {
 				t.Fatal("lost provider context")
 			}
 		}
+	}
+}
+
+func TestAskVideoStaysLocalAndResumable(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	raw := mediafixture.MP4("isom", "vide", "soun")
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := PrepareInput("when?", []string{path}, nil, false, testAskConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	CleanupPreparedInput(got)
+	part := got.Message.Parts[0]
+	if part.FileData == nil || part.FileData.MediaType != "video/mp4" || part.FileData.Base64 != "" || len(got.StagedPaths) != 0 {
+		t.Fatalf("video admission: %+v", part)
+	}
+	_, saved, data, err := uploads.ResolveReference(part.FileData.UploadID)
+	if err != nil || saved != part.FilePath || !bytes.Equal(raw, data) {
+		t.Fatalf("missing approved original: %v", err)
 	}
 }

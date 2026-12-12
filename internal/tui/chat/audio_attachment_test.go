@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -33,5 +34,22 @@ func TestChatAudioFileBecomesStructuredAttachment(t *testing.T) {
 	}
 	if _, _, resumed, err := uploadstore.ResolveReference(parts[0].FileData.UploadID); err != nil || !bytes.Equal(raw, resumed) {
 		t.Fatalf("durable original unavailable: %v", err)
+	}
+}
+
+func TestChatVideoAttachment(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	if err := os.WriteFile(path, mediafixture.MP4("isom", "vide"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	attached, err := AttachFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Model{files: []FileAttachment{*attached}}
+	parts, text, display, _ := m.explicitAttachmentParts()
+	if text != "" || !strings.Contains(display, "Video attachment") || len(parts) != 1 || parts[0].FileData == nil || !uploadstore.IsReferenceID(parts[0].FileData.UploadID) {
+		t.Fatal("video must be staged, not pasted")
 	}
 }

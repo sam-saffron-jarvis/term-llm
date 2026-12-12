@@ -104,19 +104,19 @@ When a [classification provider](/guides/classify/) is usable, `grep` accepts an
 
 ### Inspecting local media
 
-Enable `--tools inspect_media` for sampled audio/video inspection. Requires
-`ffprobe` and `ffmpeg` with seekable `fd:` input. Read approval covers the
-local file; metadata and requested samples go to the model, not the original.
-No URLs, hosted uploads or native video playback.
+`inspect_media` requires read approval and FFmpeg/ffprobe with seekable `fd:` input.
+Only metadata and requested samples reach the model. No URLs or hosted uploads.
 
 ```bash
-term-llm ask -p chatgpt:gpt-6.3-astra --tools inspect_media -f clip.mp4 "When does the colour change?"
+term-llm ask -p openai:gpt-6.3-astra --tools inspect_media -f clip.mp4 "When does the colour change?"
 ```
 
-Start with `mode: metadata`. For `mode: read`, specify `start_ms` and exclusive
-`end_ms`. Refine short intervals by increasing `fps`. Each read returns up to
-12 timestamped JPEGs and, with `include_audio: true`, aligned mono WAV
-(12 seconds and 2 MiB combined). Use `fps: 0` for audio alone.
+OpenAI Astra (direct or via the `openai` credential-proxy profile) adds
+native client `video_read` for attached MP4/WebM:
+up to 30 seconds, 48 cropped/resized JPEGs and aligned WAV (8 MiB/read).
+ChatGPT uses sampled inspection: `mode: metadata`, then `mode: read` with
+`start_ms`, exclusive `end_ms`, `fps` and optional `include_audio` (12 JPEGs,
+12 seconds, 2 MiB). Set `fps: 0` for audio alone.
 
 ### Presenting existing media
 
