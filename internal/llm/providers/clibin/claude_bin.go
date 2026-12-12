@@ -1681,24 +1681,6 @@ func (p *ClaudeBinProvider) buildStreamJsonInput(messages []core.Message, sessio
 	return strings.Join(lines, "\n")
 }
 
-// formatToolResultForClaude builds the MCP tool result for Claude Code: all
-// text (plus any pending inline-flush notice) as one text block, followed by
-// image parts as MCP image blocks. Claude Code runs with --tools "" so it
-// cannot Read a temp-file path; images must travel inline over MCP.
-func (p *ClaudeBinProvider) formatToolResultForClaude(output core.ToolOutput) mcphttp.ToolResult {
-	text := p.appendInlineFlushNotice(core.ToolResultTextContent(&core.ToolResult{Content: output.Content, ContentParts: output.ContentParts}))
-	images := mcpImageContentParts(output)
-	if len(images) == 0 {
-		return mcphttp.ToolResult{Content: text}
-	}
-	parts := make([]mcphttp.ContentPart, 0, len(images)+1)
-	if text != "" {
-		parts = append(parts, mcphttp.ContentPart{Type: mcphttp.ContentPartText, Text: text})
-	}
-	parts = append(parts, images...)
-	return mcphttp.ToolResult{Content: text, Parts: parts}
-}
-
 func buildSDKUserContentBlocks(parts []core.Part) []sdkContentBlock {
 	blocks := make([]sdkContentBlock, 0, len(parts))
 	for _, part := range parts {

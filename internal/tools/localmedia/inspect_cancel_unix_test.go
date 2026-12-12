@@ -41,6 +41,11 @@ func TestInspectMediaCancelsRunningDecoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
+	// The non-blocking open only avoids waiting for a writer. Reads must block:
+	// Darwin does not poll FIFOs, so a non-blocking read returns EAGAIN.
+	if err := unix.SetNonblock(int(ready.Fd()), false); err != nil {
+		t.Fatal(err)
+	}
 	script := fmt.Sprintf("#!/bin/sh\nprintf . > %q\nexec %q 60\n", fifo, sleep)
 	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte(script), 0700); err != nil {
 		t.Fatal(err)

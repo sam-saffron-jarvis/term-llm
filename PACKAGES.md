@@ -174,6 +174,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/llm/providers/bedrock` — implements the AWS Bedrock transport for Anthropic Messages.
 - `internal/llm/providers/clibin` — implements the CLI-binary providers claude-bin, cursor-bin, grok-bin and vibe-bin.
 - `internal/llm/providers/gemini` — implements the Google Gemini generateContent provider and its wire types.
+- `internal/llm/providers/mcpcontent` — converts structured tool output into ordered MCP content blocks for providers that receive term-llm tool results over MCP.
 - `internal/llm/providers/ollama` — implements the local Ollama chat provider and model cache.
 - `internal/llm/providers/opencompat` — implements OpenAI-compatible chat transports and their model caches.
 - `internal/llm/providers/responses` — implements the shared OpenAI Responses API transport.
