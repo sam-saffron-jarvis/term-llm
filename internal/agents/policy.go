@@ -14,6 +14,15 @@ func PolicyIdentity(agent *Agent) string {
 	return agent.policyIdentity
 }
 
+// SessionHistoryIdentity grants an opted-in agent its own registry key, not
+// the YAML display name. Paths and ambiguous resumes cannot opt themselves in.
+func SessionHistoryIdentity(agent *Agent) string {
+	if agent == nil || !agent.SessionHistory {
+		return ""
+	}
+	return PolicyIdentity(agent)
+}
+
 // LookupName returns the registry key, if the agent was loaded through a registry.
 // Unlike Reference it never contains a host path.
 func LookupName(agent *Agent) string {

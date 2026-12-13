@@ -75,9 +75,10 @@ type Agent struct {
 	Skills string `yaml:"skills,omitempty"`
 
 	// Behavior
-	MaxTurns      int   `yaml:"max_turns,omitempty"`
-	Search        bool  `yaml:"search,omitempty"`         // Enable web search tools
-	TimeGrounding *bool `yaml:"time_grounding,omitempty"` // Add immutable conversation-start time context (default false)
+	MaxTurns       int   `yaml:"max_turns,omitempty"`
+	Search         bool  `yaml:"search,omitempty"`          // Enable web search tools
+	SessionHistory bool  `yaml:"session_history,omitempty"` // Allow recall tools to read this agent's other personal chats
+	TimeGrounding  *bool `yaml:"time_grounding,omitempty"`  // Add immutable conversation-start time context (default false)
 
 	// DefaultPrompt is used when agent is invoked without a message
 	DefaultPrompt string `yaml:"default_prompt,omitempty"`

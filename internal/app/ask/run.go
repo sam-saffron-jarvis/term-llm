@@ -311,7 +311,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		return err
 	}
 	sess, sessionID, settings = preparedConversation.session, preparedConversation.sessionID, preparedConversation.settings
-	ctx = sessionrecall.Bind(ctx, store, sessionID, "")
+	ctx = sessionrecall.Bind(ctx, store, sessionID, agents.SessionHistoryIdentity(agent))
 	messages, instructions := preparedConversation.messages, preparedConversation.instructions
 	historyHasSystem, conversationStartedAt := preparedConversation.historyHasSystem, preparedConversation.startedAt
 	// Restore exact-file grants from structured parts only. On resume, scan the

@@ -1,10 +1,8 @@
 package config
 
-// WebConfig holds Web UI preferences and host-level grants. It never stores
+// WebConfig holds Web UI-only presentation preferences. It never stores
 // per-project agent choices: project_default_agent applies to every project.
 type WebConfig struct {
-	// SessionHistoryAgents is a personal-store grant, not an agent preference.
-	SessionHistoryAgents []string `mapstructure:"session_history_agents" yaml:"session_history_agents,omitempty"`
 	// DefaultAgent starts new conversations outside projects. Empty means Chat.
 	DefaultAgent string `mapstructure:"default_agent" yaml:"default_agent,omitempty"`
 	// ProjectDefaultAgent is the agent a new project conversation starts with.

@@ -113,7 +113,7 @@ type responseRunResolvedInteraction struct {
 
 type responseRun struct {
 	responseRunStopwatch
-	personalHistoryAgents   []string
+	ownerWeb                bool
 	activeParent            *responseRun       // immutable after admission
 	linkedDeviceID          string             // immutable verified origin, empty for owner runs
 	agentEvents             []session.AgentRun // immutable host-offered lifecycle generations
@@ -212,7 +212,7 @@ type startResponseRunOptions struct {
 	// available and before a continuation takes it.
 	admissionCheck            func() bool
 	startsActiveTurn          bool // verified user initiation, not a host continuation
-	personalHistoryAgents     []string
+	ownerWeb                  bool
 	firstParty                bool // ordinary UI turns use Responses, not the branch-specific UI stream
 	uiSession                 bool
 	resetResponseIDsOnSuccess bool

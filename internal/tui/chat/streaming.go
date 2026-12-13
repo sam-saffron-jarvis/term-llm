@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/muesli/reflow/wordwrap"
+	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
@@ -963,7 +964,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 		}
 		runWithAdapter := func(runCtx context.Context, streamAdapter *ui.StreamAdapter) {
 			runCtx = session.WithModelSelectionRecording(runCtx, m.store, req.SessionID)
-			runCtx = sessionrecall.Bind(runCtx, m.store, req.SessionID, "")
+			runCtx = sessionrecall.Bind(runCtx, m.store, req.SessionID, agents.SessionHistoryIdentity(m.currentAgent))
 			if err := agentbarrier.CheckRun(runCtx); err != nil {
 				streamAdapter.EmitErrorAndClose(err)
 				return

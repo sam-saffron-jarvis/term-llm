@@ -388,6 +388,7 @@ tools:
 # Behavior
 # max_turns: 10
 # time_grounding: true  # Add an immutable conversation-start timestamp
+# session_history: true # Personal stores only; enable session_search and session_read too
 
 # MCP servers to auto-connect
 # mcp:

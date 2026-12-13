@@ -78,7 +78,8 @@ type serveRuntime struct {
 	toolsSetting           string
 	mcpSetting             string
 	agentName, mcpIdentity string
-	extensionBuilder       bool // verified at agent resolution; a user/local name override is not sufficient
+	historyAgent           string // trusted registry identity only when the resolved agent opted in
+	extensionBuilder       bool   // verified at agent resolution; a user/local name override is not sufficient
 	sessionMeta            *session.Session
 	forceExternalSearch    bool
 	maxTurns               int

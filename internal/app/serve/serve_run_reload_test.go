@@ -131,12 +131,11 @@ func TestWebContinuationFailedExecResumesSameResponseAfterHello(t *testing.T) {
 
 // A serialized handoff, including the original response.created and partial
 // output, rather than a newly admitted request with an empty event log.
-func webReloadFixture(t *testing.T, id, provider string, historyAgents ...string) webRunContinuation {
+func webReloadFixture(t *testing.T, id, provider string) webRunContinuation {
 	t.Helper()
 	mgr := newServeResponseRunManager()
 	defer mgr.Close()
 	run := newResponseRun(id, "session_"+id, "", "mock-model", time.Now().Unix(), nil)
-	run.personalHistoryAgents = historyAgents
 	run.idempotencyScope = "draft_" + id
 	run.requestFingerprint = "fingerprint_" + id
 	if _, _, err := mgr.createOrGetByIdempotency(run, "key_"+id); err != nil {

@@ -639,10 +639,10 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 	cancel := runTimer.stop
 	run := newResponseRun(respID, sessionID, options.previousResponseID, model, created, cancel)
 	run.linkedDeviceID = options.linkedDeviceID
-	run.personalHistoryAgents = options.personalHistoryAgents
+	run.ownerWeb = options.ownerWeb
 	if saved := options.resume; saved != nil {
 		run = restoreWebRun(saved, cancel)
-		run.personalHistoryAgents = s.personalHistoryAgents(runCtx, saved.OwnerWeb && saved.Stateful && saved.LinkedDeviceID == "")
+		run.ownerWeb = s.ownerWebHistory(runCtx, saved.OwnerWeb && saved.Stateful && saved.LinkedDeviceID == "")
 		created = run.created
 	}
 	run.activeNow = s.responseActiveNow

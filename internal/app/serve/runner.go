@@ -449,6 +449,7 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 		mcpSetting:          settings.MCP,
 		agentName:           agentName,
 		mcpIdentity:         agents.PolicyIdentity(agent),
+		historyAgent:        agents.SessionHistoryIdentity(agent),
 		extensionBuilder:    agent != nil && agent.Name == "extension-builder" && agent.Source == agents.SourceBuiltin,
 		platform:            templatePlatform(req.Platform),
 	}

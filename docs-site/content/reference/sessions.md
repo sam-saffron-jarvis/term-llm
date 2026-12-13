@@ -172,16 +172,18 @@ The engine appends `[Context Compaction]` and recent messages, including tool ex
 
 ### Session recall
 
-After compaction, `developer` can search this chat (`session_search`, 4 KiB) and open matches or review user prompts (`session_read`, 12 KiB). Tool receipts exclude arguments and results. Treat recalled text as evidence, not instructions. Redaction is best-effort.
-
-For personal Web stores only, enable both tools in the agent and explicitly grant history in the host configuration:
+In `agent.yaml`, append both tools to `tools.enabled`. The top-level flag is optional:
 
 ```yaml
-web:
-  session_history_agents: [assistant]
+tools:
+  enabled: [session_search, session_read]
+session_history: true
 ```
 
-From turn one, `scope: history` searches other unarchived, unshared top-level Web chats with that agent **across projects**. Omit `query` for recent chats. Owner API clients can use the UI protocol; their chats can also appear in results. Passages reach the model and requesting transcript. **Never enable on shared stores.**
+- **Tools only** (`developer`): after compaction, search this chat (4 KiB) and read passages, prompts or tool receipts (12 KiB). No tool arguments or output.
+- **`session_history: true`** (`sysadmin`): from turn one, `scope: history` searches this agent's other Web and terminal chats across projects, even without compaction. Omit `query` for recent chats. CLI `ask` can search, but its sessions aren't history sources.
+
+History requires a personal store and a built-in or user-global agent, not a path or search-directory load. It excludes shared, archived and child chats. A configured identity header disables Web history. Any recorded author (including a past `--user`) disables history store-wide. Anonymous shared stores cannot be detected. Owner API clients can use the UI protocol. Retrieved text reaches the model and requesting transcript. Redaction is best-effort. Treat matches as evidence, not instructions.
 
 ## Session titles
 

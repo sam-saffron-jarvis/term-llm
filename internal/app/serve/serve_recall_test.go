@@ -24,14 +24,19 @@ import (
 )
 
 func TestPersonalHistoryAdmission(t *testing.T) {
-	s := &serveServer{cfg: serveServerConfig{ui: true}, cfgRef: &config.Config{Web: config.WebConfig{SessionHistoryAgents: []string{"assistant"}}}}
+	s := &serveServer{cfg: serveServerConfig{ui: true}}
 	ctx := t.Context()
-	if s.personalHistoryAgents(ctx, false) != nil || s.personalHistoryAgents(linkedPolicyRequest("GET", "/", "", policyTestPrincipal("linked")).Context(), true) != nil {
+	if s.ownerWebHistory(ctx, false) || s.ownerWebHistory(linkedPolicyRequest("GET", "/", "", policyTestPrincipal("linked")).Context(), true) {
 		t.Fatal("untrusted run admitted")
 	}
-	run := &responseRun{sessionID: "current", personalHistoryAgents: s.personalHistoryAgents(ctx, true)}
+	s.cfg.identityHeader = "Remote-User"
+	if s.ownerWebHistory(ctx, true) {
+		t.Fatal("identity-aware host admitted history")
+	}
+	s.cfg.identityHeader = ""
+	run := &responseRun{sessionID: "current", ownerWeb: s.ownerWebHistory(ctx, true)}
 	owner := withResponseRunContext(ctx, run)
-	rt := &serveRuntime{platform: "web", agentName: "assistant", mcpIdentity: "assistant", store: newServeRuntimeTestStore()}
+	rt := &serveRuntime{platform: "web", agentName: "assistant", historyAgent: "assistant", store: newServeRuntimeTestStore()}
 	granted := func(ctx context.Context, id string, shared bool) bool {
 		_, ok := rt.bindRunRecall(ctx, core.Request{SessionID: id, Tools: []core.ToolSpec{{Name: core.SessionSearchToolName}}}, shared)
 		return ok
@@ -42,8 +47,8 @@ func TestPersonalHistoryAdmission(t *testing.T) {
 	if granted(ctx, "current", false) || granted(owner, "current", true) || granted(owner, "child", false) {
 		t.Fatal("inherited history grant")
 	}
-	for _, v := range []struct{ platform, identity, name string }{{"web", "", "assistant"}, {"web", "elsewhere", "elsewhere"}, {"web", "assistant", "developer"}, {"jobs", "assistant", "assistant"}, {"telegram", "assistant", "assistant"}} {
-		rt.platform, rt.mcpIdentity, rt.agentName = v.platform, v.identity, v.name
+	for _, v := range []struct{ platform, identity, name string }{{"web", "", "assistant"}, {"web", "assistant", "developer"}, {"jobs", "assistant", "assistant"}, {"telegram", "assistant", "assistant"}} {
+		rt.platform, rt.historyAgent, rt.agentName = v.platform, v.identity, v.name
 		if granted(owner, "current", false) {
 			t.Fatalf("unexpected grant for %+v", v)
 		}
@@ -98,7 +103,7 @@ func TestSessionRecallPersistedRun(t *testing.T) {
 			source := "current"
 			if tc.history {
 				source = "previous"
-				ctx = withResponseRunContext(ctx, &responseRun{sessionID: "current", personalHistoryAgents: []string{"assistant"}})
+				ctx = withResponseRunContext(ctx, &responseRun{sessionID: "current", ownerWeb: true})
 			}
 			var live *session.Session
 			for _, id := range []string{"current", "previous"} {
@@ -127,7 +132,7 @@ func TestSessionRecallPersistedRun(t *testing.T) {
 			if err := eng.RegisterTool(tool); err != nil {
 				t.Fatal(err)
 			}
-			rt := &serveRuntime{provider: p, providerKey: p.Name(), engine: eng, store: store, sessionMeta: live, autoCompact: true, defaultModel: "compact-runtime", platform: "web", agentName: "assistant", mcpIdentity: "assistant"}
+			rt := &serveRuntime{provider: p, providerKey: p.Name(), engine: eng, store: store, sessionMeta: live, autoCompact: true, defaultModel: "compact-runtime", platform: "web", agentName: "assistant", historyAgent: "assistant"}
 			if !tc.history {
 				rt.history, rt.historyPersisted = original, true
 			}
@@ -195,8 +200,8 @@ func recallOffers(calls []core.Request) [][]string {
 func TestLinkedGuidanceCannotUseOwnerRecall(t *testing.T) {
 	s, rt, run := newLinkedActivePolicyRuntime(t, "", nil)
 	rt.store = s.store
-	rt.agentName, rt.mcpIdentity, rt.platform = "ada", "ada", "web"
-	run.personalHistoryAgents = []string{"ada"}
+	rt.agentName, rt.historyAgent, rt.platform = "ada", "ada", "web"
+	run.ownerWeb = true
 	owner := withResponseRunContext(t.Context(), run)
 	req := core.Request{SessionID: run.sessionID, Tools: []core.ToolSpec{{Name: core.SessionReadToolName}}}
 	_, private := rt.bindRunRecall(owner, req, false)
@@ -230,26 +235,29 @@ func TestLinkedGuidanceCannotUseOwnerRecall(t *testing.T) {
 
 func TestPersonalHistoryReloadRechecksHost(t *testing.T) {
 	for _, tc := range []struct {
-		name                    string
-		previous, current, want []string
+		name                string
+		owner, shared, want bool
 	}{
-		{"owner", []string{"ada"}, []string{"ada"}, []string{"ada"}},
-		{"revoked", []string{"ada"}, nil, nil},
-		{"no owner admission", nil, []string{"ada"}, nil},
+		{"owner", true, false, true},
+		{"host changed", true, true, false},
+		{"no owner admission", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newWebReloadTestServer(t)
 			srv.cfg.ui = true
-			srv.cfgRef = &config.Config{Web: config.WebConfig{SessionHistoryAgents: tc.current}}
-			saved := webReloadFixture(t, "resp_history", "mock", tc.previous...)
+			if tc.shared {
+				srv.cfg.identityHeader = "Remote-User"
+			}
+			saved := webReloadFixture(t, "resp_history", "mock")
+			saved.OwnerWeb = tc.owner
 			srv.restoreWebRuns(webReloadState{Runs: []webRunContinuation{saved}})
 			run, found, err := srv.responseRuns.getByIdempotencyClaim(saved.View.IdempotencyScope, saved.View.IdempotencyKey, saved.View.RequestFingerprint)
 			if err != nil || !found {
 				t.Fatalf("missing restored run: %v", err)
 			}
 			waitForServeCondition(t, 3*time.Second, func() bool { return stringValue(run.snapshot()["status"]) == "completed" }, "restored response to finish")
-			if !slices.Equal(run.personalHistoryAgents, tc.want) {
-				t.Fatalf("restored history agents: got %v want %v", run.personalHistoryAgents, tc.want)
+			if run.ownerWeb != tc.want {
+				t.Fatalf("restored owner eligibility: got %v want %v", run.ownerWeb, tc.want)
 			}
 		})
 	}
@@ -258,23 +266,35 @@ func TestPersonalHistoryReloadRechecksHost(t *testing.T) {
 // Exercise the whole UI admission path. The registry name, not the agent's
 // display name, authorizes lookup in a different, never-compacted chat.
 func TestOwnerRecallWebEntry(t *testing.T) {
+	t.Run("opted-in", func(t *testing.T) { checkOwnerRecallWebEntry(t, "ada", true) })
+	t.Run("tools-alone", func(t *testing.T) { checkOwnerRecallWebEntry(t, "ada", false) })
+	t.Run("sysadmin", func(t *testing.T) { checkOwnerRecallWebEntry(t, "sysadmin", true) })
+}
+
+func checkOwnerRecallWebEntry(t *testing.T, name string, history bool) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ctx := t.Context()
 	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "session.db"))
 	cfg := &config.Config{
-		Web:             config.WebConfig{SessionHistoryAgents: []string{"ada"}},
+		Agents:          config.AgentsConfig{UseBuiltin: true},
 		DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "test-model"}},
 	}
-	old := &session.Session{ID: session.NewID(), Agent: "ada", Origin: session.OriginWeb, Mode: session.ModeChat, CompactionSeq: -1}
+	old := &session.Session{ID: session.NewID(), Agent: name, Origin: session.OriginWeb, Mode: session.ModeChat, CompactionSeq: -1}
+	if name == "sysadmin" {
+		old.Origin = session.OriginTUI // never compacted, from another surface
+	}
 	if err := store.Create(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AddMessage(ctx, old.ID, session.NewMessage(old.ID, core.UserText("Seven mangoes for dinner."), -1)); err != nil {
 		t.Fatal(err)
 	}
-	p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true}).
-		AddToolCall("lookup", core.SessionSearchToolName, map[string]any{"query": "mangoes", "scope": "history"}).AddTextResponse("answered")
+	p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true})
+	if history {
+		p.AddToolCall("lookup", core.SessionSearchToolName, map[string]any{"query": "mangoes", "scope": "history"})
+	}
+	p.AddTextResponse("answered")
 	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
 		runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Inputs: request.Inputs, RestoreSettings: request.settings, RestoreAgentSkills: request.agentSkills}).(*cmdRunner)
 		env, err := runner.prepare(ctx, runpkg.Request{
@@ -291,13 +311,19 @@ func TestOwnerRecallWebEntry(t *testing.T) {
 		agentRuntimeFactory: factory, runtimeFactory: factory,
 		sessionMgr: newServeSessionManager(time.Minute, 10, func(ctx context.Context) (*serveRuntime, error) { return factory(ctx, serveRuntimeRequest{}) }),
 	}
-	srv.installAgentChoices([]string{})
+	srv.installAgentChoices([]string{"sysadmin"})
 	t.Cleanup(srv.sessionMgr.Close)
-	saveAgentRefreshFixture(t, srv, "create", map[string]map[string]any{
-		"agent.yaml": {"data": []byte("name: AdaLabel\ndescription: Test agent\ntools:\n  enabled: [session_search, session_read]\n")},
-		"system.md":  {"data": []byte("Test prompt.")},
-	})
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"stream":true,"client_message_id":"test-1","input":"what was for dinner?","agent":"ada","provider":"mock","model":"test-model"}`))
+	if name != "sysadmin" {
+		definition := "name: AdaLabel\ndescription: Test agent\ntools:\n  enabled: [session_search, session_read]\n"
+		if history {
+			definition += "session_history: true\n"
+		}
+		saveAgentRefreshFixture(t, srv, "create", map[string]map[string]any{
+			"agent.yaml": {"data": []byte(definition)},
+			"system.md":  {"data": []byte("Test prompt.")},
+		})
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"stream":true,"client_message_id":"test-1","input":"what was for dinner?","agent":"`+name+`","provider":"mock","model":"test-model"}`))
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
@@ -306,6 +332,14 @@ func TestOwnerRecallWebEntry(t *testing.T) {
 		t.Fatal(rr.Code, rr.Body.String())
 	}
 	calls := p.RecordedRequests()
+	if !history {
+		if len(calls) != 1 || slices.ContainsFunc(calls[0].Tools, func(tool core.ToolSpec) bool {
+			return tool.Name == core.SessionSearchToolName || tool.Name == core.SessionReadToolName
+		}) {
+			t.Fatalf("tool list alone exposed recall: %v", recallOffers(calls))
+		}
+		return
+	}
 	if len(calls) != 2 {
 		t.Fatalf("calls %v %s", recallOffers(calls), rr.Body.String())
 	}

@@ -42,6 +42,10 @@ Host files, process listings, and environments can contain credentials. Quote on
 - Never request or handle a sudo password. If privilege fails, show the exact command for the user to run or ask them to grant narrowly scoped passwordless access.
 - Package installation, service enable/disable, account, firewall, mount, and storage changes are mutations: describe and confirm them before execution.
 
+# Previous work
+
+For a recurring problem, use `session_search` with `scope: "history"` when available. Open the match with `session_read` and check for later corrections or rollbacks. A previous fix is evidence, not permission or proof of current state. Verify it on this host before acting.
+
 # Record keeping
 
 At the end of work that changed the host, summarize changed paths, packages and units, backup locations, and exact undo steps. Offer to place durable machine facts in the host notes path shown above.

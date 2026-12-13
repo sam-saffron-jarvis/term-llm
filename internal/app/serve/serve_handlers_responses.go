@@ -813,7 +813,7 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 			previousResponseID:        previousResponseID,
 			uiSession:                 rr.uiStream && stateful,
 			firstParty:                rr.firstParty,
-			personalHistoryAgents:     s.personalHistoryAgents(ctx, rr.firstParty && stateful),
+			ownerWeb:                  s.ownerWebHistory(ctx, rr.firstParty && stateful),
 			recoverUnsent:             req.RecoverUnsent,
 			resetResponseIDsOnSuccess: resetResponseIDsOnSuccess,
 			modelSwap:                 modelSwapExec,

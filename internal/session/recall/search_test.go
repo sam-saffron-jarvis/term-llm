@@ -201,7 +201,7 @@ func TestRecallSearchHistoryGroupsAndListings(t *testing.T) {
 	f := newSearchFixture(t, false)
 	for _, s := range []session.Session{
 		{ID: "one", Name: "generated prompt"}, {ID: "two", Summary: "private synthetic summary"}, {ID: "three"}, {ID: "title-only", Name: "needle"},
-		{ID: "archived", Archived: true}, {ID: "child", ParentID: "one"}, {ID: "tui", Origin: session.OriginTUI}, {ID: "other-agent", Agent: "other"},
+		{ID: "archived", Archived: true}, {ID: "child", ParentID: "one"}, {ID: "telegram", Origin: session.OriginTelegram}, {ID: "other-agent", Agent: "other"},
 		{ID: "shared", Share: &session.ShareState{GistID: "synthetic"}},
 	} {
 		f.chat(t, s)
@@ -365,5 +365,46 @@ func BenchmarkRecallSearchScopedSynthetic(b *testing.B) {
 		if err != nil || len(r) == 0 {
 			b.Fatalf("search: %s: %v", r, err)
 		}
+	}
+}
+
+func TestRecallPersonalChatsAcrossSurfaces(t *testing.T) {
+	f := newSearchFixture(t, false)
+	f.access = recall.Access{SessionID: "now", HistoryAgent: "operator"}
+	f.chat(t, session.Session{ID: "now", Origin: session.OriginTUI, Mode: session.ModeAsk})
+	for _, s := range []session.Session{
+		{ID: "web"}, {ID: "terminal", Origin: session.OriginTUI},
+		{ID: "different", Agent: "developer"}, {ID: "job", Origin: session.OriginTUI, Mode: session.ModeAsk},
+		{ID: "child", ParentID: "web"}, {ID: "archived", Archived: true},
+		{ID: "telegram", Origin: session.OriginTelegram}, {ID: "shared", Share: &session.ShareState{GistID: "example"}},
+	} {
+		f.chat(t, s)
+		f.add(t, s.ID, core.RoleUser, "dns settings")
+	}
+	out := f.call(t, recall.Request{Scope: "history", Query: "dns"})
+	var ids []string
+	for _, s := range out.Sessions {
+		ids = append(ids, s.SessionID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"terminal", "web"}) {
+		t.Fatalf("personal history: %+v", out)
+	}
+	read := func(id string, allowed bool) {
+		t.Helper()
+		raw, err := f.store.Recall(t.Context(), f.access, recall.Request{Tool: recall.Read, SessionID: id})
+		if err != nil || strings.Contains(string(raw), "dns settings") != allowed || (!allowed && !strings.Contains(string(raw), "unavailable")) {
+			t.Fatalf("read %s: %s %v", id, raw, err)
+		}
+	}
+	read("terminal", true)
+	read("job", false)
+	read("different", false)
+	if err := f.store.UpsertAuthor(t.Context(), session.Author{ID: "other", Name: "Other"}, false); err != nil {
+		t.Fatal(err)
+	}
+	read("terminal", false)
+	if got := f.call(t, recall.Request{Scope: "history"}); got.Error != "unavailable" {
+		t.Fatalf("automatic history on a store with attribution: %+v", got)
 	}
 }

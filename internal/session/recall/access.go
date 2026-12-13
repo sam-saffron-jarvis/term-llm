@@ -14,10 +14,15 @@ const boundarySQL = `CASE WHEN (s.compaction_seq > 0 OR (s.compaction_seq = 0 AN
  AND EXISTS (SELECT 1 FROM messages WHERE session_id=s.id AND sequence >= s.compaction_seq)
  THEN s.compaction_seq ELSE -1 END`
 
-const personalChat = `s.origin = 'web' AND s.mode = 'chat' AND s.parent_id IS NULL AND s.archived = FALSE AND s.share IS NULL AND s.agent = ?`
+// Both ends must belong to the same opted-in agent on a personal store.
+// Attribution can veto history, never authorize it. Jobs also persist as
+// tui/ask, so CLI ask can request history but ask rows are not sources.
+const personalSession = `s.parent_id IS NULL AND s.archived = FALSE AND s.share IS NULL AND s.agent = ?
+ AND s.origin IN ('web','tui') AND s.created_by = '' AND NOT EXISTS (SELECT 1 FROM authors)`
+const personalChat = personalSession + ` AND s.mode = 'chat'`
+const requester = personalSession + ` AND (s.mode = 'chat' OR (s.mode = 'ask' AND s.origin = 'tui'))`
 
-// Probe checks a bound session; personalChat is a narrowing filter for an
-// explicitly trusted single-user host, never an author-based access check.
+// Probe checks the destination independently of every source lookup.
 func Probe(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, a Access) (Capabilities, error) {
@@ -25,8 +30,15 @@ func Probe(ctx context.Context, db interface {
 	if a.SessionID == "" {
 		return c, nil
 	}
+	// Do not touch the author directory for current-only agents or legacy stores.
+	historySQL := "FALSE"
+	args := []any{a.SessionID}
+	if a.HistoryAgent != "" {
+		historySQL = `COALESCE((` + requester + `), FALSE)`
+		args = []any{a.HistoryAgent, a.SessionID}
+	}
 	var boundary int
-	err := db.QueryRowContext(ctx, `SELECT `+boundarySQL+`, COALESCE((`+personalChat+`), FALSE) FROM sessions s WHERE s.id=? AND s.origin <> 'telegram'`, a.HistoryAgent, a.SessionID).Scan(&boundary, &c.History)
+	err := db.QueryRowContext(ctx, `SELECT `+boundarySQL+`, `+historySQL+` FROM sessions s WHERE s.id=? AND s.origin <> 'telegram'`, args...).Scan(&boundary, &c.History)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
 	}
@@ -34,7 +46,6 @@ func Probe(ctx context.Context, db interface {
 		return Capabilities{}, err
 	}
 	c.Current = boundary >= 0
-	c.History = c.History && a.HistoryAgent != ""
 	return c, nil
 }
 
