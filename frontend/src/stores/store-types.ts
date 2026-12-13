@@ -102,11 +102,12 @@ export interface PendingSteering {
   id: string;
   sessionId: string;
   content: string;
-  state: 'sending' | 'pending' | 'committed' | 'failed';
+  state: 'sending' | 'pending' | 'committed' | 'failed' | 'unconfirmed' | 'removing';
 }
 
 export interface SendOptions {
   contentParts?: Record<string, unknown>[];
+  recoveredSteeringId?: string;
   /** One explicit root message only; never stored in runtime preferences. */
   persistent?: boolean;
   inputText?: string;

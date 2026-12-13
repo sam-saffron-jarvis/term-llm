@@ -1,3 +1,4 @@
+import type { SessionStopTarget } from '../domain/steering';
 import type { SessionInspect, SessionInspectBodies } from '../domain/inspect';
 import type {
   CreateWebSessionRequest,
@@ -635,10 +636,12 @@ export const endpoints = (api: APIClient) => ({
     steeringAPI().then(({ steer }) => steer(api, sessionId, body, steeringId, canonical)),
   rush: (sessionId: string, body: Record<string, unknown>) =>
     steeringAPI().then(({ rush }) => rush(api, sessionId, body)),
-  rushState: (sessionId: string, id: string) =>
-    steeringAPI().then(({ rushState }) => rushState(api, sessionId, id)),
-  cancelRush: (sessionId: string, id: string) =>
-    steeringAPI().then(({ cancelRush }) => cancelRush(api, sessionId, id)),
+  stopSession: (sessionId: string, body: SessionStopTarget = {}) =>
+    steeringAPI().then(({ stopSession }) => stopSession(api, sessionId, body)),
+  recoverUnsent: (sessionId: string, id: string) =>
+    steeringAPI().then(({ recoverUnsent }) => recoverUnsent(api, sessionId, id)),
+  discardUnsent: (sessionId: string, id: string) =>
+    steeringAPI().then(({ discardUnsent }) => discardUnsent(api, sessionId, id)),
   deleteInterrupt: (
     sessionId: string,
     id: string,

@@ -55,6 +55,7 @@ type responsesCreateRequest struct {
 	BranchContext       *responsesBranchContextRequest `json:"branch_context,omitempty"`
 	ExpectedRev         *int64                         `json:"expected_rev,omitempty"`
 	IdempotencyKey      string                         `json:"idempotency_key,omitempty"`
+	RecoverUnsent       bool                           `json:"recover_unsent,omitempty"`
 	ClientMessageID     string                         `json:"client_message_id,omitempty"`
 	Persistent          bool                           `json:"persistent,omitempty"`
 	Truncation          json.RawMessage                `json:"truncation,omitempty"`

@@ -164,12 +164,13 @@ func (rt *serveRuntime) takePendingCompactionIdentity() (sequence, count int, ok
 }
 
 type runtimeInterruptState struct {
+	removedSteering map[string]bool // guarded by steeringMutationMu, scoped to this run
 	// mcpPolicy is captured under mu and immutable for this active turn.
 	mcpPolicy              *linkedMCPPolicy
 	steeringAuthor         func(string) *session.Author
 	responseRun            *responseRun
 	cancel                 context.CancelFunc
-	requestCancel          func()
+	sessionID              string
 	done                   chan struct{}
 	persistPendingSteering func(context.Context, engine.QueuedSteering) error
 	removePendingSteering  func(context.Context, string)
@@ -595,76 +596,74 @@ func (rt *serveRuntime) claimSteering(ids []string) []engine.SteeringClaimStatus
 	return rt.engine.ClaimSteering(ids)
 }
 
-func (rt *serveRuntime) cancelPendingSteering(ctx context.Context, sessionID, id string) (bool, error) {
-	if rt == nil || rt.engine == nil {
-		return false, nil
-	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return false, nil
-	}
+// A versioned Remove can precede its POST. Record that decision only for the
+// active run. Committed and already-owned rows cannot be withdrawn.
+func (rt *serveRuntime) cancelPendingSteering(ctx context.Context, sessionID, id string, beforeAdmission bool) (bool, error) {
 	rt.steeringMutationMu.Lock()
 	defer rt.steeringMutationMu.Unlock()
-	queued := false
-	for _, entry := range rt.engine.ListPendingSteering() {
-		if entry.ID == id {
-			queued = true
-			break
-		}
-	}
-	// A live engine is authoritative: a durable row can briefly remain after the
-	// engine has committed or transferred ownership, but that does not make the
-	// steering cancellable again.
-	if !queued {
-		if _, owned := rt.engine.SteeringIdentityStatus(id); owned {
+	if status, known := rt.engine.SteeringIdentityStatus(id); known {
+		if status != engine.SteeringQueueAlreadyQueued {
 			return false, nil
 		}
-		rt.interruptMu.Lock()
-		active := rt.activeInterrupt != nil
-		rt.interruptMu.Unlock()
-		if active {
-			return false, nil
-		}
-		pendingStore, ok := session.AsPendingSteeringStore(rt.store)
-		if !ok {
-			return false, nil
-		}
-		entries, err := pendingStore.ListPendingSteering(ctx, sessionID)
-		if err != nil {
-			return false, err
-		}
-		for _, entry := range entries {
-			if entry.ID == id {
-				return true, pendingStore.DeletePendingSteering(ctx, sessionID, id)
+		if store, ok := session.AsPendingSteeringStore(rt.store); ok {
+			if err := store.DeletePendingSteering(ctx, sessionID, id); err != nil {
+				return false, err
 			}
 		}
+		return rt.engine.CancelSteering(id), nil
+	}
+	rt.interruptMu.Lock()
+	state := rt.activeInterrupt
+	rt.interruptMu.Unlock()
+	if state == nil {
+		return removeIdleSteering(ctx, rt.store, sessionID, id)
+	}
+	if !beforeAdmission {
 		return false, nil
 	}
-	if pendingStore, ok := session.AsPendingSteeringStore(rt.store); ok {
-		if err := pendingStore.DeletePendingSteering(ctx, sessionID, id); err != nil {
-			return false, err
-		}
+	if state.removedSteering == nil {
+		state.removedSteering = make(map[string]bool)
 	}
-	return rt.engine.CancelSteering(id), nil
+	state.removedSteering[id] = true
+	return true, nil
 }
 
-func (rt *serveRuntime) discardPendingSteering(ctx context.Context, sessionID string) {
-	if rt == nil || rt.engine == nil {
-		return
-	}
-	rt.steeringMutationMu.Lock()
-	defer rt.steeringMutationMu.Unlock()
-	entries := rt.engine.ListPendingSteering()
-	rt.engine.DiscardPendingSteering()
-	pendingStore, ok := session.AsPendingSteeringStore(rt.store)
+func removeIdleSteering(ctx context.Context, store session.Store, sid, id string) (bool, error) {
+	pending, ok := session.AsPendingSteeringStore(store)
 	if !ok {
-		return
+		return false, nil
+	}
+	entries, err := pending.ListPendingSteering(ctx, sid)
+	if err != nil {
+		return false, err
 	}
 	for _, entry := range entries {
-		if err := pendingStore.DeletePendingSteering(ctx, sessionID, entry.ID); err != nil {
-			log.Printf("[serve] discard pending steering %s/%s failed: %v", sessionID, entry.ID, err)
+		if entry.ID == id && entry.OwnerKind == "" {
+			return true, pending.DeletePendingSteering(ctx, sid, id)
 		}
 	}
+	return false, nil
+}
+
+func (rt *serveRuntime) clearSteeringQueue() int {
+	rt.steeringMutationMu.Lock()
+	defer rt.steeringMutationMu.Unlock()
+	if rt.engine == nil {
+		return 0
+	}
+	return rt.engine.DiscardPendingSteering()
+}
+
+func (rt *serveRuntime) parkPendingSteering(ctx context.Context, sessionID string) error {
+	if rt.clearSteeringQueue() == 0 {
+		return nil
+	}
+	if store, ok := session.AsUnsentSteeringStore(rt.store); ok {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		return store.ParkPendingSteering(ctx, sessionID)
+	}
+	return nil
 }
 
 func (rt *serveRuntime) releaseClaimedPendingSteering(ctx context.Context, sessionID string, ids []string) {
@@ -1748,14 +1747,10 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
 	runCtx, activeModel, activeEffort := rt.prepareRunContext(runCtx, collaborationBinding, &req)
-	var requestCancel func()
-	if responseRun := responseRunFromContext(ctx); responseRun != nil {
-		requestCancel = func() { responseRun.cancelRun() }
-	}
 	intState := &runtimeInterruptState{
 		responseRun:     responseRunFromContext(ctx),
 		cancel:          runCancel,
-		requestCancel:   requestCancel,
+		sessionID:       req.SessionID,
 		done:            make(chan struct{}),
 		currentTask:     lastUserText(inputMessages),
 		model:           activeModel,
@@ -1765,9 +1760,9 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 	rt.setActiveInterrupt(intState)
 	defer func() {
 		close(intState.done)
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		rt.discardPendingSteering(cleanupCtx, req.SessionID)
-		cleanupCancel()
+		if err := rt.parkPendingSteering(context.Background(), req.SessionID); err != nil {
+			log.Printf("[serve] preserve unsent guidance: %v", err)
+		}
 		rt.clearActiveInterrupt(intState)
 		if rt.engine != nil {
 			rt.engine.ClearPendingRequestModelSwitch()

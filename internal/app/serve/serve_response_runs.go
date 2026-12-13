@@ -129,6 +129,7 @@ type responseRun struct {
 	sessionID               string
 	previousResponseID      string
 	clientMessageID         string
+	recoverUnsent           bool
 	idempotencyKey          string
 	idempotencyScope        string
 	requestFingerprint      string
@@ -202,6 +203,7 @@ type startResponseRunOptions struct {
 	linkedDeviceID     string
 	live               *liveSession // pins settings authority to this call, not whichever call is current later
 	resume             *webRunContinuation
+	recoverUnsent      bool
 	onInitialInput     func()
 	rush               *session.RushOperation
 	previousResponseID string
@@ -209,6 +211,7 @@ type startResponseRunOptions struct {
 	// available and before a continuation takes it.
 	admissionCheck            func() bool
 	startsActiveTurn          bool // verified user initiation, not a host continuation
+	firstParty                bool // ordinary UI turns use Responses, not the branch-specific UI stream
 	uiSession                 bool
 	resetResponseIDsOnSuccess bool
 	modelSwap                 *responseModelSwapExecution

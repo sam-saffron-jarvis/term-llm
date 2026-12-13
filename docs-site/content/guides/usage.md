@@ -140,15 +140,13 @@ In terminal chat and the web composer, type `:` at the start of the draft, after
 
 ### Steering a running conversation
 
-While a resumable conversation is running, **Enter queues steering** for the next safe boundary instead of starting a separate turn. Ordinary steering does not cancel model generation or tools, and the composer label changes from **Type a message…** to **Steer conversation…** without touching your draft.
+**Enter** queues guidance for the next safe boundary without cancelling generation or tools. The composer says **Steer conversation…**. Messages stay visible until consumed, in acceptance order. From an empty composer, press `Up` to select a pending row, `Delete` or `Backspace` to remove it, and `Down` past the last row to return.
 
-Accepted guidance stays visible until the engine consumes it. `Up` from an empty composer selects a pending row, `Delete` or `Backspace` removes that row, and `Down` past the last row returns to the composer. Selection never changes delivery order: guidance is always delivered in the order it was accepted.
+With accepted guidance, **Esc** interrupts the conversation and starts one replacement after work settles. It delivers every unconsumed message in order, not just the selected one. Completion menus, dialogs and editors take precedence.
 
-To skip the wait, the pending footer offers **Esc to steer right away**, or **Esc to steer all N right away** when several messages are queued. This captures every accepted, unconsumed message, interrupts the current run, waits for it to settle, and starts one replacement run carrying the original messages. Unsent text and attachments stay in the composer, and a message already consumed is not sent twice.
+**Stop** (`Ctrl+C`, `/stop`, `/cancel`, or `Esc` without pending guidance or during a handoff) interrupts without restarting. Both controls pause the goal and interrupt tools, detached scripts and child agents, including earlier turns’ work. Child results remain available but cannot automatically restart the parent. Independent jobs continue. Cancellation cannot undo completed effects or guarantee remote work stopped.
 
-Completion menus, dialogs, and editor Escape handling take precedence over that shortcut, and Escape during a handoff belongs to the handoff. Use `/stop` or `/cancel` to stop automatic continuation. The interface reports **Interrupting…**, then **Starting steered run…**.
-
-Steering right away cancels the current run, and cancellation does not roll back side effects: shell commands that already ran are not undone and independent background jobs keep running. The replacement run is told to inspect partial effects before repeating work.
+Stopped guidance stays **unsent**, separate from your current draft and attachments. Use `/unsent` to list it and `/unsent 1` to restore the first item to an empty composer. Review it before pressing Enter. Without session storage, recovery lasts only while the session is open.
 
 ### TUI attachments
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/app/serve/mcpweb"
+	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/session"
 )
 
@@ -141,6 +142,16 @@ func (s *serveServer) routeSessionRuntime(w http.ResponseWriter, r *http.Request
 		return true
 	}
 
+	if suffix == "stop" {
+		s.handleSessionStop(w, r, sessionID)
+		return true
+	}
+	if id, ok := strings.CutPrefix(suffix, "steering/unsent/"); ok {
+		wire.UnsentSteering(w, r, s.store, sessionID, id, func() {
+			s.publishEvent(serveEventInput{Type: serveEventSessionRuntimeChanged, SessionID: sessionID, Reason: "steering_cancelled"})
+		})
+		return true
+	}
 	if suffix == "steering/rush" || strings.HasPrefix(suffix, "steering/rush/") {
 		s.handleSteeringRush(w, r, sessionID, strings.TrimPrefix(strings.TrimPrefix(suffix, "steering/rush"), "/"))
 		return true

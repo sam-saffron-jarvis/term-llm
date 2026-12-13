@@ -109,13 +109,8 @@ func (s *SQLiteStore) appendMessagesWithRush(ctx context.Context, sessionID stri
 			if msg.Role == "user" && !msg.CompactionTail {
 				userTurns++
 				lastUserActivity = msg.CreatedAt
-				if err := incorporateNotificationSteeringTx(ctx, conn, sessionID, msg); err != nil {
+				if err := consumeSteeringTx(ctx, conn, sessionID, msg.ClientMessageID); err != nil {
 					return err
-				}
-				if msg.ClientMessageID != "" {
-					if _, err := conn.ExecContext(ctx, `DELETE FROM session_pending_steering WHERE session_id = ? AND id = ?`, sessionID, msg.ClientMessageID); err != nil {
-						return fmt.Errorf("delete pending steering: %w", err)
-					}
 				}
 			}
 			if !msg.CompactionTail && (msg.Role == "user" || msg.Role == "assistant") {
@@ -560,6 +555,13 @@ func (s *SQLiteStore) replaceTranscript(ctx context.Context, sessionID string, m
 		}
 		if err != nil {
 			return err
+		}
+
+		initial, _ := ctx.Value(initialSteeringKey{}).(initialSteering)
+		for _, id := range initial.ids {
+			if err := consumeSteeringTx(ctx, tx, sessionID, id); err != nil {
+				return err
+			}
 		}
 
 		// A whole-transcript rewrite clears any boundary: keeping a stale

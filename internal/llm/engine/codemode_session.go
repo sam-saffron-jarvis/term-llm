@@ -284,6 +284,7 @@ func (s *codeModeSessions) finished(a *codeModeAsyncCell) {
 		<-a.capability.Done()
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		defer s.engine.finishSessionWork(a.sessionID)
 		owner := s.sessions[a.sessionID]
 		if owner != a.owner {
 			return
@@ -646,6 +647,11 @@ func (s *codeModeSessions) exec(ctx context.Context, code string, yield time.Dur
 		cancel()
 		return engineClosedResult(), nil
 	}
+	if s.engine.SessionWorkSettling(sessionID) {
+		s.mu.Unlock()
+		cancel()
+		return core.CodeModeCallResult{Status: "busy", Error: ErrSessionWorkSettling.Error(), ErrorCode: "session_work_settling", IsError: true}, nil
+	}
 	owner := s.ownerLocked(sessionID)
 	if len(owner.live) >= codemode.MaxLiveCells {
 		ids := liveIDs(owner)
@@ -691,6 +697,10 @@ func (s *codeModeSessions) exec(ctx context.Context, code string, yield time.Dur
 		cancel()
 		return core.CodeModeCallResult{CellID: cellID, Status: "failed", Error: err.Error(), ErrorCode: "start_failed", IsError: true}, nil
 	}
+	// Interrupt and finished both take s.mu, so neither can miss this lease.
+	s.engine.callbackMu.Lock()
+	s.engine.sessionWorkLocked(sessionID).active++
+	s.engine.callbackMu.Unlock()
 	started = true
 	s.mu.Unlock()
 	a.attachMachine(machine)
@@ -896,15 +906,17 @@ func (e *Engine) InterruptCodeModeSession(sessionID string) bool {
 	}
 	s := e.codeModeSessions
 	s.mu.Lock()
-	var cells []*codeModeAsyncCell
-	if o := s.sessions[sessionID]; o != nil {
-		for _, a := range o.live {
-			cells = append(cells, a)
-		}
+	defer s.mu.Unlock()
+	return s.interruptCellsLocked(sessionID)
+}
+
+func (s *codeModeSessions) interruptCellsLocked(sessionID string) bool {
+	owner := s.sessions[sessionID]
+	if owner == nil {
+		return false
 	}
-	s.mu.Unlock()
-	for _, a := range cells {
+	for _, a := range owner.live {
 		a.requestCancel()
 	}
-	return len(cells) > 0
+	return len(owner.live) > 0
 }

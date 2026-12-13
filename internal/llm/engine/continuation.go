@@ -92,7 +92,7 @@ func (e *Engine) suspend(req core.Request, turn int, pending []core.ToolCall, in
 
 func (e *Engine) waitActualTools() {
 	e.callbackMu.RLock()
-	done := e.steeringToolsSettled
+	done := e.toolWork.done
 	e.callbackMu.RUnlock()
 	if done != nil {
 		<-done

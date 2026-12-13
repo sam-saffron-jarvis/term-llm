@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
@@ -119,8 +120,16 @@ func (p *serveRunPersistence) appendInitialLocked(ctx context.Context) bool {
 func (p *serveRunPersistence) persistInitial(ctx context.Context, replacingExisting bool) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	run := responseRunFromContext(ctx)
+	recoverUnsent := run != nil && run.recoverUnsent
+	if recoverUnsent && (!p.persisted || p.replaceHistory) {
+		return false
+	}
 	if !p.persisted || (p.replaceHistory && replacingExisting) {
 		return true
+	}
+	if recoverUnsent || !p.appendOnlyPersisted {
+		ctx = session.WithInitialSteering(ctx, wire.ResponseClientMessageIDs(p.inputMessages), recoverUnsent)
 	}
 	if p.appendOnlyPersisted {
 		return p.appendInitialLocked(ctx)

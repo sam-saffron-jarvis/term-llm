@@ -6,7 +6,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/mcp"
 )
 
@@ -110,9 +109,11 @@ func (m *Model) handleStreamingSend() (tea.Model, tea.Cmd) {
 		m.setTextareaValue(strings.TrimSuffix(raw, "\\") + "\n")
 		return m, nil
 	}
-	if action, ok := engine.ClassifyInterruptImmediate(raw); ok && action == engine.InterruptCancel {
-		m.applyInterruptActionWithParts(m.nextPendingSteeringID(), core.Part{Type: core.PartText, Text: raw}, m.imagePartList(), action)
-		return m, nil
+	if isChatStopCommand(raw) {
+		return m.executeChatStop(raw)
+	}
+	if m.chatTransitionBusy() || m.isStreamCancelRequested() {
+		return m.showFooterWarning("Wait for the interruption to settle before sending.")
 	}
 	if strings.HasPrefix(raw, "/") {
 		if updated, cmd, handled := m.handleStreamingSkillCommand(raw); handled {
@@ -154,7 +155,7 @@ func (m *Model) handleStreamingSend() (tea.Model, tea.Cmd) {
 	m.pasteChunks = nil
 
 	steeringID := m.nextPendingSteeringID()
-	m.applyInterruptActionWithParts(steeringID, core.UserPromptPart(raw, content), parts, engine.InterruptSteer)
+	m.queueSteering(steeringID, core.UserPromptPart(raw, content), parts)
 	return m, nil
 }
 
@@ -272,6 +273,13 @@ func (m *Model) handleIdleTabKey() (tea.Model, tea.Cmd) {
 func (m *Model) handleIdleSend() (tea.Model, tea.Cmd) {
 	rawInput := m.textarea.Value()
 	content := strings.TrimSpace(rawInput)
+
+	if isChatStopCommand(content) {
+		return m.executeChatStop(content)
+	}
+	if m.chatTransitionBusy() {
+		return m.showFooterWarning("Wait for the interruption to settle before sending.")
+	}
 
 	if m.directShellRun != nil {
 		return m.showFooterWarning("Wait for the shell command to finish or press Esc to cancel it.")

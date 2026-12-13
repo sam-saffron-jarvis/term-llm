@@ -137,7 +137,7 @@ func TestChatUserCommandStatusValidationAndSharedSelection(t *testing.T) {
 func TestChatSteeringKeepsAdmissionAuthorAfterSwitch(t *testing.T) {
 	m, store, _ := newTurnLeaseTestModelWithHistory(t, false)
 	_, _ = m.ExecuteCommand("/user first user")
-	m.applyInterruptAction("guidance", "please check", engine.InterruptSteer)
+	queueSteeringText(m, "guidance", "please check")
 	pending := m.engine.ListPendingSteering()
 	if len(pending) != 1 || pending[0].Message.AuthorID != "first user" {
 		t.Fatalf("queued=%+v", pending)

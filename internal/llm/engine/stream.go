@@ -15,7 +15,23 @@ import (
 )
 
 // Stream returns a stream, applying external tools when needed.
-func (e *Engine) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
+func (e *Engine) Stream(ctx context.Context, req core.Request) (_ core.Stream, streamErr error) {
+	sessionID := req.SessionID
+	if req.Resume != nil && req.Resume.Request.SessionID != "" {
+		sessionID = req.Resume.Request.SessionID
+	}
+	if sessionID == "" {
+		sessionID = core.SessionIDFromContext(ctx)
+	}
+	if !e.tryStartSessionWork(sessionID) {
+		return nil, ErrSessionWorkSettling
+	}
+	done := func() { e.finishSessionWork(sessionID) }
+	defer func() {
+		if streamErr != nil {
+			done()
+		}
+	}()
 	ctx = hideInheritedPersistentClock(ctx)
 	req, err := e.restoreStreamRequest(req)
 	if err != nil {
@@ -121,7 +137,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (core.Stream, err
 	useLoop := req.Persistent != nil || restart.CurrentTask(ctx) != nil || req.Resume != nil || (caps.ToolCalls && (len(req.Tools) > 0 || planner != nil || e.providerSupportsImmediateInterruption()))
 
 	if useLoop {
-		return e.startLoopStream(ctx, req, persistentProvider)
+		return e.startLoopStream(ctx, req, persistentProvider, done)
 	}
 
 	// 3. Simple stream (no tools or no provider support for tools). Model output is
@@ -136,7 +152,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (core.Stream, err
 		debugReq := e.prepareProviderRequest(req)
 		e.debugLogger.LogRequest(e.provider.Name(), req.Model, debugReq)
 	}
-	stream := corestream.New(ctx, func(ctx context.Context, send corestream.Sender) error {
+	stream := newSessionWorkStream(ctx, done, func(ctx context.Context, send corestream.Sender) error {
 		return e.runSimpleScratchpad(ctx, req, send)
 	})
 	stream = wrapLoggingStream(stream, e.provider.Name(), req.Model)
@@ -150,7 +166,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (core.Stream, err
 	return stream, nil
 }
 
-func (e *Engine) startLoopStream(ctx context.Context, req core.Request, provider core.PersistentProvider) (core.Stream, error) {
+func (e *Engine) startLoopStream(ctx context.Context, req core.Request, provider core.PersistentProvider, done func()) (core.Stream, error) {
 	if req.Persistent != nil {
 		if err := req.Persistent.Claim(); err != nil {
 			return nil, err
@@ -162,7 +178,7 @@ func (e *Engine) startLoopStream(ctx context.Context, req core.Request, provider
 		// Tools read this for session-scoped concerns like file-change tracking.
 		ctx = core.ContextWithSessionID(ctx, req.SessionID)
 	}
-	stream := corestream.New(ctx, func(ctx context.Context, send corestream.Sender) error {
+	stream := newSessionWorkStream(ctx, done, func(ctx context.Context, send corestream.Sender) error {
 		if provider != nil {
 			return e.runPersistent(ctx, req, send, provider.PersistentLocalClock())
 		}

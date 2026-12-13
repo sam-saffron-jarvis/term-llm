@@ -490,13 +490,13 @@ Supported actions are `set`, `edit`, `pause`, `resume`, and `clear`. `GET /ui/v1
 
 ## Steering a running response
 
-While a response is running, pressing Enter queues **steering** for the next safe boundary rather than starting a separate turn, and the composer label changes to **Steer conversation…**. Accepted messages appear as pending rows that can be removed before they are consumed, and they are delivered in the order they were accepted. The same interaction is available in terminal chat; see [Steering a running conversation](/guides/usage/#steering-a-running-conversation).
+During a response, **Enter** queues guidance for the next safe boundary. Accepted messages appear in order. Use **Remove** to withdraw one before consumption. See also [terminal steering](/guides/usage/#steering-a-running-conversation).
 
-Each pending message carries a **Steer now** button beside **Remove**. When several are queued, a single **Steer all now** button appears beside the last accepted message. There is no steering button in the main composer controls, and the button is hidden when the feature is unavailable for the current run. **Steer now** captures every accepted, unconsumed message, interrupts the running response, waits for its persistence and execution to settle, and starts one replacement run with separate user rows and the original message identities. Unsent text and attachments remain in the composer.
+**Steer now** (or **Steer all now**) interrupts the conversation, waits for execution and persistence to settle, then starts one replacement with every accepted, unconsumed message in order. This works from the first web turn. It requires a stateful run accepting guidance and durable storage, not a specific provider.
 
-**Steer now is not Stop.** It requests the same cancellation Stop does, waits for the source run to settle, then continues through the normal conversation path, so it works across HTTP, WebSocket, and CLI/ACP providers with no provider allowlist and no separate resume API. The run must be stateful and able to accept queued guidance, and the server requires durable storage for it.
+**Stop** interrupts without restarting, even during a handoff. Both controls pause the goal, interrupt tools, detached scripts and child agents, and suppress automatic wakes from earlier turns. Independent jobs continue. Cancellation cannot undo completed effects or confirm remote termination. A cancelled tool result does not prove execution finished: new work must wait for actual settlement. If settlement times out, the replacement stays blocked even after the tool exits.
 
-Running a foreground tool does not disable it. Cancellation is requested first, and the replacement waits for the tool to actually finish: a synthesized cancellation result is not evidence that an abandoned tool stopped, and nothing is force-killed. If settlement times out or persistence is uncertain, automatic continuation is blocked and the queued guidance is retained rather than lost. Cancellation does not undo shell commands or stop independent background jobs.
+Stopped or blocked guidance appears under **Unsent steering**, separate from your draft and attachments. **Recover** previews it; **Send recovered** explicitly sends it. **Discard** removes it. Your next ordinary Enter never sends it automatically.
 
 Job notifications keep their original message identity and explicit `job_notification` origin. A queue containing only notifications does not enable user-triggered **Steer now**; an admitted mixed queue transfers the whole batch.
 
@@ -941,9 +941,11 @@ Canonical clients send `X-Term-LLM-Steering-Protocol: 1`; the canonical steering
 | `DELETE /v1/sessions/:id/steering/:id` | Remove pending guidance. Owned or already-committed input is not removable. |
 | `POST /v1/sessions/:id/steering/rush` | Steer now: `{request_id, expected_response_id, expected_run_epoch}`, with no draft text. |
 | `GET /v1/sessions/:id/steering/rush/:request_id` | Authoritative operation state and recovery payload. |
-| `POST /v1/sessions/:id/steering/rush/:request_id/cancel` | Stop the handoff or replacement, retaining unconsumed guidance. |
+| `POST /v1/sessions/:id/steering/rush/:request_id/cancel` | Stop the handoff or replacement. |
+| `POST /v1/sessions/:id/stop` | Send `expected_response_id`, `expected_run_epoch` and optionally `rush_id` (even before admission), or `{}` for idle background work. |
+| `GET`, `DELETE /v1/sessions/:id/steering/unsent/:id` | Preview or discard an unsent message. |
 
-The wire paths say `rush`; the control the interface presents is **Steer now**.
+Session state includes `stopping`, `can_stop_background` and `unsent_steering`. **Send recovered** uses `recover_unsent: true` with the original `client_message_id`. Committing the message removes the unsent row atomically.
 
 Operations are session-scoped and keyed by a stable request ID, so retrying the same ID returns the same immutable operation and batch, including terminal results. HTTP acceptance is not proof of completion: poll the operation instead. After a server restart, an ambiguous operation is reported as blocked (`settlement_unknown`) rather than automatically replaying external work. Do not construct a fallback `/responses` request from steering-owned entries after a transport error.
 

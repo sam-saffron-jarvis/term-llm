@@ -1778,7 +1778,7 @@ func (s *serveServer) handleSessionByID(w http.ResponseWriter, r *http.Request) 
 		suffix = parts[1]
 	}
 
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && s.ensureResponseRuns().steeringTransition(sessionID) != nil && !strings.HasPrefix(suffix, "steering/rush") && suffix != "interrupt" {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && s.ensureResponseRuns().steeringTransition(sessionID) != nil && !strings.HasPrefix(suffix, "steering/rush") && suffix != "interrupt" && suffix != "stop" && !strings.HasPrefix(suffix, "steering/unsent/") {
 		writeOpenAIError(w, 409, "session_busy", "steering transition in progress")
 		return
 	}
@@ -1825,15 +1825,17 @@ func (s *serveServer) handleSessionInterrupt(w http.ResponseWriter, r *http.Requ
 	}
 	if transition := s.ensureResponseRuns().steeringTransition(sessionID); transition != nil {
 		if action, immediate := engine.ClassifyInterruptImmediate(req.Message); immediate && action == engine.InterruptCancel && req.Delivery != "steer" {
-			if store, ok := session.AsRushStore(s.store); ok {
-				op, err := s.cancelSteeringRush(r.Context(), store, sessionID, transition.owner.OperationID)
-				if err != nil {
-					writeOpenAIError(w, 409, "rush_conflict", err.Error())
-					return
-				}
-				writeJSON(w, 200, map[string]any{"action": "cancel", "rush": op})
+			target := stopTarget{ResponseID: req.ExpectedResponseID, Epoch: req.ExpectedRunEpoch}
+			if target.ResponseID == "" && transition.source != nil {
+				target.ResponseID, target.Epoch = transition.source.id, transition.source.runEpoch
+			}
+			_, err := s.stopConversation(r.Context(), sessionID, target)
+			if err != nil {
+				writeStopError(w, err)
 				return
 			}
+			writeJSON(w, 200, map[string]any{"action": "cancel"})
+			return
 		}
 		writeOpenAIError(w, 409, "session_busy", "steering transition in progress")
 		return
@@ -1953,25 +1955,17 @@ func (s *serveServer) handleSessionInterrupt(w http.ResponseWriter, r *http.Requ
 		writeOpenAIError(w, http.StatusConflict, "conflict_error", interruptErr.Error())
 		return
 	}
-	if action == engine.InterruptCancel && !replayed && s.store != nil {
-		goalCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), goalPersistTimeout)
-		defer cancel()
-		if sess, err := s.store.Get(goalCtx, sessionID); err == nil && sess != nil && sess.Goal != nil && sess.Goal.IsActive() {
-			goal := sess.Goal.Clone()
-			goal.Status = session.GoalStatusPaused
-			goal.PausedAt = time.Now()
-			goal.UpdatedAt = goal.PausedAt
-			goal.LastReason = "paused because the active run was stopped"
-			_ = session.UpdateGoal(goalCtx, s.store, sessionID, goal)
-		}
-	}
-
 	actionName := "steer"
-	switch action {
-	case engine.InterruptCancel:
+	if action == engine.InterruptCancel {
 		actionName = "cancel"
-	case engine.InterruptSteer:
-		actionName = "steer"
+		if !replayed && currentResponseID != "" {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), goalPersistTimeout)
+			defer cancel()
+			if _, err := s.stopConversation(ctx, sessionID, stopTarget{ResponseID: currentResponseID, Epoch: req.ExpectedRunEpoch}); err != nil {
+				writeStopError(w, err)
+				return
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"action":              actionName,
@@ -2044,20 +2038,19 @@ func (s *serveServer) handleSessionSteeringCancel(w http.ResponseWriter, r *http
 	boundary := manager.sessionBoundary(sessionID)
 	boundary.Lock()
 	defer boundary.Unlock()
-	if strings.Contains(r.URL.Path, "/steering/") {
-		active := manager.activeRunID(sessionID)
-		if active != "" {
-			expected := r.URL.Query().Get("expected_response_id")
-			epoch, err := strconv.ParseInt(r.URL.Query().Get("expected_run_epoch"), 10, 64)
-			if expected == "" || err != nil || epoch <= 0 {
-				writeOpenAIError(w, 400, "invalid_request_error", "expected response and positive run epoch are required")
-				return
-			}
-			run, ok := manager.get(active)
-			if !ok || active != expected || run.runEpoch != epoch {
-				writeOpenAIError(w, 409, "response_owner_conflict", "active response changed")
-				return
-			}
+	active := manager.activeRunID(sessionID)
+	versioned := strings.Contains(r.URL.Path, "/steering/") && active != ""
+	if versioned {
+		expected := r.URL.Query().Get("expected_response_id")
+		epoch, err := strconv.ParseInt(r.URL.Query().Get("expected_run_epoch"), 10, 64)
+		if expected == "" || err != nil || epoch <= 0 {
+			writeOpenAIError(w, 400, "invalid_request_error", "expected response and positive run epoch are required")
+			return
+		}
+		run, ok := manager.get(active)
+		if !ok || active != expected || run.runEpoch != epoch {
+			writeOpenAIError(w, 409, "response_owner_conflict", "active response changed")
+			return
 		}
 	}
 
@@ -2066,42 +2059,20 @@ func (s *serveServer) handleSessionSteeringCancel(w http.ResponseWriter, r *http
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "steering id is required")
 		return
 	}
+	var rt *serveRuntime
 	if s.sessionMgr != nil {
-		if rt, ok := s.sessionMgr.Get(sessionID); ok && rt != nil && rt.engine != nil {
-			cancelled, err := rt.cancelPendingSteering(r.Context(), sessionID, steeringID)
-			if err != nil {
-				writeOpenAIError(w, http.StatusInternalServerError, "server_error", "failed to cancel pending steering")
-				return
-			}
-			if !cancelled {
-				writeOpenAIError(w, http.StatusConflict, "conflict_error", "steering is not queued or has already been committed")
-				return
-			}
-			s.publishEvent(serveEventInput{Type: serveEventSessionRuntimeChanged, SessionID: sessionID, Reason: "steering_cancelled"})
-			writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "steering_id": steeringID})
-			return
-		}
+		rt, _ = s.sessionMgr.Get(sessionID)
 	}
-
-	cancelled := false
-	if pendingStore, ok := session.AsPendingSteeringStore(s.store); ok {
-		entries, err := pendingStore.ListPendingSteering(r.Context(), sessionID)
-		if err != nil {
-			writeOpenAIError(w, http.StatusInternalServerError, "server_error", "failed to read pending steering")
-			return
-		}
-		for _, entry := range entries {
-			if entry.ID == steeringID && entry.OwnerKind == "" {
-				cancelled = true
-				break
-			}
-		}
-		if cancelled {
-			if err := pendingStore.DeletePendingSteering(r.Context(), sessionID, steeringID); err != nil {
-				writeOpenAIError(w, http.StatusInternalServerError, "server_error", "failed to cancel pending steering")
-				return
-			}
-		}
+	var cancelled bool
+	var err error
+	if rt != nil && rt.engine != nil {
+		cancelled, err = rt.cancelPendingSteering(r.Context(), sessionID, steeringID, versioned)
+	} else {
+		cancelled, err = removeIdleSteering(r.Context(), s.store, sessionID, steeringID)
+	}
+	if err != nil {
+		writeOpenAIError(w, 500, "server_error", "failed to cancel pending steering")
+		return
 	}
 	if !cancelled {
 		writeOpenAIError(w, http.StatusConflict, "conflict_error", "steering is not queued or has already been committed")

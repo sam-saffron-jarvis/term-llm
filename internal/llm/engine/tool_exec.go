@@ -148,7 +148,8 @@ func (e *Engine) executeToolWithCancellation(ctx context.Context, tool core.Tool
 	if err != nil {
 		return core.ToolOutput{}, err, nil
 	}
-	if err := e.beginSteeringTool(ctx); err != nil {
+	done, err := e.beginToolWork(ctx, false)
+	if err != nil {
 		release()
 		return core.ToolOutput{}, err, nil
 	}
@@ -157,7 +158,7 @@ func (e *Engine) executeToolWithCancellation(ctx context.Context, tool core.Tool
 	if cooperative {
 		delivery, _ := ctx.Value(scriptDeliveryKey{}).(*scriptDelivery)
 		if err := startScriptDelivery(ctx, delivery); err != nil {
-			e.actualSteeringToolDone()
+			done()
 			release()
 			return core.ToolOutput{}, err, nil
 		}
@@ -176,11 +177,11 @@ func (e *Engine) executeToolWithCancellation(ctx context.Context, tool core.Tool
 		defer func() {
 			results <- result
 		}()
+		defer done()
+		defer release()
 		if lease != nil {
 			defer lease.done()
 		}
-		defer release()
-		defer e.actualSteeringToolDone()
 		defer func() {
 			if r := recover(); r != nil {
 				result.panicValue = r

@@ -6029,15 +6029,13 @@ describe('Preact-owned chat surfaces', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('id', 'stopBtn');
   });
 
-  it('ignores a Stop click that lands within a double-click of Send', async () => {
+  it('honors a Stop click immediately after the send slot changes', async () => {
     const store = createStore();
     const cancel = vi.spyOn(store, 'cancel').mockResolvedValue();
     // Steering clears the draft, which turns the slot into Stop under the cursor.
     vi.spyOn(store, 'steer').mockImplementation(async () => {
       store.prompt.value = '';
     });
-    let now = 1_000;
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
     store.runs.value = {
       s1: initialProjection({
         responseId: 'r1',
@@ -6059,16 +6057,99 @@ describe('Preact-owned chat surfaces', () => {
       await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'change course');
       await userEvent.click(screen.getByRole('button', { name: 'Steer' }));
 
-      now += 200;
-      await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
-      expect(cancel).not.toHaveBeenCalled();
-
-      now += 400;
       await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
       expect(cancel).toHaveBeenCalledOnce();
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('recovers older unsent guidance separately, with attachments and no automatic send', async ({
+    onTestFinished,
+  }) => {
+    const store = createStore();
+    onTestFinished(() => store.dispose());
+    store.prompt.value = 'unfinished newer draft';
+    const attachments = [
+      { id: 'new-file', name: 'new.txt', type: 'text/plain', dataURL: 'data:text/plain,hello' },
+    ];
+    store.attachments.value = attachments;
+    const content = [
+      { type: 'input_upload', upload_id: 'saved-upload' },
+      { type: 'input_text', text: 'saved guidance' },
+    ];
+    store.endpoints.recoverUnsent = vi.fn(async () => ({ text: 'saved guidance', content }));
+    store.endpoints.discardUnsent = vi.fn(async () => undefined);
+    const send = vi.spyOn(store, 'send').mockResolvedValue();
+    store.runEngine.reconcilePendingSteering('s1', {
+      unsent_steering: [
+        {
+          id: 'older',
+          text: 'saved guidance',
+          attachment_summary: 'one file',
+          origin: 'web',
+          status: 'unsent',
+        },
+        { id: 'discard', text: 'not needed', origin: 'web', status: 'unsent' },
+      ],
+    });
+    render(
+      <StoreContext.Provider value={store}>
+        <Composer />
+      </StoreContext.Provider>,
+    );
+    const panel = await screen.findByRole('region', { name: 'Unsent steering' });
+    expect(within(panel).getByText('one file')).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+    expect(store.endpoints.recoverUnsent).not.toHaveBeenCalled();
+    await userEvent.click(within(panel).getAllByRole('button', { name: 'Recover' })[0]);
+    expect(store.endpoints.recoverUnsent).toHaveBeenCalledExactlyOnceWith('s1', 'older');
+    expect(send).not.toHaveBeenCalled();
+    expect(store.endpoints.discardUnsent).not.toHaveBeenCalled();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Send recovered' }));
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        inputText: '',
+        contentParts: content,
+        recoveredSteeringId: 'older',
+        preserveComposer: true,
+      }),
+    );
+    expect(store.prompt.value).toBe('unfinished newer draft');
+    expect(store.attachments.value).toEqual(attachments);
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Discard unsent steering: not needed' }),
+    );
+    expect(store.endpoints.discardUnsent).toHaveBeenCalledExactlyOnceWith('s1', 'discard');
+  });
+
+  it('uses Escape to request Stop when steering has not been acknowledged', async ({
+    onTestFinished,
+  }) => {
+    const store = createStore();
+    onTestFinished(() => store.dispose());
+    store.runs.value = {
+      s1: initialProjection({
+        responseId: 'r1',
+        sessionId: 's1',
+        epoch: 1,
+        status: 'streaming',
+        lastSequence: 1,
+        startedRev: 0,
+        reconnects: 0,
+      }),
+    };
+    store.steering.value = [{ id: 'waiting', sessionId: 's1', content: 'held', state: 'sending' }];
+    const cancel = vi.spyOn(store, 'cancel').mockResolvedValue();
+    const rush = vi.spyOn(store, 'rush').mockResolvedValue();
+    render(
+      <StoreContext.Provider value={store}>
+        <Composer />
+      </StoreContext.Provider>,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message' }), { key: 'Escape' });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(rush).not.toHaveBeenCalled();
   });
 
   it('requires an explicit prompt for each Persistent submission', async ({ onTestFinished }) => {

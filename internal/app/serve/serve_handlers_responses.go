@@ -78,10 +78,6 @@ func prepareResponseClientMessageIDs(messages []core.Message, requestID string, 
 	return wire.PrepareResponseClientMessageIDs(messages, requestID, firstParty)
 }
 
-func responseClientMessageIDs(messages []core.Message) []string {
-	return wire.ResponseClientMessageIDs(messages)
-}
-
 func (s *serveServer) handleResponses(w http.ResponseWriter, r *http.Request) {
 	// Linked retries with an old instance may only read a durable receipt.
 	// All mutations, and all ordinary requests, keep the existing fence.
@@ -179,6 +175,10 @@ type resolvedResponsesSession struct {
 func (s *serveServer) validateResponsesAdmissionRequest(w http.ResponseWriter, r *http.Request, ctx context.Context, req *responsesCreateRequest, inputMessages []core.Message, replaceHistory *bool) (bool, bool, bool) {
 	clientMessageID := strings.TrimSpace(req.ClientMessageID)
 	firstParty := isFirstPartyUIResponseRequest(r)
+	if _, supported := session.AsUnsentSteeringStore(s.store); req.RecoverUnsent && (!supported || !firstParty || !req.Stream || req.Branch || strings.TrimSpace(req.PreviousResponseID) == "" || len(inputMessages) != 1 || inputMessages[0].Role != core.RoleUser) {
+		writeOpenAIError(w, 400, "invalid_request_error", "recover_unsent requires one streaming Web UI message in an existing conversation")
+		return false, false, true
+	}
 	if req.Persistent && (len(inputMessages) != 1 || inputMessages[0].Role != core.RoleUser || req.Branch || req.Reasoning != nil || strings.TrimSpace(req.ReasoningEffort) != "" || req.MultiAgent != nil || len(req.Truncation) > 0) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "persistent requires one new user message without branching, fixed reasoning, multi-agent or truncation options")
 		return false, false, true
@@ -479,7 +479,7 @@ func (s *serveServer) validateRuntimePreviousResponse(w http.ResponseWriter, ctx
 }
 
 func (s *serveServer) prepareResolvedResponseAdmission(w http.ResponseWriter, r *http.Request, ctx context.Context, rr resolvedResponsesRequest, inputMessages []core.Message, sessionID, idempotencyScope, idempotencyKey string) (_ serveWorkspaceBinding, _ func(), stop bool) {
-	if isFirstPartyUIResponseRequest(r) && len(responseClientMessageIDs(inputMessages)) == 0 {
+	if isFirstPartyUIResponseRequest(r) && len(wire.ResponseClientMessageIDs(inputMessages)) == 0 {
 		assignFinalResponseClientMessageID(inputMessages, rr.req.ClientMessageID)
 	}
 	release, err := s.claimResponsePreparation(ctx, rr, sessionID, idempotencyScope, idempotencyKey)
@@ -689,7 +689,7 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 		modelSwapExec.plan.requestedReasoningMode = reasoningMode
 	}
 	var claimErr error
-	followUpClaims, claimErr = s.claimUIFollowUp(ctx, isFirstPartyUIResponseRequest(r), followUpOwner, followUpOwnerStateful, sessionID, inputMessages)
+	followUpClaims, claimErr = s.claimUIFollowUp(ctx, isFirstPartyUIResponseRequest(r), req.RecoverUnsent, followUpOwner, followUpOwnerStateful, sessionID, inputMessages)
 	if claimErr != nil {
 		if modelSwapExec != nil {
 			modelSwapExec.markRolledBack()
@@ -797,12 +797,35 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 			claimsTransferred = true
 		}
 		if rr.uiStream && stateful {
-			s.streamUIResponses(w, r, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, previousResponseID, resetResponseIDsOnSuccess, modelSwapExec, runIdempotencyKey, rr.idempotencyScope, rr.requestFingerprint, claimsDone, releaseAdmission)
-		} else {
-			started := s.streamResponses(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, previousResponseID, resetResponseIDsOnSuccess, modelSwapExec, runIdempotencyKey, rr.idempotencyScope, rr.requestFingerprint, rr.firstParty, claimsDone, releaseAdmission)
-			if !stateful && started {
-				cleanupRuntime = false
+			if selected := ProcessSessionInputs().Ready(s.store, sessionID); selected != nil && runtime.selectedSessionInputs() != selected {
+				if claimsDone != nil {
+					claimsDone()
+				}
+				writeOpenAIError(w, http.StatusConflict, "conflict_error", "session runtime changed before admission")
+				return
 			}
+		}
+		ctx, runner, closeForeground := s.typedForegroundClientToolRunner(ctx, runtime, llmReq.Tools, rr.firstParty)
+		defer closeForeground()
+		turn := s.notifications.TurnAdmission(s, ctx, inputMessages, previousResponseID)
+		started := s.streamResponseRun(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, startResponseRunOptions{
+			clientToolRunner:          runner,
+			previousResponseID:        previousResponseID,
+			uiSession:                 rr.uiStream && stateful,
+			firstParty:                rr.firstParty,
+			recoverUnsent:             req.RecoverUnsent,
+			resetResponseIDsOnSuccess: resetResponseIDsOnSuccess,
+			modelSwap:                 modelSwapExec,
+			idempotencyKey:            runIdempotencyKey,
+			idempotencyScope:          rr.idempotencyScope,
+			requestFingerprint:        rr.requestFingerprint,
+			notificationTurn:          turn,
+			startsActiveTurn:          turn != nil && turn.Human,
+			onDone:                    claimsDone,
+			onAdmissionDone:           releaseAdmission,
+		})
+		if !stateful && started {
+			cleanupRuntime = false
 		}
 		return
 	}
@@ -973,23 +996,4 @@ func responseServerTools(runtime *serveRuntime, requested map[string]bool, inclu
 
 func appendResponsePassthroughTools(serverTools []core.ToolSpec, passthroughTools []core.ToolSpec, toolMap map[string]string) []core.ToolSpec {
 	return wire.AppendResponsePassthroughTools(serverTools, passthroughTools, toolMap)
-}
-
-func (s *serveServer) streamResponses(ctx context.Context, w http.ResponseWriter, runtime *serveRuntime, stateful bool, replaceHistory bool, inputMessages []core.Message, llmReq core.Request, sessionID string, previousResponseID string, resetResponseIDsOnSuccess bool, modelSwap *responseModelSwapExecution, idempotencyKey, idempotencyScope, requestFingerprint string, firstParty bool, onDone, onAdmissionDone func()) bool {
-	ctx, runner, closeForeground := s.typedForegroundClientToolRunner(ctx, runtime, llmReq.Tools, firstParty)
-	defer closeForeground()
-	turn := s.notifications.TurnAdmission(s, ctx, inputMessages, previousResponseID)
-	return s.streamResponseRun(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, startResponseRunOptions{
-		clientToolRunner:          runner,
-		previousResponseID:        previousResponseID,
-		resetResponseIDsOnSuccess: resetResponseIDsOnSuccess,
-		modelSwap:                 modelSwap,
-		idempotencyKey:            idempotencyKey,
-		idempotencyScope:          idempotencyScope,
-		requestFingerprint:        requestFingerprint,
-		notificationTurn:          turn,
-		startsActiveTurn:          turn != nil && turn.Human, // Ordinary chat messages take this path, not the branch stream.
-		onDone:                    onDone,
-		onAdmissionDone:           onAdmissionDone,
-	})
 }

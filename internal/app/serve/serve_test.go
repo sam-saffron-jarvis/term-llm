@@ -3406,7 +3406,7 @@ func TestInterruptMessageSerializesPersistenceWithCancellation(t *testing.T) {
 	<-persistStarted
 	cancelled := make(chan bool, 1)
 	go func() {
-		ok, err := rt.cancelPendingSteering(context.Background(), "session", "race-1")
+		ok, err := rt.cancelPendingSteering(context.Background(), "session", "race-1", false)
 		cancelled <- ok && err == nil
 	}()
 	select {
@@ -3483,7 +3483,9 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 		t.Fatalf("queue abandoned steering: %v", err)
 	}
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Second)
-	rt.discardPendingSteering(cleanupCtx, sessionID)
+	if err := rt.parkPendingSteering(cleanupCtx, sessionID); err != nil {
+		t.Fatal(err)
+	}
 	cleanupCancel()
 	entries, err = pendingStore.ListPendingSteering(context.Background(), sessionID)
 	if err != nil || len(entries) != 0 {

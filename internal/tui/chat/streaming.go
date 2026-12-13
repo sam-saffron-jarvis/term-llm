@@ -487,6 +487,9 @@ func (m *Model) conversationMessages() []core.Message {
 // reaches startStream must not linger as a running row, so a displaced claim is
 // released.
 func (m *Model) claimPendingTurnLease() error {
+	if m.chatTransitionBusy() {
+		return errors.New("previous work has not settled after interruption")
+	}
 	lease, err := m.acquireTurnLease(m.rootContext(), m.SessionID())
 	if err != nil {
 		return err
@@ -529,6 +532,10 @@ func (m *Model) sendUserTurn(content string, persistent *core.PersistentTurn) (t
 	// already changed, leaves the composer and the session untouched.
 	if err := m.claimPendingTurnLease(); err != nil {
 		return m.showFooterWarning(turnLeaseRefusal(err))
+	}
+	if m.store == nil && len(m.pendingSteering) != 0 && !m.streaming {
+		m.processUnsent().Keep(m.SessionID(), m.drainPendingSteering())
+		m.clearPendingSteering()
 	}
 	var preSendCmds []tea.Cmd
 	if cmd := m.applyPendingStreamModelSwitch(); cmd != nil {
@@ -774,8 +781,21 @@ func (m *Model) startStream(content string) tea.Cmd {
 
 func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persistent *core.PersistentTurn) tea.Cmd {
 	continuation := m.reloadContinuation
+	if m.chatTurnStopped() {
+		continuation = nil
+	}
 	m.reloadContinuation = nil
 	steeringOperationID := m.steeringHandoff
+	sessionID := m.SessionID()
+	fail := func(generation uint64, err error) tea.Msg {
+		if steeringOperationID != "" {
+			if coordinator := m.mainRunManager.steeringCoordinator(sessionID); coordinator != nil && coordinator.ID == steeringOperationID {
+				coordinator.Cancel()
+			}
+			return steeringStartFailedMsg{generation: generation, operationID: steeringOperationID, err: err}
+		}
+		return streamEventMsg{event: ui.ErrorEvent(err), generation: generation}
+	}
 	runID := "tui-run-" + session.NewID()
 	if steeringOperationID != "" {
 		runID = "tui-rush-" + steeringOperationID
@@ -787,11 +807,11 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 		ctx, release, err = restart.Default.Activity(ctx)
 		if err != nil {
 			m.releaseTurnLease(m.pendingTurnLease.Swap(nil), session.ResponseRunCancelled)
-			return func() tea.Msg { return streamEventMsg{event: ui.ErrorEvent(err), generation: m.streamGeneration} }
+			msg := fail(m.streamGeneration, err)
+			return func() tea.Msg { return msg }
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	sessionID := m.SessionID()
 	m.streamGeneration++
 	m.discardPendingCompactionsBeforeGeneration(m.streamGeneration)
 	streamGeneration := m.streamGeneration
@@ -812,7 +832,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 		defer release()
 		lease, err := m.claimStreamTurnLease(ctx, sessionID)
 		if err != nil {
-			return streamEventMsg{event: ui.ErrorEvent(fmt.Errorf("%s: %w", turnLeaseRefusal(err), err)), generation: streamGeneration}
+			return fail(streamGeneration, fmt.Errorf("%s: %w", turnLeaseRefusal(err), err))
 		}
 		// Mark session as active when starting a new stream
 		if m.store != nil && m.sess != nil {
@@ -1006,10 +1026,11 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 		if m.mainRunManager != nil {
 			if err := ctx.Err(); err != nil && (barrier == nil || !explicitStop.Load()) {
 				m.releaseTurnLease(lease, session.ResponseRunCancelled)
-				return streamEventMsg{event: ui.ErrorEvent(err), generation: streamGeneration}
+				return fail(streamGeneration, err)
 			}
-			runSessionID := req.SessionID
+			runSessionID, runEngine := req.SessionID, m.engine
 			snapshot, err := m.mainRunManager.Start(runSessionID, MainRunExecution{
+				Engine:              runEngine,
 				Reloadable:          m.reloadEnabled,
 				AgentBarrier:        barrier != nil,
 				UserStop:            explicitStop,
@@ -1068,21 +1089,15 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 						emit(event)
 					}
 					<-done
+					// Keep the durable turn lease renewed while interrupted work settles.
+					if explicitStop.Load() {
+						_ = runpkg.InterruptConversation(runEngine, runSessionID, nil)(settleCtx)
+					}
 					return agentbarrier.Complete(runCtx, settleCtx, m.mainRunManager.ctx, session.AsAgentRunDeliveryStore(m.store), explicitStop, barrier.offeredEvents(), runErr)
 				},
 				Finalize: func(runErr error) { m.finalizeMainRunTurn(lease, runSessionID, runErr) },
 				QueueSteering: func(steering engine.QueuedSteering) engine.SteeringQueueStatus {
-					steering.Message.ClientMessageID = steering.ID
-					if store, ok := session.AsPendingSteeringStore(m.store); ok {
-						persistCtx, persistCancel := context.WithTimeout(context.Background(), 4*time.Second)
-						err := store.SavePendingSteering(persistCtx, session.PendingSteering{SessionID: runSessionID, ID: steering.ID, Message: steering.Message, DisplayText: steering.DisplayText, Origin: steering.Origin, AttachmentSummary: core.MessageAttachmentSummary(steering.Message)})
-						persistCancel()
-						if err != nil {
-							return engine.SteeringQueueRunFinished
-						}
-					}
-					_, status := m.engine.QueueSteeringWithStatus(steering)
-					return status
+					return agentbarrier.QueueSteering(runEngine, m.store, runSessionID, steering)
 				},
 				CancelSteering: func(id string) bool {
 					if store, ok := session.AsPendingSteeringStore(m.store); ok {
@@ -1092,13 +1107,10 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 							return false
 						}
 					}
-					return m.engine.CancelSteering(id)
+					return runEngine.CancelSteering(id)
 				},
-				DiscardSteering: func() {
-					m.engine.DiscardPendingSteering()
-				},
-				ListSteering:    m.engine.ListPendingSteering,
-				DrainSteering:   m.engine.DrainSteering,
+				ListSteering:    runEngine.ListPendingSteering,
+				DrainSteering:   runEngine.DrainSteering,
 				AnchorMessageID: m.activeBranchAnchorID,
 				Boundary:        boundary,
 			})
@@ -1106,10 +1118,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 				cancel()
 				// A rejected start never reaches Finalize, so the claim is released here.
 				m.releaseTurnLease(lease, session.ResponseRunCancelled)
-				if steeringOperationID != "" {
-					return steeringStartFailedMsg{generation: streamGeneration, operationID: steeringOperationID, err: err}
-				}
-				return streamEventMsg{event: ui.ErrorEvent(err), generation: streamGeneration}
+				return fail(streamGeneration, err)
 			}
 			cancel()
 			return mainRunStartedMsg{sessionID: runSessionID, runID: snapshot.RunID, generation: streamGeneration}

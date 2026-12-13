@@ -1474,6 +1474,209 @@ describe('AppStore compatibility behavior', () => {
     await stopping;
   });
 
+  it('stops only the new response if clicked before admission returns an ID', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [{ ...session(), lastResponseId: 'previous' }];
+    store.activeSessionId.value = 's1';
+    store.draftActive.value = false;
+    const admission = deferred<Response>();
+    store.endpoints.createResponse = vi.fn(() => admission.promise);
+    store.endpoints.cancelResponse = vi.fn(async () => ({ status: 'cancelling' }));
+    store.endpoints.sessionState = vi.fn(async () => ({ stopping: false }));
+    store.prompt.value = 'new input';
+    const sending = store.send();
+    await vi.waitFor(() => expect(store.canStop.value).toBe(true));
+    await store.cancel();
+    expect(store.endpoints.cancelResponse).not.toHaveBeenCalled();
+    expect(store.sendBlocked.value).toBe(true);
+    admission.resolve(
+      new Response('held', { headers: { 'x-response-id': 'new', 'x-session-id': 's1' } }),
+    );
+    await sending;
+    expect(store.endpoints.cancelResponse).toHaveBeenCalledExactlyOnceWith('new');
+  });
+
+  it('stops detached work when a lost admission receipt is resolved by the transcript', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [session()];
+    store.activeSessionId.value = 's1';
+    store.endpoints.stopSession = vi.fn(async () => ({ status: 'cancelling' as const }));
+    store.endpoints.sessionState = vi.fn(async () => ({
+      active_run: false,
+      can_stop_background: true,
+    }));
+    const id = 'lost';
+    store.runEngine.trackIntent('s1', {
+      id,
+      clientMessageId: id,
+      content: 'detach',
+      created: 0,
+      state: 'unconfirmed',
+    });
+    store.runEngine.stops.value = {
+      s1: { phase: 'unconfirmed', clientMessageId: id, responseId: 'pending_lost' },
+    };
+    store.runEngine.retireCommittedIntents('s1', [
+      { id, role: 'user', content: 'detach', clientMessageId: id, created: 0 },
+    ]);
+    await vi.waitFor(() =>
+      expect(store.endpoints.stopSession).toHaveBeenCalledExactlyOnceWith('s1', {}),
+    );
+  });
+
+  it('orders Stop against a provisional rush and does not follow a stale replacement reply', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [{ ...session(), activeResponseId: 'source', activeRun: true }];
+    store.activeSessionId.value = 's1';
+    store.runs.value = {
+      s1: initialProjection({
+        responseId: 'source',
+        sessionId: 's1',
+        epoch: 12,
+        status: 'streaming',
+        lastSequence: 1,
+        startedRev: 0,
+        reconnects: 0,
+      }),
+    };
+    store.steeringCapabilities.value = { s1: { can_rush: true, protocol: 1 } };
+    store.steering.value = [
+      { id: 'guidance', sessionId: 's1', content: 'guidance', state: 'pending' },
+    ];
+    const acknowledgement = deferred<import('../domain/steering').RushOperation>();
+    store.endpoints.rush = vi.fn(() => acknowledgement.promise);
+    store.endpoints.stopSession = vi.fn(async () => ({ status: 'cancelling' as const }));
+    store.endpoints.cancelResponse = vi.fn();
+    store.endpoints.response = vi.fn();
+    store.endpoints.sessionState = vi.fn(async () => ({
+      stopping: false,
+      pending_steering: [],
+      unsent_steering: [
+        { id: 'guidance', text: 'saved guidance', origin: 'web', status: 'unsent' },
+      ],
+    }));
+    const rushing = store.rush();
+    await vi.waitFor(() => expect(store.endpoints.rush).toHaveBeenCalledOnce());
+    const provisional = store.activeRush.peek()!;
+    await store.cancel();
+    expect(store.endpoints.stopSession).toHaveBeenCalledExactlyOnceWith('s1', {
+      expected_response_id: 'source',
+      expected_run_epoch: 12,
+      rush_id: provisional.rush_id,
+    });
+    expect(store.endpoints.cancelResponse).not.toHaveBeenCalled();
+    acknowledgement.resolve({
+      ...provisional,
+      status: 'started',
+      revision: 2,
+      replacement_response_id: 'stale',
+    });
+    await rushing;
+    await vi.waitFor(() => expect(store.activeRush.value).toBeNull());
+    expect(store.endpoints.response).not.toHaveBeenCalledWith('stale', expect.anything());
+    expect(store.runEngine.unsentSteering.value.s1[0].text).toBe('saved guidance');
+  });
+
+  it('follows an authoritative rush replacement and retires only the queue entries the state cleared', () => {
+    const store = new AppStore(config);
+    try {
+      store.sessions.value = [session()];
+      store.activeSessionId.value = 's1';
+      const attach = vi.spyOn(store.runEngine, 'attachResponse').mockResolvedValue();
+      store.steering.value = [
+        { id: 'accepted', sessionId: 's1', content: 'first', state: 'pending' },
+        { id: 'unrelated', sessionId: 's2', content: 'elsewhere', state: 'pending' },
+      ];
+      store.runEngine.reconcilePendingSteering('s1', {
+        active_response_id: 'replacement',
+        pending_steering: [],
+        active_rush: {
+          rush_id: 'rush',
+          session_id: 's1',
+          source_response_id: 'source',
+          source_run_epoch: 12,
+          status: 'started',
+          revision: 3,
+          replacement_response_id: 'replacement',
+        },
+      });
+      expect(attach).toHaveBeenCalledExactlyOnceWith('s1', 'replacement');
+      expect(store.steering.value.map(({ id }) => id)).toEqual(['unrelated']);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('clears a dropped rush from the UI but retains its source fence for Stop', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [{ ...session(), activeResponseId: 'source', activeRun: true }];
+    store.activeSessionId.value = 's1';
+    store.runs.value = {
+      s1: initialProjection({
+        responseId: 'source',
+        sessionId: 's1',
+        epoch: 12,
+        status: 'streaming',
+        lastSequence: 1,
+        startedRev: 0,
+        reconnects: 0,
+      }),
+    };
+    store.steeringCapabilities.value = { s1: { can_rush: true, protocol: 1 } };
+    store.steering.value = [
+      { id: 'guidance', sessionId: 's1', content: 'guidance', state: 'pending' },
+    ];
+    store.endpoints.rush = vi.fn(async () => {
+      throw new TypeError('request dropped');
+    });
+    store.endpoints.sessionState = vi.fn(async () => ({
+      active_response_id: 'source',
+      active_run: true,
+    }));
+    store.endpoints.stopSession = vi.fn(async () => ({ status: 'cancelling' as const }));
+    await store.rush();
+    await vi.waitFor(() => expect(store.activeRush.value?.status).toBe('unconfirmed'));
+    expect(store.endpoints.rush).toHaveBeenCalledOnce();
+    const id = store.activeRush.value?.rush_id;
+    await store.cancel();
+    expect(store.endpoints.stopSession).toHaveBeenCalledExactlyOnceWith('s1', {
+      expected_response_id: 'source',
+      expected_run_epoch: 12,
+      rush_id: id,
+    });
+  });
+
+  it('can stop idle background work using the session stop endpoint', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [session()];
+    store.activeSessionId.value = 's1';
+    store.endpoints.stopSession = vi.fn(async () => ({ status: 'cancelling' as const }));
+    store.endpoints.sessionState = vi.fn(async () => ({
+      can_stop_background: false,
+      stopping: false,
+    }));
+    store.runEngine.reconcilePendingSteering('s1', { can_stop_background: true });
+    expect(store.canStop.value).toBe(true);
+    await store.cancel();
+    expect(store.endpoints.stopSession).toHaveBeenCalledExactlyOnceWith('s1', {});
+    expect(store.canStop.value).toBe(false);
+  });
+
   it('does not leave a model switch in progress after Stop', async () => {
     const store = new AppStore(config);
     store.sessions.value = [{ ...session(), activeResponseId: 'r1' }];
@@ -4028,6 +4231,68 @@ describe('AppStore compatibility behavior', () => {
     ]);
   });
 
+  it('reconciles a lost steering acknowledgement by ID across reload without posting again', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [session()];
+    store.activeSessionId.value = 's1';
+    store.draftActive.value = false;
+    store.prompt.value = 'guide the model';
+    store.composer.persist();
+    const lost = deferred<Record<string, unknown>>();
+    store.endpoints.interrupt = vi.fn(() => lost.promise);
+    store.endpoints.sessionState = vi.fn(async () => ({ pending_steering: [] }));
+    const steering = store.steer(store.prompt.value);
+    await vi.waitFor(() => expect(store.endpoints.interrupt).toHaveBeenCalledOnce());
+    await store.steer(store.prompt.value);
+    expect(store.endpoints.interrupt).toHaveBeenCalledOnce();
+    const id = store.steering.value[0].id;
+    lost.reject(new TypeError('acknowledgement lost'));
+    await steering;
+    expect(store.sendBlocked.value).toBe(true);
+    store.dispose();
+
+    const reopened = new AppStore(config);
+    onTestFinished(() => reopened.dispose());
+    reopened.sessions.value = [session()];
+    reopened.activeSessionId.value = 's1';
+    reopened.draftActive.value = false;
+    reopened.composer.restore('s1', 'session');
+    reopened.endpoints.interrupt = vi.fn();
+    await reopened.steer(reopened.prompt.value);
+    expect(reopened.endpoints.interrupt).not.toHaveBeenCalled();
+    reopened.runEngine.reconcilePendingSteering('s1', {
+      pending_steering: [{ id, text: 'guide the model' }],
+    });
+    expect(reopened.prompt.value).toBe('');
+    expect(reopened.steering.value).toEqual([expect.objectContaining({ id, state: 'pending' })]);
+    expect(reopened.sendBlocked.value).toBe(false);
+  });
+
+  it('removes the exact steering submission when Remove is clicked before its POST returns', async ({
+    onTestFinished,
+  }) => {
+    const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
+    store.sessions.value = [session()];
+    store.activeSessionId.value = 's1';
+    store.prompt.value = 'guide';
+    const ack = deferred<Record<string, unknown>>();
+    store.endpoints.interrupt = vi.fn(() => ack.promise);
+    store.endpoints.deleteInterrupt = vi.fn(async () => undefined);
+    const sending = store.steer('guide');
+    await vi.waitFor(() => expect(store.endpoints.interrupt).toHaveBeenCalledOnce());
+    const id = store.steering.value[0].id;
+    await store.cancelSteering(id);
+    ack.resolve({});
+    await sending;
+    expect(store.endpoints.deleteInterrupt).toHaveBeenCalledExactlyOnceWith('s1', id);
+    expect(store.steering.value).toEqual([]);
+    expect(store.endpoints.interrupt).toHaveBeenCalledOnce();
+  });
+
   it('enables Steer now as soon as the first steering message is accepted', async () => {
     const store = new AppStore(config);
     store.sessions.value = [session()];
@@ -5154,7 +5419,7 @@ describe('AppStore compatibility behavior', () => {
 
       expect(store.runs.value).toEqual({});
       expect(store.streaming.value).toBe(true);
-      expect(store.canStop.value).toBe(false);
+      expect(store.canStop.value).toBe(true);
       expect(store.canSteer.value).toBe(true);
       expect(store.sendBlocked.value).toBe(false);
       store.steeringCapabilities.value = { s1: { protocol: 1, can_steer: false } };
@@ -5216,14 +5481,16 @@ describe('AppStore compatibility behavior', () => {
     try {
       store.sessions.value = [{ ...session(), activeRun: true, activeResponseId: 'r1' }];
       store.activeSessionId.value = 's1';
-      store.runEngine.activeRush.value = {
-        rush_id: 'rush1',
-        session_id: 's1',
-        source_response_id: 'r1',
-        source_run_epoch: 1,
-        revision: 1,
-        status: 'settling',
-      };
+      store.runEngine.reconcilePendingSteering('s1', {
+        active_rush: {
+          rush_id: 'rush1',
+          session_id: 's1',
+          source_response_id: 'r1',
+          source_run_epoch: 1,
+          revision: 1,
+          status: 'settling',
+        },
+      });
       expect(store.canSteer.value).toBe(true);
       expect(store.sendBlocked.value).toBe(false);
     } finally {

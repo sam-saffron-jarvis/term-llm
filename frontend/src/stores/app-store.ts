@@ -1,7 +1,6 @@
 import { authorFrom } from '../domain/authors';
 import type { AgentChoice } from '../domain/agent-choice';
 import { ThinkingStore } from './thinking-store';
-import type { RushOperation } from '../domain/steering';
 import {
   computed,
   effect,
@@ -239,7 +238,7 @@ export class AppStore {
   readonly interactions: Signal<Record<string, InteractionRecord>>;
   readonly interactionOrder: Signal<string[]>;
   readonly sideQuestion: Signal<SideQuestionState>;
-  readonly activeRush: Signal<RushOperation | null>;
+  readonly activeRush: RunEngine['activeRush'];
   readonly steeringCapabilities: RunEngine['steeringCapabilities'];
   readonly steering: Signal<PendingSteering[]>;
   readonly diff: Signal<DiffState>;

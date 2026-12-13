@@ -64,6 +64,8 @@ func CommandNames(extra ...string) map[string]bool {
 // AllCommands returns all available slash commands
 func AllCommands() []Command {
 	return []Command{
+		{Name: "stop", Aliases: []string{"cancel"}, Description: "Stop work in this conversation", Usage: "/stop"},
+		{Name: "unsent", Description: "List or restore unsent steering", Usage: "/unsent [number]"},
 		{
 			Name:        "user",
 			Description: "Show or change the author of new turns",
@@ -478,6 +480,7 @@ func isStreamingLocalSlashCommand(input string) bool {
 	// replace the active provider/engine must either be blocked or explicitly
 	// defer their side effects until the current stream has ended.
 	localCommands := map[string]bool{
+		"unsent":    true,
 		"user":      true,
 		"copy":      true,
 		"side":      true,
@@ -525,11 +528,6 @@ func (m *Model) ExecuteCommand(input string) (tea.Model, tea.Cmd) {
 	}
 
 	cmdName := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
-	if m.steeringHandoff != "" && (cmdName == "stop" || cmdName == "cancel") && m.mainRunManager != nil {
-		m.mainRunManager.Cancel(m.SessionID())
-		m.setTextareaValue("")
-		return m.showFooterMuted("Stopping steered handoff…")
-	}
 	args := parts[1:]
 	rawArgs := rawCommandArgs(input)
 
@@ -595,6 +593,10 @@ func (m *Model) ExecuteCommand(input string) (tea.Model, tea.Cmd) {
 
 	// Execute the command
 	switch cmd.Name {
+	case "stop":
+		return m.executeChatStop(input)
+	case "unsent":
+		return m.cmdUnsent(input, args)
 	case "user":
 		return m.cmdUser(rawArgs)
 	case "help":
