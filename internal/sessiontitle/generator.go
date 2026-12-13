@@ -38,15 +38,22 @@ func Generate(ctx context.Context, provider core.Provider, sess *session.Session
 	return generate(ctx, provider, BuildConversationSlice(messages), "prefer the main task, decision, or topic")
 }
 
-// GenerateRecent titles only the latest exchange, not the original task.
-// Each line gets its own budget so an earlier long paste cannot crowd out a pivot.
-func GenerateRecent(ctx context.Context, provider core.Provider, prompts [2]string, answer string) (Candidate, error) {
-	clip := func(text string) string {
-		runes := []rune(text)
-		return truncateWords(cleanMessageText(string(runes[:min(1200, len(runes))])), 160)
+// GenerateRecent reserves space for the latest request and reply. Older
+// context shares a fixed budget, even when an extension requests 20 turns.
+func GenerateRecent(ctx context.Context, provider core.Provider, excerpt []session.Message) (Candidate, error) {
+	var lines []string
+	for i, m := range excerpt {
+		words := 160
+		if i < len(excerpt)-2 {
+			words = 540 / (len(excerpt) - 2)
+		}
+		runes := []rune(m.TextContent)
+		text := truncateWords(cleanMessageText(string(runes[:min(words*8, len(runes))])), words)
+		if text != "" {
+			lines = append(lines, string(m.Role)+": "+text)
+		}
 	}
-	slice := "User: " + clip(prompts[0]) + "\nUser: " + clip(prompts[1]) + "\nAssistant: " + clip(answer)
-	return generate(ctx, provider, slice, "describe the latest topic or decision, prioritizing the last user request and answer over any earlier topic")
+	return generate(ctx, provider, strings.Join(lines, "\n"), "describe the latest topic or decision, prioritizing the last user request and answer over any earlier topic")
 }
 
 func generate(ctx context.Context, provider core.Provider, slice, focus string) (Candidate, error) {

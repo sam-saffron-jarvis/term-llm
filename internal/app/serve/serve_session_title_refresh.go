@@ -2,7 +2,6 @@ package serve
 
 import (
 	"net/http"
-	"strings"
 
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/app/serve/autotitle"
@@ -22,9 +21,9 @@ func (s *serveServer) handleSessionTitleRefresh(w http.ResponseWriter, r *http.R
 	if !extensionMutation(w, r) {
 		return
 	}
-	var req autotitle.Request
-	if err := decodeSmallJSON(w, r, &req); err != nil || strings.TrimSpace(req.ResponseID) == "" {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "expected a completed response_id")
+	req := autotitle.DefaultRequest()
+	if err := decodeSmallJSON(w, r, &req); err != nil || !req.Valid() {
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "expected response_id and optional lookback_hours (1–168), max_turns and min_new_turns (1–20)")
 		return
 	}
 	if s.cfgRef == nil || !s.cfgRef.Serve.AutoTitle || s.ensureResponseRuns().activeRunID(id) != "" {

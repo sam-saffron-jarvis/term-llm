@@ -374,12 +374,12 @@ func titleRefreshArgs(sess *Session, responseID string) []any {
 	return []any{sess.ID, sess.Agent, sess.ProjectID, sess.TitleBasisMsgSeq, sess.GeneratedShortTitle, sess.GeneratedLongTitle, responseID}
 }
 
-func (s *SQLiteStore) TitleRefreshMessages(ctx context.Context, sess *Session, responseID string) ([]Message, error) {
+func (s *SQLiteStore) TitleRefreshMessages(ctx context.Context, sess *Session, responseID string, limit int) ([]Message, error) {
 	if s.cfg.ReadOnly {
 		return nil, nil
 	}
 	query := titledb.Excerpt(s.messageSelectCols(), realUserMessageSQL("", true))
-	args := append(titleRefreshArgs(sess, responseID), sess.TitleBasisMsgSeq, sess.TitleBasisMsgSeq)
+	args := append(titleRefreshArgs(sess, responseID), limit)
 	return queryMessages(ctx, s.queryDB(), "load recent title messages", query, args...)
 }
 

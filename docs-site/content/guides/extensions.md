@@ -77,7 +77,7 @@ extensions/
     main.js
 ```
 
-Each immediate subdirectory is an extension. Its directory name is its ID: lowercase letters, numbers and hyphens, up to 64 characters, starting with a letter or number.
+Each direct subdirectory names an extension: 1–64 lowercase letters, digits or hyphens; no leading hyphen.
 
 ```yaml
 title: My reading room
@@ -90,7 +90,7 @@ icons: icons.svg
 
 At least one of `css`, `js` or `icons` is required. Entries, module imports, fonts and images use relative paths. Use browser-ready JavaScript modules, not TypeScript or JSX. Symlinks and paths outside the directory are not supported. Each extension may contain up to 512 supported assets; enabled assets share a 32 MiB snapshot budget.
 
-Example theme and clock directories are available in the repository under `examples/extensions/`.
+See `examples/extensions/` for themes and clocks.
 
 ## Speed badge colors
 
@@ -107,7 +107,7 @@ The variables set the text color in the header badges and the selected speed opt
 
 ## Icons
 
-The web UI draws its line icons from an SVG sprite. An extension can replace any of them with `icons:`, an SVG file holding one `<symbol>` per icon it replaces, with the icon's name as its `id`:
+Set `icons:` to an SVG sprite with one `<symbol>` per replacement. Its `id` is the icon name:
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg">
@@ -120,7 +120,7 @@ Inspect `data-icon` for names or see `frontend/src/components/icons.svg`. Unknow
 
 Symbols inherit `fill="none"`, `stroke="currentColor"`, round caps and stroke width. Use `fill="currentColor" stroke="none"` for filled shapes.
 
-To change only the weight of every line icon, set `--icon-stroke-width` in your stylesheet (the default is `1.9`):
+Set line weight with `--icon-stroke-width` (default `1.9`):
 
 ```css
 :root {
@@ -226,7 +226,15 @@ export function activate(ui) {
 
 `sessions.open(id)` navigates even to unloaded chats, returning `opened`, `missing` or `superseded`. It can close the shell or interrupt connecting voice before lookup finishes. Both helpers can reject. Keep bookmarks on errors or supersession.
 
-`ui.sessions.watchTitle(id, callback)` returns an unsubscribe function. The callback receives `{id, title, agent, projectId, responseId}` immediately and on changes, or `null` outside the loaded catalog. For ongoing chats, pass completed snapshots (`responseId` set) to `await ui.sessions.refreshTitle(snapshot)`. Owners only. Returns whether saved. With `serve.auto_title`, two new requests qualify a generated Web title for a recent-topic model call. Names never change.
+`ui.sessions.watchTitle(id, callback)` returns unsubscribe. It reports `{id, title, agent, projectId, responseId}` immediately and on changes, or `null` outside the loaded catalog. For ongoing chats:
+
+```js
+if (snapshot?.responseId) {
+  await ui.sessions.refreshTitle(snapshot, { lookbackHours: 5, maxTurns: 10, minNewTurns: 2 });
+}
+```
+
+Owners only. Returns whether saved. With `serve.auto_title`, refresh uses `maxTurns` recent exchanges after `minNewTurns` new prompts (each 1–20, default 2). Optional `lookbackHours` (1–168) excludes older context and lets one completed exchange after that much inactivity qualify. Names never change.
 
 ### Agent files
 

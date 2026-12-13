@@ -150,6 +150,29 @@ describe('extension session actions', () => {
 });
 
 describe('extension titles', () => {
+  it('passes a bounded context and independent cadence, without changing the snapshot', async () => {
+    const { sessions } = setup();
+    const request = vi.spyOn(store.api, 'json').mockResolvedValue({ updated: false });
+    const snapshot = Object.freeze({
+      id: 's2',
+      ...options,
+      title: 'Existing title',
+      responseId: 'resp_2',
+    });
+    expect(
+      await sessions.refreshTitle(snapshot, { lookbackHours: 5, maxTurns: 10, minNewTurns: 2 }),
+    ).toBe(false);
+    expect(request).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+      response_id: 'resp_2',
+      agent: 'reviewer',
+      project_id: 'p1',
+      lookback_hours: 5,
+      max_turns: 10,
+      min_new_turns: 2,
+    });
+  });
+
   it('publishes saved titles and completed response identities without exposing previews, drafts or transcripts', async () => {
     const { sessions } = setup();
     const watch = vi.fn();

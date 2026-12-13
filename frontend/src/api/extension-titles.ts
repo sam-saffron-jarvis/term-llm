@@ -9,6 +9,14 @@ interface TitleSnapshot {
   responseId: string;
 }
 
+interface RefreshTitleOptions {
+  /** Omit for no time cutoff. An equally long idle gap permits one new turn. */
+  lookbackHours?: number;
+  /** Context size and cadence are independent; both default to two. */
+  maxTurns?: number;
+  minNewTurns?: number;
+}
+
 /** Only expose saved titles, never a prompt-derived preview or the live session object. */
 export function extensionTitles(store: AppStore) {
   return {
@@ -46,14 +54,24 @@ export function extensionTitles(store: AppStore) {
         untracked(() => callback(next));
       });
     },
-    async refreshTitle({ id, responseId, agent, projectId }: TitleSnapshot) {
+    async refreshTitle(
+      { id, responseId, agent, projectId }: TitleSnapshot,
+      { lookbackHours, maxTurns, minNewTurns }: RefreshTitleOptions = {},
+    ) {
       if (!id || !responseId) return false;
       const result = await store.api.json<{ updated: boolean }>(
         `/v1/sessions/${encodeURIComponent(id)}/title/refresh`,
         {
           method: 'POST',
           redirect: 'error',
-          body: JSON.stringify({ response_id: responseId, agent, project_id: projectId }),
+          body: JSON.stringify({
+            response_id: responseId,
+            agent,
+            project_id: projectId,
+            lookback_hours: lookbackHours,
+            max_turns: maxTurns,
+            min_new_turns: minNewTurns,
+          }),
           signal: store.serverEventCoordinator.signal,
         },
         { policy: 'mutation', auth: 'session' },
