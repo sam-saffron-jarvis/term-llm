@@ -94,8 +94,8 @@ func TestServeRoutesGolden(t *testing.T) {
 			return true
 		})
 	}
-	if len(routes) != 114 {
-		t.Fatalf("route count = %d, want 114", len(routes))
+	if len(routes) != 115 {
+		t.Fatalf("route count = %d, want 115", len(routes))
 	}
 	sort.Strings(routes)
 	sort.Strings(outer)

@@ -61,7 +61,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/runtime/oncomplete` — runs configured completion hooks.
 - `internal/app/runtime/progressive` — runs the progress-tool loop with work and finalization budgets for ask and serve.
 - `internal/app/serve` — hosts `term-llm serve`: node HTTP routes, the shared runner, children and live runtime.
-- `internal/app/serve/agentcatalog` — lists discoverable agents for the Web UI's /agents catalog.
+- `internal/app/serve/agentcatalog` — exposes native agent summaries and source file operations to the Web UI.
 - `internal/app/serve/approvalprompt` — builds the shared file, shell and cell approval presentation.
 - `internal/app/serve/authorship` — handles display-only proxy identity and author directory caching.
 - `internal/app/serve/branchnotes` — owns conversation branch endpoints, web path-note jobs and branch context preparation helpers.
@@ -85,6 +85,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/servepath` — resolves filesystem paths for served media without HTTP state.
 - `internal/app/serve/server` — owns serve HTTP/platform behavior extracted from the command layer.
 - `internal/app/serve/sessionactivity` — builds bounded conversation-scoped agent and job-run read models.
+- `internal/app/serve/sessioninputs` — coordinates durable runtime input selection and lazy agent edit refresh.
 - `internal/app/serve/sessionsearch` — handles session-search HTTP validation, querying and projection.
 - `internal/app/serve/sharing` — owns point-in-time session sharing HTTP endpoints and publisher caching.
 - `internal/app/serve/shell` — manages per-session PTY shell generations for `term-llm serve`.

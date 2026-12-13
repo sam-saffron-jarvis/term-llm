@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/notification"
 	"github.com/term-llm/term-llm/internal/app/serve/sharing"
 	serveshell "github.com/term-llm/term-llm/internal/app/serve/shell"
+	"github.com/term-llm/term-llm/internal/app/serve/webagents"
 	"github.com/term-llm/term-llm/internal/app/serve/widgetweb"
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	"github.com/term-llm/term-llm/internal/config"
@@ -48,6 +49,7 @@ type serveServer struct {
 	sessionMgr               *serveSessionManager
 	jobsV2                   *jobsV2Manager
 	cfgRef                   *config.Config
+	agentChoices             webagents.Choices
 	providerCreds            llm.ProviderCredentialCache
 	store                    session.Store
 	sessionStore             runtime.SessionStoreOverrides
@@ -121,6 +123,7 @@ type serveServer struct {
 	extensions               *serveExtensions
 	indexHTMLMu              sync.Mutex
 	cachedIndexHTML          []byte
+	cachedIndexAgentChoices  *webagents.ChoiceSnapshot
 	worktreeRootOnce         sync.Once
 	worktreeRoot             string
 	worktreeRootErr          error

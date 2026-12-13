@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { extensionAgents } from '../api/extension-agents';
 import type { AppStore } from './app-store';
 import { extensionRuntime } from './extension-runtime';
 
@@ -14,7 +15,7 @@ export interface ProjectMount {
 }
 
 export interface SessionOptions {
-  projectId: string;
+  projectId?: string;
   agent: string;
 }
 
@@ -22,7 +23,7 @@ type OpenResult = 'opened' | 'missing' | 'superseded';
 
 export interface ExtensionProjectsHost {
   projects: { mount(render: ProjectRenderer): () => void };
-  agents: { list(): readonly string[] };
+  agents: ReturnType<typeof extensionAgents>;
   sessions: {
     create(options: SessionOptions): Promise<string>;
     open(id: string): Promise<OpenResult>;
@@ -38,12 +39,11 @@ export class ExtensionProjects {
   constructor(private readonly store: AppStore) {}
 
   forExtension(extension: string): ExtensionProjectsHost {
-    const names = Object.freeze([...this.store.config.agentNames]);
     return {
       projects: Object.freeze({
         mount: (render: ProjectRenderer) => this.register(extension, render),
       }),
-      agents: Object.freeze({ list: () => names }),
+      agents: extensionAgents(this.store),
       sessions: Object.freeze({
         create: (options: SessionOptions) => this.create(options),
         open: (id: string) => this.open(id),
@@ -61,19 +61,27 @@ export class ExtensionProjects {
   }
 
   private async create({ projectId, agent }: SessionOptions): Promise<string> {
-    const { projectsEnabled, projects, config, endpoints } = this.store;
-    const project = projects.peek().find((entry) => entry.id === projectId);
-    if (!projectsEnabled.peek() || !project || project.archived || project.available === false)
-      throw new Error('Project unavailable');
+    const { projectsEnabled, projects, runtime, endpoints } = this.store;
+    const enabled = projectsEnabled.peek();
+    if (projectId !== undefined) {
+      const project = projects.peek().find((entry) => entry.id === projectId);
+      if (!enabled || !project || project.archived || project.available === false)
+        throw new Error('Project unavailable');
+    }
     // Pinned hosts have no selectable agents. Never fall back to a different identity.
-    if (!config.agentNames.includes(agent)) throw new Error('Agent unavailable');
+    if (!runtime.agentNames.peek().includes(agent)) throw new Error('Agent unavailable');
 
     // Unlike materializing the current draft, this must not rekey it, change the
     // picker preference or borrow another conversation's provider or worktree.
-    const { session } = await endpoints.createBlankSession({ project_id: projectId, agent });
+    const workspace = projectId
+      ? { project_id: projectId }
+      : enabled
+        ? { no_project: true }
+        : { use_default_workspace: true };
+    const { session } = await endpoints.createBlankSession({ ...workspace, agent });
     if (!session || typeof session.id !== 'string' || !session.id)
       throw new Error('Server did not return a session id');
-    if (session.project_id !== projectId || session.agent !== agent)
+    if ((session.project_id ?? '') !== (projectId ?? '') || session.agent !== agent)
       throw new Error(`Created chat ${session.id} has a different project or agent binding`);
     return session.id;
   }

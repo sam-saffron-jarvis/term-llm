@@ -32,7 +32,6 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/modelcatalog"
 	"github.com/term-llm/term-llm/internal/app/serve/servepath"
 	"github.com/term-llm/term-llm/internal/app/serve/uiasset"
-	"github.com/term-llm/term-llm/internal/app/serve/webagents"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	buildinfo "github.com/term-llm/term-llm/internal/buildinfo"
@@ -165,29 +164,33 @@ func uiAssetContentType(name string) string {
 }
 
 func (s *serveServer) renderIndexHTML() []byte {
-	s.indexHTMLMu.Lock()
-	cached := s.cachedIndexHTML
-	s.indexHTMLMu.Unlock()
-	if cached != nil {
-		return cached
+	for {
+		s.indexHTMLMu.Lock()
+		choices := s.agentChoices.Load()
+		if s.cachedIndexHTML != nil && s.cachedIndexAgentChoices == choices {
+			cached := s.cachedIndexHTML
+			s.indexHTMLMu.Unlock()
+			return cached
+		}
+		s.indexHTMLMu.Unlock()
+		// Resolve outside the HTML lock so a vault failure does not serialize page requests.
+		publicKey, err := appnotify.WebPushPublicKey(s.cfgRef)
+		html, scopeFinal := s.buildIndexHTMLCacheable(publicKey)
+		s.indexHTMLMu.Lock()
+		if s.agentChoices.Load() != choices {
+			// An edit invalidated this build. Do not publish or serve its old globals.
+			s.indexHTMLMu.Unlock()
+			continue
+		}
+		if s.cachedIndexHTML != nil && s.cachedIndexAgentChoices == choices {
+			html = s.cachedIndexHTML
+		} else if err == nil && scopeFinal && (publicKey != "" || s.cfgRef == nil || !s.cfgRef.Serve.WebPush.PublicKeyRef().Configured()) {
+			s.cachedIndexHTML, s.cachedIndexAgentChoices = html, choices
+		}
+		// Transient credential/scope errors still serve a shell and retry next time.
+		s.indexHTMLMu.Unlock()
+		return html
 	}
-	// Resolve outside the HTML lock. The credential cache shares concurrent
-	// lookups, so a vault failure does not serialize a queue of page requests.
-	publicKey, err := appnotify.WebPushPublicKey(s.cfgRef)
-	html, scopeFinal := s.buildIndexHTMLCacheable(publicKey)
-	s.indexHTMLMu.Lock()
-	defer s.indexHTMLMu.Unlock()
-	if s.cachedIndexHTML != nil {
-		return s.cachedIndexHTML
-	}
-	// A transient cache-scope lookup failure must not disable fast reopen for
-	// the process lifetime: retry it on the next page request.
-	if err == nil && scopeFinal && (publicKey != "" || s.cfgRef == nil || !s.cfgRef.Serve.WebPush.PublicKeyRef().Configured()) {
-		s.cachedIndexHTML = html
-	}
-	// A locked vault must not permanently remove push support from the shell.
-	// Serve the rest of the UI and retry the key on the next page request.
-	return html
 }
 
 func (s *serveServer) buildIndexHTML(vapidKey string) []byte {
@@ -220,7 +223,7 @@ func (s *serveServer) buildIndexHTMLCacheable(vapidKey string) ([]byte, bool) {
 	}
 	sidebarEscaped, _ := json.Marshal(sidebarSessions)
 	headSnippet += `<script>window.TERM_LLM_SIDEBAR_SESSIONS=` + string(sidebarEscaped) + `;</script>`
-	headSnippet = webagents.AppendGlobals(headSnippet, s.cfg.agentName, s.cfg.agentNames, s.cfg.projectDefaultAgent, s.cfg.agentPickerCommon, s.cfg.agentApprovalActions)
+	headSnippet = s.appendAgentGlobals(headSnippet)
 	titleEscaped, _ := json.Marshal(s.cfg.uiTitle)
 	headSnippet += `<script>window.TERM_LLM_UI_TITLE=` + string(titleEscaped) + `;</script>`
 	headSnippet += `<script>window.TERM_LLM_LOCATION_SHARING_ENABLED=` + strconv.FormatBool(!s.cfg.locationSharingDisabled) + `;</script>`
@@ -2622,27 +2625,17 @@ func runtimeHasAgent(rt *serveRuntime, agentName string) bool {
 }
 
 func (s *serveServer) createRequestRuntime(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
-	if request.SessionID != "" && !request.fresh {
-		key, keyErr := sessionInputKey(s.store, request.SessionID)
-		if keyErr != nil {
-			return nil, keyErr
+	if request.SessionID != "" && !request.fresh && !request.RefreshInputs {
+		selected, dir, err := ProcessSessionInputs().ResolvePrepared(s.store, request.SessionID, InputBinding(request.Agent, request.RuntimeDir))
+		if err != nil {
+			return nil, err
 		}
-		c := ProcessSessionInputs()
-		c.mu.Lock()
-		entry := c.entries[key]
-		if entry != nil && entry.selection != nil {
-			if normalizeRuntimeAgent(request.Agent) != normalizeRuntimeAgent(entry.binding.Agent) || (request.RuntimeDir != "" && request.RuntimeDir != entry.binding.Dir) {
-				c.mu.Unlock()
-				return nil, fmt.Errorf("session input binding differs from the prepared conversation")
-			}
-			if request.Inputs == nil {
-				request.Inputs = entry.selection
-			}
-			if request.RuntimeDir == "" {
-				request.RuntimeDir = entry.binding.Dir
-			}
+		if request.Inputs == nil {
+			request.Inputs = selected
 		}
-		c.mu.Unlock()
+		if request.RuntimeDir == "" {
+			request.RuntimeDir = dir
+		}
 	}
 	agentName := request.Agent
 	var (

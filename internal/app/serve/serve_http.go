@@ -156,6 +156,9 @@ func (s *serveServer) httpHandler() http.Handler {
 	if s.extensions != nil {
 		s.registerExtensionRoutes(inner)
 	}
+	if s.cfg.ui {
+		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleOwnerAgentFiles)))
+	}
 	inner.HandleFunc("/v1/capabilities", s.auth(s.cors(s.handleCapabilities)))
 	inner.HandleFunc("/v1/sharing/capabilities", s.auth(s.cors(func(w http.ResponseWriter, r *http.Request) {
 		s.sharing.HandleCapabilities(s, w, r)

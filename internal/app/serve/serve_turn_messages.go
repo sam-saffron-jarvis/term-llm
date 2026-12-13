@@ -16,7 +16,12 @@ func (rt *serveRuntime) turnMessages(baseHistory, inputMessages []core.Message) 
 		messages = append(messages, core.SystemText(rt.systemPrompt))
 	}
 	messages = append(messages, baseHistory...)
-	return append(messages, inputMessages...), systemPromptInjected
+	// A selected prompt is request-only after existing history (e.g. a
+	// compacted context, which deliberately stores no leading system row).
+	// Appending it after that history would turn it into a stale mid-context
+	// system message on reload. Initial turns still persist their leading row.
+	persistPrompt := systemPromptInjected && (len(baseHistory) == 0 || rt.inputs.Load() == nil)
+	return append(messages, inputMessages...), persistPrompt
 }
 
 // projectSessionPrompt applies the selected session prompt to provider-bound

@@ -33,7 +33,7 @@ func (s *serveServer) runtimeServingSelection(request serveRuntimeRequest, ticke
 		return nil
 	}
 	current := m.sessions[request.SessionID]
-	if !ticket.current() || !runtimeKeepsSessionIdentity(current, durableProvider) {
+	if !ticket.Current() || !runtimeKeepsSessionIdentity(current, durableProvider) {
 		return nil
 	}
 	if !runtimeHasSelectedInputs(current, request.Inputs) {
@@ -70,6 +70,7 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	}
 	defer ticket.Fail()
 	request.Inputs = ticket.Selected()
+	agentEdited := ticket.AgentEdited()
 	// Reuse is judged against the session's durable provider, never the
 	// requested one: a mid-conversation model swap deliberately asks for a
 	// different provider and owns the transition itself, while a runtime that
@@ -86,7 +87,7 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 		return nil, err
 	}
 	defer release()
-	if !ticket.current() {
+	if !ticket.Current() {
 		return nil, errServeSessionBusy
 	}
 	if old != nil && request.Inputs != nil && old.inputs.Load() == request.Inputs && runtimeKeepsSessionIdentity(old, durableProvider) {
@@ -129,7 +130,7 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 				request.Provider, request.Model = durableProvider, durableModel
 			}
 		}
-		if old.settings != nil {
+		if old.settings != nil && !agentEdited {
 			prior := *old.settings
 			prior.Search, prior.MCP, prior.MaxTurns = old.search, old.mcpSetting, old.maxTurns
 			request.settings = &prior
@@ -169,8 +170,10 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	}()
 	if old != nil && !request.fresh {
 		candidate.search = old.search
-		candidate.maxTurns = old.maxTurns
-		candidate.forceExternalSearch = old.forceExternalSearch
+		if !agentEdited {
+			candidate.maxTurns = old.maxTurns
+			candidate.forceExternalSearch = old.forceExternalSearch
+		}
 		candidate.autoCompact = old.autoCompact
 		candidate.approvalDefault = old.approvalDefault
 	}
@@ -188,21 +191,25 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	}
 	pair := SessionInputSelection{BasePrompt: candidate.baseSystemPrompt, Prompt: candidate.systemPrompt, Tools: candidate.toolsSetting}
 	if ticket.Owner() {
-		result, refreshErr := refresher.RefreshSessionInputs(ctx, request.SessionID, pair.Prompt, pair.Tools, EqualSessionTools)
+		result, refreshErr := refreshPreparedSessionInputs(ctx, refresher, request.SessionID, pair, agentEdited)
 		if refreshErr != nil {
 			return nil, refreshErr
 		}
-		committed = result.Changed()
+		committed = result.Changed() || agentEdited
 		if committed {
-			ticket.previous = nil
+			ticket.MarkCommitted()
 		}
 		pair.Tools = result.Tools
-		if !request.fresh && !result.Changed() && old != nil && old.store != nil && old.systemPrompt == pair.Prompt && EqualSessionTools(old.toolsSetting, pair.Tools) {
+		if !request.fresh && !committed && old != nil && old.store != nil && old.systemPrompt == pair.Prompt && EqualSessionTools(old.toolsSetting, pair.Tools) {
+			selection := ticket.Finish(pair)
+			if selection == nil {
+				return nil, errServeSessionBusy
+			}
 			old.toolsSetting = pair.Tools
 			if old.sessionMeta != nil {
 				old.sessionMeta.Tools = pair.Tools
 			}
-			old.inputs.Store(ticket.Finish(pair))
+			old.inputs.Store(selection)
 			// The existing executable registry and prompt already match. Keep
 			// its live provider continuation and context-estimate baseline.
 			return old, nil
@@ -234,7 +241,7 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	}
 	if ticket.Owner() {
 		candidate.inputs.Store(ticket.Finish(pair))
-	} else if ticket.current() {
+	} else if ticket.Current() {
 		candidate.inputs.Store(request.Inputs)
 	}
 	if candidate.inputs.Load() == nil {
@@ -253,6 +260,13 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 		m.retireRuntime(old)
 	}
 	return candidate, nil
+}
+
+func refreshPreparedSessionInputs(ctx context.Context, refresher session.SessionInputRefresher, id string, pair SessionInputSelection, agentEdited bool) (session.SessionInputRefreshResult, error) {
+	if agentEdited {
+		return refresher.RefreshSessionInputs(ctx, id, pair.Prompt, pair.Tools, EqualSessionTools, session.ResetSessionInputProviderState)
+	}
+	return refresher.RefreshSessionInputs(ctx, id, pair.Prompt, pair.Tools, EqualSessionTools)
 }
 
 // admitSynchronousActivity transfers a short identity/installation pin to an

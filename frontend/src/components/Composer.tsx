@@ -612,7 +612,7 @@ function ConversationComposer() {
     (command !== '/worktree' || !linkedDevicesMode || canUseWorktrees);
   const local = composerCompletions(
     store.prompt.value.slice(0, cursor),
-    store.config.agentNames,
+    store.runtime.agentNames.value,
     store.skills.value,
     runActive,
     store.shellStore.enabled.value,

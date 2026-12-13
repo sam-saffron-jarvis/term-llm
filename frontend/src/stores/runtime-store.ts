@@ -37,6 +37,10 @@ export class RuntimeStore {
   readonly selectedEffort: Signal<string>;
   readonly preferredSpeedTier: Signal<string | undefined>;
   readonly selectedReasoningMode: Signal<string>;
+  readonly agentNames: Signal<readonly string[]>;
+  readonly pinnedAgent: string;
+  private readonly agentApprovalActions: Signal<Record<string, boolean> | undefined>;
+  private agentRefresh?: Promise<void>;
   /** Explicit named agent preference ('' when none). Automatic choices never write it. */
   readonly selectedAgent: Signal<string>;
   /** Explicit Chat mode (no agent) for a new draft; distinct from the server default. */
@@ -77,42 +81,67 @@ export class RuntimeStore {
       storage.setItem(keys.selectedSpeedTier, initialSpeed);
     }
     this.selectedReasoningMode = signal(storage.getItem(keys.selectedReasoningMode) || 'standard');
+    this.agentNames = signal(Object.freeze([...config.agentNames]));
+    this.pinnedAgent = config.agentNames.length ? '' : config.agentName;
+    this.agentApprovalActions = signal(config.agentApprovalActions);
     const agent = storage.getItem(keys.selectedAgent) || '';
     this.selectedAgent = signal(config.agentNames.includes(agent) ? agent : '');
     this.agentChat = signal(storage.getItem(keys.selectedAgentChat) === '1');
-    const projectDefault = () => {
-      const fallback = config.projectDefaultAgent || '';
-      return config.agentNames.includes(fallback) ? fallback : '';
-    };
     const projectActive = () =>
       this.options.draftActive.value && Boolean(this.options.activeProjectId.value);
+    const defaultAgent = computed(() => {
+      const fallback = (projectActive() ? config.projectDefaultAgent : config.defaultAgent) || '';
+      return this.agentNames.value.includes(fallback) ? fallback : '';
+    });
     this.effectiveAgent = computed(() => {
+      // The server applies its pin regardless of the request's selection.
+      if (this.pinnedAgent) return '';
       if (this.selectedAgent.value) return this.selectedAgent.value;
-      // Chat is unavailable with a project. A persisted explicit Chat must not
-      // bypass the project default when that project is restored.
+      // Explicit Chat is unavailable with a project, including on draft restore.
       if (this.agentChat.value && !projectActive()) return '';
-      return projectActive() ? projectDefault() : '';
+      return defaultAgent.value;
     });
     this.agentAutomatic = computed(
       () => !this.selectedAgent.value && (!this.agentChat.value || projectActive()),
     );
-    this.automaticAgentLabel = computed(() => {
-      if (!config.agentNames.length && config.agentName) return config.agentName;
-      if (this.options.draftActive.value && this.options.activeProjectId.value) {
-        const fallback = config.projectDefaultAgent || '';
-        return config.agentNames.includes(fallback) ? fallback : 'Chat';
-      }
-      return 'Chat';
-    });
+    this.automaticAgentLabel = computed(() => this.pinnedAgent || defaultAgent.value || 'Chat');
     this.resolvedAgentLabel = computed(
-      () => this.selectedAgent.value || this.automaticAgentLabel.value,
+      () => this.pinnedAgent || this.effectiveAgent.value || 'Chat',
     );
     this.draftApprovalActions = computed(() => {
-      const actions = config.agentApprovalActions;
+      const actions = this.agentApprovalActions.value;
       if (!actions) return undefined;
       const name = this.effectiveAgent.value;
       return Object.hasOwn(actions, name) ? actions[name] : undefined;
     });
+  }
+
+  refreshAgents(): Promise<void> {
+    if (this.pinnedAgent) return Promise.resolve();
+    const request: Promise<void> = this.services.endpoints.agents(undefined, 'choices').then(
+      ({ selectable, approval_actions }) => {
+        // A read started before a more recent invalidation cannot install its
+        // snapshot. Mutation callers wait for that newer refresh too.
+        if (this.agentRefresh !== request) return this.agentRefresh;
+        if (this.services.isDisposed) return;
+        batch(() => {
+          if (selectable) {
+            const current = this.agentNames.peek();
+            if (
+              selectable.length !== current.length ||
+              selectable.some((name, i) => name !== current[i])
+            )
+              this.agentNames.value = Object.freeze([...selectable]);
+          }
+          if (selectable || approval_actions) this.agentApprovalActions.value = approval_actions;
+        });
+      },
+      (error) => {
+        if (this.agentRefresh !== request) return this.agentRefresh;
+        throw error;
+      },
+    );
+    return (this.agentRefresh = request);
   }
 
   /** Applies an explicit choice; automatic resolution remains read-only. */

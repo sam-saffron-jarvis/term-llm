@@ -157,7 +157,7 @@ func (r *Registry) Get(name string) (*Agent, error) {
 }
 
 // List returns all available agent definitions without applying preferences.
-// Each agent appears only once, with first-found taking precedence.
+// Each lookup name appears only once, with first-found taking precedence.
 // Use Get to resolve an agent with its preference overrides.
 func (r *Registry) List() ([]*Agent, error) {
 	r.mu.RLock()
@@ -175,8 +175,8 @@ func (r *Registry) List() ([]*Agent, error) {
 			continue // Skip directories that don't exist or can't be read
 		}
 		for _, agent := range found {
-			if !seen[agent.Name] {
-				seen[agent.Name] = true
+			if !seen[agent.lookupName] {
+				seen[agent.lookupName] = true
 				agents = append(agents, agent)
 			}
 		}
@@ -185,8 +185,8 @@ func (r *Registry) List() ([]*Agent, error) {
 	// Add built-in agents (not shadowed by user agents)
 	if useBuiltin {
 		for _, agent := range getBuiltinAgents() {
-			if !seen[agent.Name] {
-				seen[agent.Name] = true
+			if !seen[agent.lookupName] {
+				seen[agent.lookupName] = true
 				agents = append(agents, agent)
 			}
 		}
@@ -285,7 +285,7 @@ func (r *Registry) scanDir(dir string, source AgentSource) ([]*Agent, error) {
 
 	var agents []*Agent
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || !IsSafeLookupName(entry.Name()) {
 			continue
 		}
 

@@ -209,7 +209,7 @@ func (s *serveServer) validateResponsesAdmissionRequest(w http.ResponseWriter, r
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid agent name")
 		return false, false, true
 	}
-	if req.Agent != "" && !s.cfg.agentAvailable(req.Agent) {
+	if req.Agent != "" && !s.agentAvailable(req.Agent) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "agent is not available")
 		return false, false, true
 	}

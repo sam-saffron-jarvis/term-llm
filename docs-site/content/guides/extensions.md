@@ -27,7 +27,7 @@ term-llm extensions install https://github.com/owner/repo/tree/main/themes/dracu
 term-llm extensions install owner/repo --name glow         # choose the extension ID
 ```
 
-The installer resolves an exact commit, shows its source, contents and size, then asks for confirmation. It validates the archive without executing code or `git`. Only the manifest, supported assets, database SQL, Markdown, text and licenses are kept; hidden files and links aren't. IDs default to the subdirectory or repository name (minus `term-llm-`). Installs start disabled and refuse already enabled IDs, including legacy config defaults. Enable in Settings.
+The installer shows the exact commit, source, files and size before confirmation. It runs neither code nor `git`. It keeps only the manifest, supported assets, database SQL, Markdown, text and licenses, excluding hidden files and links. IDs default to the directory or repository name without `term-llm-`. Already enabled IDs are rejected, including legacy defaults. Enable new installs in Settings.
 
 ```bash
 term-llm extensions                   # list extensions, their status and source
@@ -151,13 +151,13 @@ term-llm serve web --disable-extensions
 
 `serve.extensions_dir` overrides the default directory. For the enabled list, explicit flags override `extensions.yaml`, which overrides legacy `serve.extensions` in the main config (used only when the local file is absent). An explicitly empty list disables all extensions. `--disable-extensions` is a process-wide kill switch that cannot be overridden through the web UI.
 
-In Settings, check the extensions you want, reorder them with the arrows, and select **Save and reload UI**. **Disable all** clears the selection; save to persist it. Saves update only `extensions.yaml`, preserving comments; the main config is never rewritten. If another client changed config, refresh the list before saving again.
+In Settings, select and reorder extensions, then **Save and reload UI**. **Disable all** also requires saving. Only `extensions.yaml` changes; comments survive. Refresh before saving if another client changed configuration.
 
-After editing files/config manually, use **Rescan files**, then refresh the browser. The extension builder's `ui_extensions` tool can also rescan without reloading browsers. Its separate `ui_activate_extensions` tool rescans and requests automatic activation; it reports a request, not confirmation of rendering. Boot overrides remain authoritative after a rescan.
+After manual edits, **Rescan files** and refresh. `ui_extensions` rescans without reloading browsers. `ui_activate_extensions` also requests activation, not confirmation of rendering. Boot overrides still apply.
 
 ## Loading and updates
 
-The server validates and snapshots enabled assets at startup or rescan. Pages never read half-written files. CSS follows enabled order and the normal cascade. Signed-in pages link stylesheets in `<head>` for first paint. JavaScript activates in order after startup; use plain CSS for the initial look rather than relying on script-added classes.
+Startup and rescans validate and snapshot enabled assets. Pages never read half-written files. CSS loads in order in `<head>` for signed-in first paint. JavaScript activates in order after startup.
 
 Direct and Hub-proxied HTTP use generation-specific asset URLs outside the service-worker shell cache. Private browser caches must revalidate; the server can confirm authorized, current assets without retransmitting them. Stale generations require a reload. Reloading resets JavaScript effects; there’s no hot uninstall or required publication step.
 
@@ -198,7 +198,7 @@ export function activate(ui) {
 
 ### Project sidebar and sessions
 
-`ui.projects.mount(render)` gives each expanded, available, unarchived project a dedicated element above its chats (`data-extension-slot` contains your extension ID). The synchronous renderer may return a cleanup function to release subscriptions on collapse or removal. `mount` itself returns an unregister function.
+`ui.projects.mount(render)` adds a slot (`data-extension-slot` = extension ID) above chats in each expanded, available, unarchived project. Return cleanup synchronously for collapse/removal. `mount` returns unregister.
 
 ```js
 export function activate(ui) {
@@ -222,13 +222,42 @@ export function activate(ui) {
 }
 ```
 
-`agents.list()` returns selectable names (empty on pinned hosts). Each `sessions.create` persists a blank chat without navigating, sending or consuming a draft. Create only on request; save the returned ID to reuse it. Never retry an uncertain creation automatically.
+`agents.list()` returns selectable names (empty when pinned). Omit `projectId` for no project. `sessions.create` saves a blank chat without navigating, sending or consuming drafts. Create on request, keep its ID and never retry automatically.
 
 `sessions.open(id)` uses native navigation, even outside the loaded page. A switch can close the shell or interrupt a connecting voice call before lookup finishes. It resolves to `opened`, `missing` or `superseded` (newer navigation won). Keep bookmarks on supersession or lookup errors. Both helpers can reject.
 
+### Agent files
+
+**Trusted JavaScript can change real agents, including executable scripts.** Uninstalling the extension doesn't undo edits.
+
+```js
+// Inside a click handler:
+const a = ui.agents;
+await a.create('ada', {
+  'agent.yaml': 'name: ada\ntools:\n  enabled: [glob]\n',
+  'system.md': 'You are Ada. {{file:prompts/voice.md}}',
+  'prompts/voice.md': 'Be concise.'
+});
+const id = await ui.sessions.create({ agent: 'ada' });
+await ui.sessions.open(id);
+
+// Later, edit one fragment:
+const path = 'prompts/voice.md';
+const file = await a.read('ada', path);
+await a.update('ada', { [path]: 'Give one example.' }, {
+  ifMatch: { [path]: file.revision }
+});
+```
+
+`await a.catalog()` lists registry summaries; `await a.files(name, dir?)` lists one directory. `read` returns `{content, revision, executable}`. Reads return unexpanded, strict UTF-8 unless you specify `{encoding: 'bytes'}`.
+
+Write agent-relative paths as strings, `Uint8Array` or `{content, executable}`. Updates preserve omitted files; `null` deletes a file. Keep `agent.yaml` valid. Optional `ifMatch` checks revisions (`null` requires absence). Reload on conflict. Don't retry uncertain writes automatically.
+
+Saves return `{name, revisions}`. The next turn picks up edits without interrupting active replies. Only owners can edit user agents. Built-ins and search paths are read-only; `create` can shadow them. Symlinks aren't supported. Saves require valid native YAML and aren't crash-atomic across files.
+
 ### Sidebar session metadata
 
-Read `data-session-id` instead of matching titles on ordinary, pinned, project and search-result rows. `data-session-agent` identifies the recorded session agent, not per-turn delegates or a picker default; absent if unknown. Drafts expose neither. Treat these authorized attributes as text, never HTML. Keep secrets out of agent names.
+Ordinary, pinned, project and search rows expose `data-session-id` and, when known, `data-session-agent` (recorded agent, not delegate or default). Drafts expose neither. Treat values as text, never HTML. Keep secrets out of names.
 
 ## Server-side SQLite
 
@@ -300,9 +329,9 @@ The specialist has two opt-in tools:
 - `ui_extensions`: current directory/config/flag provenance and reload, plus browser-loaded context when available.
 - `ui_get_source`: list, bounded read, or approved extraction of stock readable source; `target: compiled` exposes the exact shipped HTML/CSS/JS. Installed extension files are inspected with the ordinary file tools using paths from status.
 
-New release builds privately embed a compressed readable-source archive. It is extracted/read only on demand, not sent to ordinary browser sessions or dumped wholesale into model context. Source inspection never includes rendered HTML with injected credentials.
+Releases embed a compressed readable-source archive, extracted on demand, never sent to ordinary browsers or dumped wholesale into model context. Inspection excludes HTML with injected credentials.
 
-When exact readable source is unavailable, the resolver tries published source: most recent stable release for development builds, or the closest suitable release at/below the running version. Failing that, it returns compiled/minified assets. Provenance and mismatches are explicit; older source is guidance, not an exact representation of the running UI.
+Otherwise, the resolver tries published source (latest stable for development builds, nearest suitable release at/below the running version otherwise), then compiled assets. Check provenance: older source may differ.
 
 New releases publish:
 
@@ -321,4 +350,4 @@ From a source checkout:
 bash scripts/extensions_smoke.sh
 ```
 
-This builds the app, creates an isolated home/config/workspace with no user credentials, installs Dracula plus a JavaScript clock, exercises enabling and settings, deliberately breaks the theme, and repairs it through safe mode. It runs desktop/mobile Chromium tests and retains screenshots under `.cache/extensions-smoke/`. It uses the debug provider for infrastructure testing, not a live-model design evaluation.
+This builds the app and tests Dracula, a JavaScript clock, Settings, agent editing and safe-mode repair in an isolated workspace without user credentials. Desktop/mobile Chromium screenshots go under `.cache/extensions-smoke/`. Runs use the debug provider, not a live model.

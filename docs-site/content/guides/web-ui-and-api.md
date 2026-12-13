@@ -8,7 +8,7 @@ next:
   label: Live voice
   url: /guides/live-voice/
 ---
-`term-llm serve web` is a full interface for working with models and agents, not just an API with a chat box. It includes persistent conversations, project and worktree organization, model selection, tool activity, attachments, live file diffs, and an interactive shell. The interface ships inside the release binary; there is no separate web application to build or install.
+`term-llm serve web` includes persistent chats, projects, worktrees, model selection, tool activity, attachments, live diffs and an interactive shell. The release binary includes the UI.
 
 <figure class="product-shot">
 <picture><source srcset="/images/web-workspace-dark.png" media="(prefers-color-scheme: dark)" data-theme-image="dark"><img src="/images/web-workspace-light.png" width="1440" height="940" alt="Browser workspace with saved conversations, an agent review, and a file diff panel." loading="lazy"></picture>
@@ -27,13 +27,15 @@ Complete [provider setup](/getting-started/providers-and-setup/) first; `--provi
 term-llm serve web
 ```
 
-Open the URL printed in the terminal and follow the authentication instructions. Keep the process running while you use the browser interface; **Ctrl+C** stops it. Choose a configured provider with `--provider`, or use your saved default.
+Open the printed URL and authenticate. Use `--provider` to override your saved provider. **Ctrl+C** stops the server.
 
-Start a conversation, choose a model, and ask a question. To work on code, select a project/worktree and review any workspace access requests. Live changes appear when file tracking records edits; the shell is available through `/shell`. Widgets appear after you install or create a widget application.
+Use `--default-agent reviewer` (also `--default_agent`) or `web.default_agent` to start non-project chats with `reviewer` instead of Chat. Projects use `web.project_default_agent`. Explicit picker choices override automatic defaults; `--agent` pins the server.
+
+Select a project/worktree for code, review access requests, follow tracked edits and open `/shell`. Install or create widgets as needed.
 
 For a remote deployment, configure [authentication](#authentication) and HTTPS before exposing the listener. A shared bearer token represents one operator security domain, not separate user accounts or tenant isolation.
 
-HTTPS also matters for using several windows at once. Browsers allow only six plain HTTP/1.1 connections per origin, shared by every tab. Each visible Web UI tab keeps its event feed open, plus the response stream of a running conversation; hidden tabs release theirs until shown again. Three or more visible windows streaming at once can therefore exhaust plain HTTP, while an HTTPS proxy that negotiates HTTP/2 removes the limit. `serve` prints a warning when it binds the UI to a non-loopback address without an `https://` `--public-url`.
+Browsers limit HTTP/1.1 to six connections per origin. Visible tabs hold an event feed and, during responses, a stream. Hidden tabs release theirs. Three streaming windows can exhaust the limit; proxy HTTPS with HTTP/2 to avoid it. `serve` warns on non-loopback binds without an `https://` `--public-url`.
 
 Useful variants:
 

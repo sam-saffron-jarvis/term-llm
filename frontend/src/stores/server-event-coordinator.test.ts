@@ -9,6 +9,7 @@ function harness() {
   const activeSessionId = signal('s1');
   const calls = {
     catalog: vi.fn(async () => undefined),
+    agents: vi.fn(),
     status: vi.fn(async () => undefined),
     active: vi.fn(async () => undefined),
     files: vi.fn(async () => undefined),
@@ -20,6 +21,7 @@ function harness() {
     startupDone,
     activeSessionId,
     reconcileCatalog: calls.catalog,
+    agentsChanged: calls.agents,
     reconcileStatus: calls.status,
     reconcileActiveSession: calls.active,
     reconcileFiles: calls.files,

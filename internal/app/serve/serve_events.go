@@ -45,6 +45,7 @@ const (
 	serveEventRunFinished              = "run.finished"
 	serveEventInteractionChanged       = "interaction.changed"
 	serveEventChildrenChanged          = "children.changed"
+	serveEventAgentsChanged            = "agents.changed"
 	serveEventExtensionDBChanged       = "extension.db_changed"
 	serveEventFilesChanged             = "files.changed"
 	serveEventSnapshotRequired         = "snapshot.required"
@@ -57,7 +58,7 @@ var validServeEventTypes = map[string]struct{}{
 	serveEventSessionDeleted: {}, serveEventProjectCreated: {}, serveEventProjectUpdated: {},
 	serveEventProjectDeleted: {}, serveEventProjectMembershipChanged: {}, serveEventRunStarted: {}, serveEventRunFinished: {},
 	serveEventInteractionChanged: {}, serveEventChildrenChanged: {}, serveEventFilesChanged: {},
-	serveEventExtensionDBChanged: {}, serveEventSnapshotRequired: {},
+	serveEventExtensionDBChanged: {}, serveEventAgentsChanged: {}, serveEventSnapshotRequired: {},
 }
 
 type serveEvent struct {
@@ -381,7 +382,7 @@ func serveEventRelevant(event serveEvent, channels map[string]struct{}) bool {
 	case serveEventSessionCreated, serveEventSessionMetadataChanged, serveEventSessionDeleted,
 		serveEventSessionAttentionChanged, serveEventSessionLifecycleChanged,
 		serveEventProjectCreated, serveEventProjectUpdated, serveEventProjectDeleted,
-		serveEventProjectMembershipChanged, serveEventRunStarted, serveEventRunFinished, serveEventExtensionDBChanged, serveEventSnapshotRequired:
+		serveEventProjectMembershipChanged, serveEventRunStarted, serveEventRunFinished, serveEventExtensionDBChanged, serveEventAgentsChanged, serveEventSnapshotRequired:
 		return true
 	case serveEventChildrenChanged:
 		_, ok := channels["children:"+event.ParentSessionID]

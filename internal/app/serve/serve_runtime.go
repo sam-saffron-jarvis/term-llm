@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/app/serve/authorship"
+	"github.com/term-llm/term-llm/internal/app/serve/sessioninputs"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
@@ -1460,7 +1461,7 @@ func serveRuntimeSetupFromContext(ctx context.Context) func(*core.Request) error
 }
 
 var (
-	errServeSessionBusy        = errors.New("session is busy processing another request")
+	errServeSessionBusy        = sessioninputs.ErrBusy
 	errServeSessionPersistence = errors.New("failed to persist or hydrate session")
 )
 

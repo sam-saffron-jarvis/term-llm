@@ -14,6 +14,7 @@ export interface ServerEventHost {
   startupDone: ReadonlySignal<boolean>;
   activeSessionId: ReadonlySignal<string>;
   reconcileCatalog: () => Promise<void>;
+  agentsChanged: () => void;
   reconcileStatus: () => Promise<void>;
   reconcilePathNote?: (id: string, revision?: number) => Promise<boolean>;
   reconcileActiveSession: (revision?: number) => Promise<void>;
@@ -202,6 +203,8 @@ export class ServerEventCoordinator {
   }
 
   private markPrepared(): void {
+    // Agent metadata was injected with the HTML, before we had a replay cursor.
+    if (this.preparedResolve && this.isHealthy()) this.host.agentsChanged();
     this.preparedResolve?.();
     this.preparedResolve = null;
   }
@@ -404,6 +407,8 @@ export class ServerEventCoordinator {
 
   private route(event: ServerEvent): void {
     switch (event.type) {
+      case 'agents.changed':
+        return this.host.agentsChanged();
       case 'session.created':
       case 'session.metadata_changed':
       case 'session.deleted':

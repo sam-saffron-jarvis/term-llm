@@ -718,9 +718,13 @@ export class AppStore {
       acknowledgeAttention: () => this.attentionAck.evaluate(),
       descendantActivityActive: () => this.childSessionStore.activityActive.peek(),
     });
+    const agentsChanged = () => {
+      void this.runtime.refreshAgents().catch(() => undefined);
+    };
     this.serverEventCoordinator = new ServerEventCoordinator(this.services, {
       startupDone: this.startupDone,
       activeSessionId: this.activeSessionId,
+      agentsChanged,
       reconcileCatalog: () => this.refreshSidebar(false),
       reconcileStatus: () => this.refreshStatus(true),
       reconcileActiveSession: (revision) => this.reconcileServerEventActive(revision),
@@ -732,7 +736,10 @@ export class AppStore {
       reconcileChildren: async (parentSessionId) => {
         this.childSessionStore.childrenChanged(parentSessionId);
       },
-      authoritativeRecovery: (reason) => this.authoritativeRecovery(reason),
+      authoritativeRecovery: (reason) => {
+        agentsChanged();
+        return this.authoritativeRecovery(reason);
+      },
       eventFeedHealthChanged: () => this.startStatusPoll(),
     });
     this.workspaceNotice = computed(() => {

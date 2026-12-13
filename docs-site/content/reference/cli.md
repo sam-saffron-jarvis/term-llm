@@ -1331,6 +1331,7 @@ Run the agent as a server (web, api, jobs, Telegram, or any combination)
 | `--base-path` | string | URL prefix the UI uses for session URLs (e.g. /chat) |
 | `--cors-origin` | stringArray | Allowed CORS origin (repeatable, or '*' for all) |
 | `--debug, -d` | bool | Show debug information |
+| `--default-agent` | string | Agent for new Web UI chats outside projects (overrides web.default_agent; empty selects Chat) |
 | `--disable-extensions` | bool | Disable all web extension code for this process |
 | `--disable-location-sharing` | bool | Hide the web UI action for sharing the browser's current location |
 | `--disable-widgets` | bool | Disable local widget apps under {base}/widgets/&lt;mount&gt;/ |

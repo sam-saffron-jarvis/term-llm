@@ -154,7 +154,7 @@ export function skillCompletions(skills: SkillCommand[]): Completion[] {
 
 export function composerCompletions(
   value: string,
-  agents: string[],
+  agents: readonly string[],
   skills: SkillCommand[] = [],
   streaming = false,
   shellEnabled = false,

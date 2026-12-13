@@ -98,6 +98,23 @@ func TestAgentCatalogHonorsDisabledBuiltins(t *testing.T) {
 	}
 }
 
+func TestAgentCatalogChoicesOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	writeAgentCatalogTestAgent(t, filepath.Join(home, "term-llm", "agents"), "ada", "name: ada\n")
+	srv := &serveServer{cfgRef: &config.Config{}, cfg: serveServerConfig{ui: true}}
+	srv.installAgentChoices([]string{"ada"})
+	rr := httptest.NewRecorder()
+	srv.handleAgentCatalog(rr, httptest.NewRequest(http.MethodGet, "/v1/agents?view=choices", nil))
+	var choices agentcatalog.Response
+	if err := json.Unmarshal(rr.Body.Bytes(), &choices); err != nil || choices.Agents == nil || len(choices.Agents) != 0 || choices.Selectable == nil || len(*choices.Selectable) != 1 || (*choices.Selectable)[0] != "ada" {
+		t.Fatalf("expected picker snapshot without agent summaries: %s, %v", rr.Body.String(), err)
+	}
+	if _, ok := choices.ApprovalActions["ada"]; !ok {
+		t.Fatal("missing draft approval action")
+	}
+}
+
 func TestAgentCatalogRejectsNonGet(t *testing.T) {
 	rr, _ := agentCatalogRequest(t, &serveServer{}, http.MethodPost)
 	if rr.Code != http.StatusMethodNotAllowed || rr.Header().Get("Allow") != "GET" {

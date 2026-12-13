@@ -597,6 +597,7 @@ var keySpecs = []KeySpec{
 	optional("serve.mcp.approval_mode", withoutResetTemplate()),
 	def("serve.projects.enabled", true),
 
+	def("web.default_agent", "", described("Agent a new Web UI conversation starts with outside projects. Empty starts a conversation without an agent.")),
 	def("web.project_default_agent", DefaultWebProjectDefaultAgent, described("Agent a new Web UI conversation starts with when a project is selected. Must name an available agent while projects are enabled.")),
 	def("web.agent_picker.common", DefaultWebAgentPickerCommon(), described("Ordered agents shown above the alphabetical agent list in the Web UI new-chat picker; an explicit list replaces the stock set and [] removes the split.")),
 

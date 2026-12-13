@@ -19,6 +19,7 @@ export const SERVER_EVENT_TYPES = [
   'files.changed',
   'snapshot.required',
   'extension.db_changed',
+  'agents.changed',
 ] as const;
 
 export type ServerEventType = (typeof SERVER_EVENT_TYPES)[number];

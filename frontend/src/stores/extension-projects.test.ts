@@ -56,6 +56,25 @@ describe('extension session actions', () => {
     expect(store.effectiveAgent.value).toBe('developer');
   });
 
+  it.each([
+    [true, { no_project: true }],
+    [false, { use_default_workspace: true }],
+  ])('can create outside projects (project mode enabled: %s)', async (enabled, workspace) => {
+    const { sessions } = setup();
+    store.newChat(false, project.id);
+    store.setAgentChoice({ kind: 'agent', name: 'developer' });
+    store.prompt.value = 'Unsent';
+    store.projectsEnabled.value = enabled;
+    const create = vi.mocked(store.endpoints.createBlankSession);
+    create.mockResolvedValueOnce({ session: { id: 's2', agent: 'reviewer' } });
+    await expect(sessions.create({ agent: 'reviewer' })).resolves.toBe('s2');
+    expect(create).toHaveBeenCalledExactlyOnceWith({ agent: 'reviewer', ...workspace });
+    expect(store.prompt.value).toBe('Unsent');
+    expect(store.effectiveAgent.value).toBe('developer');
+    expect(store.activeProjectId.value).toBe(project.id);
+    await expect(sessions.create({ agent: 'reviewer' })).rejects.toThrow(/s2.*binding/);
+  });
+
   it('rejects unavailable projects and agents instead of silently changing the binding', async () => {
     const { sessions } = setup();
     await expect(sessions.create({ ...options, agent: 'unknown' })).rejects.toThrow('Agent');

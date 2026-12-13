@@ -91,7 +91,7 @@ export function ExtensionSettings() {
   return (
     <section class="extension-settings" aria-label="Extensions">
       <div class="settings-panel-body">
-        {store.config.agentNames.includes('extension-builder') && (
+        {store.runtime.agentNames.value.includes('extension-builder') && (
           <button type="button" class="btn extension-builder" onClick={startExtensionBuilder}>
             <Icon class="glyph-icon" name="sparkles" /> Make UI Mine
           </button>

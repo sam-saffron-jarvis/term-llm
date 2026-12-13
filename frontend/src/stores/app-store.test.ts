@@ -543,36 +543,45 @@ describe('AppStore compatibility behavior', () => {
     store.dispose();
   });
 
-  it('materializes a new chat with its selected project before starting live voice', async () => {
-    const { LiveCall } = await import('../platform/live');
-    const start = vi.spyOn(LiveCall.prototype, 'start').mockImplementation(async (sessionId) => ({
-      live_id: 'live-test',
-      session_id: sessionId,
-      sdp: 'answer',
-    }));
-    const store = new AppStore(config);
-    const events = new ReadableStream<Uint8Array>();
-    try {
-      store.draftActive.value = true;
-      store.projectsEnabled.value = true;
-      store.activeProjectId.value = 'project-1';
-      store.selectedAgent.value = 'developer';
-      store.liveStore.applyCapability({ enabled: true, provider: 'chatgpt' });
-      store.liveStore.capability.value = { supported: true, reason: '' };
-      store.endpoints.createBlankSession = vi.fn(async () => ({ session: { ...session() } }));
-      store.endpoints.liveEvents = vi.fn(async () => new Response(events));
-      await expect(store.liveStore.start()).resolves.toBe(true);
-      expect(store.endpoints.createBlankSession).toHaveBeenCalledWith(
-        expect.objectContaining({ agent: 'developer', project_id: 'project-1' }),
-      );
-      expect(start).toHaveBeenCalledWith('s1');
-      expect(store.activeSessionId.value).toBe('s1');
-      expect(store.draftActive.value).toBe(false);
-    } finally {
-      store.dispose();
-      start.mockRestore();
-    }
-  });
+  it.each([
+    ['project-1', { project_id: 'project-1' }],
+    ['', { no_project: true }],
+  ])(
+    'materializes the automatic agent for workspace %j before starting live voice',
+    async (project, workspace) => {
+      const { LiveCall } = await import('../platform/live');
+      const start = vi.spyOn(LiveCall.prototype, 'start').mockImplementation(async (sessionId) => ({
+        live_id: 'live-test',
+        session_id: sessionId,
+        sdp: 'answer',
+      }));
+      const store = new AppStore({
+        ...config,
+        defaultAgent: 'jarvis',
+        projectDefaultAgent: 'jarvis',
+      });
+      const events = new ReadableStream<Uint8Array>();
+      try {
+        store.draftActive.value = true;
+        store.projectsEnabled.value = true;
+        store.activeProjectId.value = project;
+        store.liveStore.applyCapability({ enabled: true, provider: 'chatgpt' });
+        store.liveStore.capability.value = { supported: true, reason: '' };
+        store.endpoints.createBlankSession = vi.fn(async () => ({ session: { ...session() } }));
+        store.endpoints.liveEvents = vi.fn(async () => new Response(events));
+        await expect(store.liveStore.start()).resolves.toBe(true);
+        expect(store.endpoints.createBlankSession).toHaveBeenCalledWith(
+          expect.objectContaining({ agent: 'jarvis', ...workspace }),
+        );
+        expect(start).toHaveBeenCalledWith('s1');
+        expect(store.activeSessionId.value).toBe('s1');
+        expect(store.draftActive.value).toBe(false);
+      } finally {
+        store.dispose();
+        start.mockRestore();
+      }
+    },
+  );
 
   it('materializes a new chat before saving its goal without sending the draft', async () => {
     const store = new AppStore(config);

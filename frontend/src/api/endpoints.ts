@@ -264,7 +264,8 @@ export const endpoints = (api: APIClient) => ({
   capabilities: () => api.get<Record<string, unknown>>('/v1/capabilities'),
   sharingCapabilities: () => api.get<SharingCapabilitiesResponse>('/v1/sharing/capabilities'),
   providers: () => api.get<Record<string, unknown>>('/v1/providers'),
-  agents: (signal?: AbortSignal) => api.get<AgentCatalogResponse>('/v1/agents', signal),
+  agents: (signal?: AbortSignal, view?: 'choices') =>
+    api.get<AgentCatalogResponse>(view ? '/v1/agents?view=choices' : '/v1/agents', signal),
   verifyToken: (token: string) =>
     api.json<Record<string, unknown>>(
       '/v1/providers',

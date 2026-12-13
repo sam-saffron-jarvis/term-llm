@@ -6,7 +6,7 @@ export type ActivityJobRun = { "job_id": string; "run_id": string; "title": stri
 
 export type AgentCatalogEntry = { "name": string; "description"?: string; "source": string; "provider"?: string; "model"?: string; };
 
-export type AgentCatalogResponse = { "agents": (AgentCatalogEntry)[] | null; };
+export type AgentCatalogResponse = { "agents": (AgentCatalogEntry)[] | null; "selectable"?: (string)[] | null; "approval_actions"?: Record<string, boolean>; };
 
 export type ChildRunProjection = SessionActivityMetrics & { "active"?: SessionActivityActiveTime; "model"?: string; "session_id": string; "parent_session_id": string; "parent_spawn_item_id"?: number; "parent_spawn_call_id"?: string; "title": string; "kind"?: string; "agent"?: string; "task_summary"?: string; "state": SessionSessionStatus; "attention": boolean; "response_id"?: string; "run_epoch"?: number; "live"?: boolean; "steerable"?: boolean; "child_run_id"?: string; "pending_asks"?: number; "revision": number; "started_at"?: number; "ended_at"?: number; "approximate_times"?: boolean; "cost_usd"?: number; "cost_partial"?: boolean; };
 

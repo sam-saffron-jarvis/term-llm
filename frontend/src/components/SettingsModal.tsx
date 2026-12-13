@@ -274,7 +274,7 @@ export function Settings() {
                     <option value="pro">Pro</option>
                   </SettingsSelect>
                 )}
-                {store.config.agentNames.length > 1 && (
+                {store.runtime.agentNames.value.length > 0 && (
                   <SettingsSelect
                     id="agentSelect"
                     label="Agent"
@@ -285,7 +285,7 @@ export function Settings() {
                       Automatic ({store.automaticAgentLabel.value})
                     </option>
                     {buildAgentMenu({
-                      agentNames: store.config.agentNames,
+                      agentNames: store.runtime.agentNames.value,
                       common: agentPickerCommon(store.config.agentPickerCommon),
                       projectActive: Boolean(store.activeProjectId.value),
                     }).options.map((option) => (

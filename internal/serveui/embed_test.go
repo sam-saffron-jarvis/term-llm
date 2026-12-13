@@ -250,6 +250,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
 		"dist/chunks/extension-host.js": {raw: 3_200, gzip: 1_500},
+		// Agent files, native session navigation and project slots are only
+		// imported by that lazy host. Keep them out of the stock shell.
+		"dist/chunks/extension-projects.js": {raw: 3_450, gzip: 1_700},
 		// Only database-enabled scripts load this chunk. The named operations,
 		// shared watches and revision recovery measure 4.08/1.89 kB raw/gzip.
 		"dist/chunks/extension-db.js": {raw: 4_200, gzip: 1_950},
