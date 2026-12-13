@@ -1,5 +1,6 @@
 import { effect, untracked } from '@preact/signals';
 import type { AppStore } from '../stores/app-store';
+import { extensionPost } from './extension-post';
 
 interface TitleSnapshot {
   id: string;
@@ -21,7 +22,7 @@ interface RefreshTitleOptions {
 export function extensionTitles(store: AppStore) {
   return {
     watchTitle(id: string, callback: (snapshot: Readonly<TitleSnapshot> | null) => void) {
-      let previous: TitleSnapshot | null | undefined;
+      let previous: string | undefined;
       return effect(() => {
         const s = store.sessions.value.find((row) => row.id === id);
         const next =
@@ -32,6 +33,9 @@ export function extensionTitles(store: AppStore) {
                 agent: s.agent || '',
                 projectId: s.projectId || '',
                 responseId:
+                  s.origin === 'web' &&
+                  s.mode === 'chat' &&
+                  !s.parentSessionId &&
                   !s.name &&
                   s.generatedShortTitle &&
                   !s.activeRun &&
@@ -40,41 +44,32 @@ export function extensionTitles(store: AppStore) {
                     : '',
               })
             : null;
-        if (
-          previous === next ||
-          (previous &&
-            next &&
-            previous.title === next.title &&
-            previous.agent === next.agent &&
-            previous.projectId === next.projectId &&
-            previous.responseId === next.responseId)
-        )
-          return;
-        previous = next;
-        untracked(() => callback(next));
+        // This fixed-order projection contains only strings. Don't notify on
+        // an unrelated store change (including pinning or activity updates).
+        const key = JSON.stringify(next);
+        if (key === previous) return;
+        previous = key;
+        // A broken extension must not interrupt a native session store update.
+        untracked(async () => callback(next)).catch(console.error);
       });
     },
     async refreshTitle(
-      { id, responseId, agent, projectId }: TitleSnapshot,
+      snapshot: TitleSnapshot | null | undefined,
       { lookbackHours, maxTurns, minNewTurns }: RefreshTitleOptions = {},
     ) {
-      if (!id || !responseId) return false;
-      const result = await store.api.json<{ updated: boolean }>(
+      if (!snapshot?.responseId || !snapshot.id) return false;
+      const { id, responseId, agent, projectId } = snapshot;
+      const result = await extensionPost<{ updated: boolean }>(
+        store,
         `/v1/sessions/${encodeURIComponent(id)}/title/refresh`,
         {
-          method: 'POST',
-          redirect: 'error',
-          body: JSON.stringify({
-            response_id: responseId,
-            agent,
-            project_id: projectId,
-            lookback_hours: lookbackHours,
-            max_turns: maxTurns,
-            min_new_turns: minNewTurns,
-          }),
-          signal: store.serverEventCoordinator.signal,
+          response_id: responseId,
+          agent,
+          project_id: projectId,
+          lookback_hours: lookbackHours,
+          max_turns: maxTurns,
+          min_new_turns: minNewTurns,
         },
-        { policy: 'mutation', auth: 'session' },
       );
       return result.updated;
     },

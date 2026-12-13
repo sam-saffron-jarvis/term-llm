@@ -55,7 +55,7 @@ export default defineConfig({
           groups: [
             {
               name: 'extension-tools',
-              test: /\/src\/api\/extension-(?:memory|jobs|titles)\.ts$/,
+              test: /\/src\/api\/extension-(?:memory|jobs|titles|post)\.ts$/,
               includeDependenciesRecursively: false,
             },
             {

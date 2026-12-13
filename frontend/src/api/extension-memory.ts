@@ -1,4 +1,5 @@
 import type { AppStore } from '../stores/app-store';
+import { extensionPost } from './extension-post';
 
 interface AgentKey {
   agent: string;
@@ -47,16 +48,7 @@ export type ExtensionMemory = ReturnType<typeof extensionMemory>;
 /** Owner-only native fragment access. Mutations are never retried blindly. */
 export function extensionMemory(store: AppStore) {
   const request = <T>(op: string, input: object): Promise<T> =>
-    store.api.json<T>(
-      '/admin/memory',
-      {
-        method: 'POST',
-        redirect: 'error',
-        body: JSON.stringify({ ...input, op }),
-        signal: store.serverEventCoordinator.signal,
-      },
-      { policy: 'mutation', auth: 'session' },
-    );
+    extensionPost<T>(store, '/admin/memory', { ...input, op });
 
   return Object.freeze({
     list: ({ agent, prefix, cursor, limit }: PageOptions) =>

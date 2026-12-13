@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 )
@@ -117,8 +118,27 @@ func TestSessionTitleRefresh(t *testing.T) {
 	}
 }
 
+func TestSessionTitleRefreshProvenance(t *testing.T) {
+	s := &serveServer{}
+	for _, source := range []session.SessionTitleSource{session.TitleSourceNone, session.TitleSourceUser, session.TitleSourceGenerated} {
+		want := source == session.TitleSourceGenerated
+		summary := session.SessionSummary{GeneratedShortTitle: "Trains", TitleSource: source}
+		row := &session.Session{GeneratedShortTitle: "Trains", TitleSource: source}
+		if s.webSessionEntryFromSummary(summary).TitleGenerated != want || s.webSessionEntryFromSession(row).TitleGenerated != want {
+			t.Errorf("wrong projection for %q", source)
+		}
+	}
+}
+
 func TestSessionTitleRefreshConditions(t *testing.T) {
 	s, _ := titleRefreshFixture(t, session.ResponseRunCompleted, 2)
+	for method, code := range map[string]int{http.MethodGet: 405, http.MethodPost: 415} {
+		w := httptest.NewRecorder()
+		s.handleSessionByID(w, httptest.NewRequest(method, "/v1/sessions/"+refreshID+"/title/refresh", nil))
+		if w.Code != code || (code == 405 && w.Header().Get("Allow") != "POST") {
+			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
+		}
+	}
 	if w := postRefresh(s, completedTitle, true); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
@@ -131,11 +151,13 @@ func TestSessionTitleRefreshConditions(t *testing.T) {
 		}
 	}
 	s.cfgRef.Serve.AutoTitle = false
-	postRefresh(s, completedTitle, false)
 	one, _ := titleRefreshFixture(t, session.ResponseRunCompleted, 1)
-	postRefresh(one, completedTitle, false)
 	failed, _ := titleRefreshFixture(t, session.ResponseRunFailed, 2)
-	postRefresh(failed, completedTitle, false)
+	for _, server := range []*serveServer{s, one, failed} {
+		if w := postRefresh(server, completedTitle, false); w.Code != 200 || !strings.Contains(w.Body.String(), `"updated":false`) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
 }
 
 func TestSessionTitleRefreshStaleResults(t *testing.T) {
@@ -225,6 +247,7 @@ func TestSessionTitleRefreshWindow(t *testing.T) {
 		wantFirst     string
 	}{
 		{"first turn after idle", window, 6 * time.Hour, time.Minute, 1, "question-01"},
+		{"exact idle threshold", window, 5*time.Hour + time.Minute, time.Minute, 1, "question-01"},
 		{"active single turn", window, time.Hour, time.Minute, 1, ""},
 		{"stale tab", window, 24 * time.Hour, 7 * time.Hour, 2, ""},
 		{"ten newest turns", window, 24 * time.Hour, time.Minute, 12, "question-03"},
@@ -278,6 +301,82 @@ func TestSessionTitleRefreshWindow(t *testing.T) {
 			}
 			if tc.count == 12 && strings.Count(excerpt, "question-") != 10 {
 				t.Error(excerpt)
+			}
+		})
+	}
+}
+
+func TestSessionTitleRefreshVisibleText(t *testing.T) {
+	for _, tc := range []string{"expanded", "embedded file", "hidden", "compaction", "non-text reply", "media only", "notifications"} {
+		t.Run(tc, func(t *testing.T) {
+			ctx := context.Background()
+			store := newServeAutoTitleTestStore(t, refreshID)
+			rows, err := store.GetMessages(ctx, refreshID, 10, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.UpdateGeneratedTitle(ctx, refreshID, "Old title", "Original cache question", time.Now(), rows[len(rows)-1].Sequence); err != nil {
+				t.Fatal(err)
+			}
+			s := completeTitleFixture(t, store, session.ResponseRunCompleted, func() {
+				add := func(m core.Message) { addTitleRefineMessage(t, store, refreshID, m) }
+				add(core.ExpandedUserText("Find trains", "private voice wrapper"))
+				add(core.AssistantText("Where to?"))
+				switch tc {
+				case "hidden":
+					for range 18 {
+						add(core.StallGuardNudgeText("private nudge"))
+						add(core.GoalSteeringText("private goal"))
+					}
+				case "notifications":
+					add(core.JobNotificationText("private job", core.JobNotificationProvenance{}))
+					for _, marker := range []core.PartType{core.PartPathNote, core.PartPlatformContext, core.PartConversationStart} {
+						add(core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: marker}, {Type: core.PartText, Text: "private context"}}})
+					}
+					add(core.AssistantText("Noted"))
+					return
+				case "compaction":
+					compacted := []session.Message{
+						*session.NewMessage(refreshID, core.UserText("[Context Compaction]\nprivate summary"), -1),
+						*session.NewMessage(refreshID, core.AssistantText(engine.CompactionAckText), -1),
+					}
+					if err := store.CompactMessages(ctx, refreshID, compacted); err != nil {
+						t.Fatal(err)
+					}
+				case "media only":
+					add(core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartFile, Text: "private file"}}})
+					add(core.AssistantText("File received"))
+					return
+				}
+				m := core.UserText("Go home")
+				if tc == "embedded file" {
+					m = core.UserText("Go home\n\n---\n**Attached files:** private file contents")
+				}
+				m.Parts = append(m.Parts, core.UserPromptPart("", "private eager file"))
+				add(m)
+				add(core.AssistantText("Catch the 8pm train"))
+				if tc == "non-text reply" {
+					add(core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartFile, Text: "private file"}}})
+					add(core.AssistantText(" \n\t"))
+				}
+			})
+			model := mockprovider.NewMockProvider("title").AddTextResponse(refreshResult)
+			s.autoTitleProviderFactory = func(string) (core.Provider, error) { return model, nil }
+			w := postRefresh(s, completedTitle, false)
+			want := 1
+			if tc == "media only" || tc == "notifications" {
+				want = 0
+			}
+			if w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"updated":%t`, want == 1)) || model.CurrentTurn() != want {
+				t.Fatalf("%d %s, turns %d", w.Code, w.Body.String(), model.CurrentTurn())
+			}
+			if want == 0 {
+				return
+			}
+			prompt := core.MessageText(model.RecordedRequests()[0].Messages[1])
+			_, excerpt, _ := strings.Cut(prompt, "Conversation slice:\n")
+			if excerpt != "user: Find trains\nassistant: Where to?\nuser: Go home\nassistant: Catch the 8pm train" {
+				t.Errorf("got %q", excerpt)
 			}
 		})
 	}

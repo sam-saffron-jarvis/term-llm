@@ -1,4 +1,5 @@
 import type { AppStore } from '../stores/app-store';
+import { extensionPost } from './extension-post';
 
 interface AgentFile {
   path: string;
@@ -38,16 +39,7 @@ function encodeFile(input: FileInput) {
 /** Host API for approved extensions. The server owns validation and write admission. */
 export function extensionAgents(store: AppStore) {
   const request = <T>(body: object): Promise<T> =>
-    store.api.json<T>(
-      '/admin/agents/files',
-      {
-        method: 'POST',
-        redirect: 'error',
-        body: JSON.stringify(body),
-        signal: store.serverEventCoordinator.signal,
-      },
-      { policy: 'mutation', auth: 'session' },
-    );
+    extensionPost<T>(store, '/admin/agents/files', body);
 
   async function read(
     name: string,

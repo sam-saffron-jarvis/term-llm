@@ -150,6 +150,63 @@ describe('extension session actions', () => {
 });
 
 describe('extension titles', () => {
+  it('ignores missing snapshots and never refreshes non-Web, non-chat or child sessions', async () => {
+    const { sessions } = setup();
+    const watch = vi.fn();
+    const stop = sessions.watchTitle('s2', watch);
+    expect(await sessions.refreshTitle(null)).toBe(false);
+    for (const field of [{ origin: 'cli' }, { mode: 'ask' }, { parent_session_id: 'parent' }]) {
+      store.sessions.value = [
+        sanitizeSession({
+          ...created,
+          short_title: 'Existing',
+          title_generated: true,
+          attention_response_id: 'r',
+          attention_outcome: 'completed',
+          ...field,
+        }),
+      ];
+      expect(watch.mock.lastCall![0]).toMatchObject({ title: 'Existing', responseId: '' });
+    }
+    stop();
+  });
+
+  it('isolates broken extension watchers from native store changes', async () => {
+    const { sessions } = setup();
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const stop = sessions.watchTitle('s2', (row) => {
+        if (row) throw new Error('broken watcher');
+      });
+      store.sessions.value = [sanitizeSession(created)];
+      await Promise.resolve();
+      expect(report).toHaveBeenCalledWith(expect.any(Error));
+      stop();
+    } finally {
+      report.mockRestore();
+    }
+  });
+
+  it('tracks generated titles and remote names from status alone, not prompt previews', async () => {
+    const { sessions } = setup();
+    store.sessions.value = [sanitizeSession(created)];
+    const watch = vi.fn();
+    const stop = sessions.watchTitle('s2', watch);
+    const refresh = () => (store as unknown as { refreshStatus(): Promise<void> }).refreshStatus();
+    for (const [title, name, generated, expected] of [
+      ['Train times', '', true, 'Train times'],
+      ['Mine', 'Mine', false, 'Mine'],
+      ['Prompt preview', '', false, ''],
+    ] as const) {
+      store.endpoints.sessionStatus = vi.fn(async () => ({
+        sessions: [{ id: 's2', short_title: title, name, title_generated: generated }],
+      }));
+      await refresh();
+      expect(watch.mock.lastCall![0].title).toBe(expected);
+    }
+    stop();
+  });
+
   it('passes a bounded context and independent cadence, without changing the snapshot', async () => {
     const { sessions } = setup();
     const request = vi.spyOn(store.api, 'json').mockResolvedValue({ updated: false });

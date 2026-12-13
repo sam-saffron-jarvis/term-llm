@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/session/searchindex"
 )
 
 // The attention marker is retained after marking a response seen. A new run
@@ -21,19 +23,27 @@ const titleRefreshGuard = `id = ? AND origin = 'web' AND mode = 'chat' AND NOT a
 // how many tool calls or interim assistant messages precede it. Window only the
 // bounded prompt IDs, not the entire transcript. Include pre-basis context for
 // the inactivity check and for callers requesting more history than cadence.
-func Excerpt(columns, userPredicate string) string {
+func Excerpt(columns, trimmedReply string) string {
+	// Keep genuine media-only requests as turn boundaries. Filtering on
+	// text_content alone cannot distinguish those from internal steering.
+	visible := searchindex.VisibleSQL("p", true, true)
 	return `WITH eligible AS (SELECT id FROM sessions WHERE ` + titleRefreshGuard + `
 		AND EXISTS (SELECT 1 FROM messages WHERE session_id = sessions.id
 			AND sequence > sessions.title_basis_msg_seq AND role = 'user')),
-	prompts AS (SELECT id, session_id, sequence FROM messages
-		WHERE session_id = (SELECT id FROM eligible) AND ` + userPredicate + `
+	prompts AS (SELECT p.id, p.session_id, p.sequence FROM messages p
+		WHERE p.session_id = (SELECT id FROM eligible) AND p.role = 'user' AND ` + visible + `
+			AND NOT EXISTS (SELECT 1 FROM json_each(p.parts) part WHERE part.value ->> 'Type' IN
+				('goal_steering','stall_guard_nudge','job_notification','platform_context','conversation_start','path_note'))
 		ORDER BY sequence DESC LIMIT ?),
 	bounds AS (SELECT *, lag(sequence, 1, 9223372036854775807) OVER (ORDER BY sequence DESC) AS stop FROM prompts)
 	SELECT ` + columns + ` FROM messages WHERE id IN (
 		SELECT id FROM prompts UNION ALL
 		SELECT (SELECT m.id FROM messages m WHERE m.session_id = b.session_id
 			AND m.sequence > b.sequence AND m.sequence < b.stop
-			AND m.role = 'assistant' AND NOT m.compaction_tail AND m.text_content <> ''
+			AND m.role = 'assistant' AND COALESCE(m.compaction_tail, FALSE) = FALSE
+			AND ` + trimmedReply + ` NOT IN ('', ?)
+			AND EXISTS (SELECT 1 FROM json_each(m.parts) part WHERE part.value ->> 'Type' = 'text'
+				AND trim(part.value ->> 'Text', char(9,10,11,12,13,32)) <> '')
 			ORDER BY m.sequence DESC LIMIT 1) FROM bounds b
 	) ORDER BY sequence DESC`
 }

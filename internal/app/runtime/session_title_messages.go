@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
 )
 
@@ -67,27 +69,54 @@ type TitleWindow struct {
 	MaxTurns, MinNewTurns int
 }
 
-// Leave room for hidden harness rows and at least one previous interaction.
-func (w TitleWindow) ScanLimit() int { return max(2, w.MaxTurns, w.MinNewTurns) + 6 }
+// The store excludes synthetic prompts before limiting. Keep a previous
+// interaction even when the caller asks for only the latest exchange.
+func (w TitleWindow) ScanLimit() int { return max(2, w.MaxTurns, w.MinNewTurns) }
 
 type titleTurn struct{ prompt, reply session.Message }
 
-// Rows are newest first. Retain only plain text, never file, reasoning or tool
-// payloads. A hidden steering prompt must not split the surrounding exchange.
+// Display overrides and pre-expansion text are deliberate: ordinary text
+// parts may also contain eager file bodies or the full voice delegation.
+func titleText(row session.Message) string {
+	if row.Role == core.RoleUser && core.HasPartType(row.Parts, core.PartDisplayText) {
+		return strings.TrimSpace(llm.StripEmbeddedFileText(row.DisplayText()))
+	}
+	var lines []string
+	for _, p := range row.Parts {
+		if p.Type != core.PartText {
+			continue
+		}
+		if row.Role == core.RoleUser && p.PromptExcerpt != nil {
+			p.Text = *p.PromptExcerpt
+		}
+		if p.Text != "" {
+			lines = append(lines, p.Text)
+		}
+	}
+	text := strings.Join(lines, "\n")
+	if row.Role == core.RoleUser {
+		text = llm.StripEmbeddedFileText(text)
+	}
+	return strings.TrimSpace(text)
+}
+
+// Rows are newest first. Never pass the raw provider parts to the model.
 func titleTurns(rows []session.Message) []titleTurn {
 	var turns []titleTurn
 	var reply session.Message
 	for _, row := range rows {
-		if row.IsHiddenHarnessPrompt() {
+		if row.IsHiddenHarnessPrompt() || session.IsSyntheticCompactionAckMessage(row) {
 			continue
 		}
-		var text strings.Builder
-		for _, part := range row.Parts {
-			if part.Type == core.PartText {
-				text.WriteString(part.Text)
+		line := session.Message{Role: row.Role, Sequence: row.Sequence, CreatedAt: row.CreatedAt, TextContent: titleText(row)}
+		if row.Role == core.RoleAssistant && engine.IsHandoverAcknowledgement(line.TextContent) {
+			continue
+		}
+		if row.Role == core.RoleUser {
+			if _, _, _, handover := engine.ParseHandoverDocument(line.TextContent); handover {
+				continue
 			}
 		}
-		line := session.Message{Role: row.Role, Sequence: row.Sequence, CreatedAt: row.CreatedAt, TextContent: strings.TrimSpace(text.String())}
 		switch row.Role {
 		case core.RoleAssistant:
 			if reply.TextContent == "" {

@@ -1,7 +1,9 @@
 package serve
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/app/serve/autotitle"
@@ -18,7 +20,8 @@ func (s *serveServer) handleSessionTitleRefresh(w http.ResponseWriter, r *http.R
 		writeOpenAIError(w, http.StatusForbidden, "permission_error", "title refresh requires owner access")
 		return
 	}
-	if !extensionMutation(w, r) {
+	if err := requireJSONContentType(r); err != nil {
+		writeOpenAIError(w, http.StatusUnsupportedMediaType, "invalid_request_error", err.Error())
 		return
 	}
 	req := autotitle.DefaultRequest()
@@ -39,7 +42,10 @@ func (s *serveServer) handleSessionTitleRefresh(w http.ResponseWriter, r *http.R
 		return
 	}
 	if updated {
-		latest, _ := s.store.Get(r.Context(), id)
+		// A tab closing after commit must not leave runtime metadata stale.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+		defer cancel()
+		latest, _ := s.store.Get(ctx, id)
 		s.publishGeneratedTitle(id, latest)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"updated": updated})

@@ -202,17 +202,17 @@ func (s *serveServer) routeSessionRuntime(w http.ResponseWriter, r *http.Request
 }
 
 func (s *serveServer) routeSessionState(w http.ResponseWriter, r *http.Request, sessionID, requestedSessionID, suffix string) bool {
-	if suffix == "title/refresh" {
-		s.handleSessionTitleRefresh(w, r, sessionID)
-		return true
-	}
-	if suffix == "title/refine" {
+	if suffix == "title/refine" || suffix == "title/refresh" {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			writeOpenAIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method not allowed")
 			return true
 		}
-		s.handleSessionTitleRefine(w, r, sessionID)
+		if suffix == "title/refresh" {
+			s.handleSessionTitleRefresh(w, r, sessionID)
+		} else {
+			s.handleSessionTitleRefine(w, r, sessionID)
+		}
 		return true
 	}
 

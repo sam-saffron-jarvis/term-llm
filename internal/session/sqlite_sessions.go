@@ -378,13 +378,22 @@ func (s *SQLiteStore) TitleRefreshMessages(ctx context.Context, sess *Session, r
 	if s.cfg.ReadOnly {
 		return nil, nil
 	}
-	query := titledb.Excerpt(s.messageSelectCols(), realUserMessageSQL("", true))
-	args := append(titleRefreshArgs(sess, responseID), limit)
+	query := titledb.Excerpt(s.messageSelectCols(), trimmedMessageTextSQL("m"))
+	args := append(titleRefreshArgs(sess, responseID), limit, syntheticCompactionAckText)
 	return queryMessages(ctx, s.queryDB(), "load recent title messages", query, args...)
 }
 
 func (s *SQLiteStore) RefreshGeneratedTitle(ctx context.Context, sess *Session, responseID, short, long string, basis int) (bool, error) {
-	return titledb.Save(ctx, s.db, titleRefreshArgs(sess, responseID), short, long, basis)
+	if s.cfg.ReadOnly {
+		return false, nil
+	}
+	var updated bool
+	err := retryOnBusy(ctx, 5, func() error {
+		var err error
+		updated, err = titledb.Save(ctx, s.db, titleRefreshArgs(sess, responseID), short, long, basis)
+		return err
+	})
+	return updated, err
 }
 
 // MarkTitleSkipped sets title_skipped_at on a session without bumping updated_at.

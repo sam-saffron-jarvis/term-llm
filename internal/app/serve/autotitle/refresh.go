@@ -68,7 +68,7 @@ func (g *Group) Refresh(parent context.Context, store session.Store, id string, 
 	defer done()
 	sess, err := store.Get(ctx, id)
 	if err != nil || sess == nil || sess.Name != "" || sess.TitleSource != session.TitleSourceGenerated ||
-		sess.Agent != req.Agent || sess.ProjectID != req.ProjectID {
+		strings.TrimSpace(sess.GeneratedShortTitle) == "" || sess.Agent != req.Agent || sess.ProjectID != req.ProjectID {
 		return false, err
 	}
 	window := appruntime.TitleWindow{
