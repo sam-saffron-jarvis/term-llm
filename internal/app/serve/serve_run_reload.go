@@ -29,6 +29,7 @@ type webRunContinuation struct {
 	Provider        string
 	Stateful        bool
 	UI              bool
+	OwnerWeb        bool // eligibility only; never persist the list of granted agents
 	ClientTools     bool
 	LinkedDeviceID  string
 	AgentCompletion bool
@@ -175,6 +176,7 @@ func snapshotWebRun(run *responseRun, stream *responseRunStreamState, engine *co
 			CompactionEnabled:       run.compactionEnabled,
 			CancelRequested:         run.cancelRequested,
 		}}
+	saved.OwnerWeb = len(run.personalHistoryAgents) != 0 && run.linkedDeviceID == "" && run.activeParent == nil
 	if run.boundary != nil {
 		saved.Boundary = run.boundary.CompletedSnapshot()
 	}

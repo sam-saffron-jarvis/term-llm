@@ -137,7 +137,12 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 		return nil, err
 	}
 	*providerInFlight = true
-	stream, err := e.provider.Stream(ctx, providerReq)
+	providerCtx := ctx
+	if compaction.softActive && compaction.recall != nil {
+		compaction.recall.offered.Store(0)
+		providerCtx = withoutRecallAdmission(ctx)
+	}
+	stream, err := e.provider.Stream(providerCtx, providerReq)
 	if err != nil {
 		// Reactive compaction: if this is a context overflow error, try compacting and retrying (once)
 		if compaction.config != nil && IsContextOverflowError(err) && !compaction.reactiveDone {
@@ -166,6 +171,6 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 		return nil, err
 	}
 
-	e.rememberTurnRequest(*req)
+	e.rememberTurnRequest(providerReq)
 	return stream, nil
 }

@@ -318,24 +318,21 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		previousCompactionSeq = p.rt.sessionMeta.CompactionSeq
 		previousCompactionCount = p.rt.sessionMeta.CompactionCount
 	}
-	handledByPlatform := p.rt.compactionCB != nil
 	var carry bool
-	if !handledByPlatform && p.pendingAssistantIdx >= 0 {
-		cbCtx, carry = session.WithPendingAssistant(cbCtx, p.rt.store, p.sessionID, p.pendingAssistantMsgID)
-	}
-	if handledByPlatform {
-		if err := p.rt.compactionCB(cbCtx, result); err != nil {
+	var compacted []core.Message
+	if cb := p.rt.compactionCB; cb != nil {
+		if err := cb(cbCtx, result); err != nil {
 			return err
 		}
 		p.rt.refreshPlatformCompactionMeta(cbCtx, result.EnsureCacheRoutingID())
-	}
-	var compacted []core.Message
-	if handledByPlatform {
 		// Platform callbacks persist only durable replacement history. Keep the
 		// runtime snapshot durable too; Engine keeps ActiveMessages in its
 		// in-flight request and restores ephemeral plan context on later streams.
 		compacted = append(compacted, result.NewMessages...)
 	} else {
+		if p.pendingAssistantIdx >= 0 {
+			cbCtx, carry = session.WithPendingAssistant(cbCtx, p.rt.store, p.sessionID, p.pendingAssistantMsgID)
+		}
 		updated, _, refreshed, err := session.ApplyCompaction(cbCtx, p.rt.store, p.rt.sessionMeta, nil, result)
 		if err != nil {
 			return err
@@ -366,9 +363,6 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 			p.rt.recordDurableModelUsage(cbCtx, p.rt.sessionMeta.ID, result.Model, session.ModelUsageCompaction, result.Usage, 1, 0)
 		}
 	}
-	if !handledByPlatform && len(compacted) == 0 {
-		compacted = append(compacted, result.NewMessages...)
-	}
 	p.baseHistory = compacted
 	// The run now continues from a compaction boundary: later writes replace
 	// the active tail, never reset the transcript.
@@ -377,14 +371,13 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 	if carry {
 		p.produced = []core.Message{p.produced[p.pendingAssistantIdx]}
 		p.pendingAssistantIdx = 0
-		p.lastAppendedIdx = 1
 	} else {
 		p.produced = nil
-		p.lastAppendedIdx = 0
 		p.pendingAssistantIdx = -1
 		p.pendingAssistantMsgID = 0
 		p.pendingAssistantTextPersisted = false
 	}
+	p.lastAppendedIdx = len(p.produced)
 	p.initialPersisted = p.persisted
 	p.initialAppendedIdx = len(p.initialMessages)
 	p.systemPromptInjected = false

@@ -19,6 +19,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/tooldiscovery"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -282,6 +283,19 @@ func TestTerminalEventsApplyAllCompactionsForCurrentGeneration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPendingAssistantCompaction(t *testing.T) {
+	testutil.CheckStreamingCompaction(t, func(store session.Store, sess *session.Session) testutil.StreamingCompactionCallbacks {
+		m := newTestChatModel(false)
+		m.store, m.sess = store, sess
+		snapshot, finish, _ := m.streamPersistenceCallbacks(time.Now())
+		return testutil.StreamingCompactionCallbacks{
+			Snapshot: snapshot,
+			Compact:  m.streamCompactionCallback(sess, m.streamGeneration),
+			Finish:   finish,
+		}
+	})
 }
 
 func TestDeferredBoundaryDoesNotClobberPostCompactionStreamingContext(t *testing.T) {

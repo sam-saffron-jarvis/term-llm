@@ -15,11 +15,12 @@ import (
 // attempts, turn counters, callbacks, cancellation, and tool ownership remain
 // with runLoop.
 type runCompactionController struct {
-	engine *Engine
-	ctx    context.Context
-	send   corestream.Sender
-	req    *core.Request
-	recall *recallRun
+	engine     *Engine
+	ctx        context.Context
+	send       corestream.Sender
+	req        *core.Request
+	recall     *recallRun
+	cachedTurn bool // manual compaction starts from the last projected provider request
 
 	config       *CompactionConfig
 	inputLimit   int

@@ -597,7 +597,7 @@ var keySpecs = []KeySpec{
 	optional("serve.mcp.approval_mode", withoutResetTemplate()),
 	def("serve.projects.enabled", true),
 
-	def("web.session_history_agents", []string{}, described("Personal Web UI only: trusted agent names allowed to recall other private chats with that agent across projects. Never enable on shared stores.")),
+	def("web.session_history_agents", []string{}, described("Trusted agents allowed to recall their other Web chats across projects. Single-user stores only.")),
 	def("web.default_agent", "", described("Agent a new Web UI conversation starts with outside projects. Empty starts a conversation without an agent.")),
 	def("web.project_default_agent", DefaultWebProjectDefaultAgent, described("Agent a new Web UI conversation starts with when a project is selected. Must name an available agent while projects are enabled.")),
 	def("web.agent_picker.common", DefaultWebAgentPickerCommon(), described("Ordered agents shown above the alphabetical agent list in the Web UI new-chat picker; an explicit list replaces the stock set and [] removes the split.")),

@@ -50,7 +50,7 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 		cancelOnly = immediate && action == engine.InterruptCancel
 	}
 	if !cancelOnly && rt.activeInterrupt != nil {
-		if err := checkLinkedMCPPolicy(ctx, rt.activeInterrupt.mcpPolicy); err != nil {
+		if err := rt.activeInterrupt.checkLinkedGuidance(ctx); err != nil {
 			rt.interruptMu.Unlock()
 			return engine.InterruptSteer, false, err
 		}
@@ -124,6 +124,15 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 			entry.Origin = origins[0]
 		}
 		rt.steeringMutationMu.Lock()
+		// Classification may have outlived the authorized turn. Teardown
+		// closes done before draining this queue under the same lock.
+		select {
+		case <-state.done:
+			rt.steeringMutationMu.Unlock()
+			rt.completeSteeringCall(steeringID, call, action, errSteeringRunFinished)
+			return action, false, errSteeringRunFinished
+		default:
+		}
 		if state.removedSteering[steeringID] {
 			resultErr = fmt.Errorf("steering %q was removed", steeringID)
 			rt.steeringMutationMu.Unlock()

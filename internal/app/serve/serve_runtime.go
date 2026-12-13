@@ -168,6 +168,7 @@ type runtimeInterruptState struct {
 	removedSteering map[string]bool // guarded by steeringMutationMu, scoped to this run
 	// mcpPolicy is captured under mu and immutable for this active turn.
 	mcpPolicy              *linkedMCPPolicy
+	privateHistory         bool
 	steeringAuthor         func(string) *session.Author
 	responseRun            *responseRun
 	cancel                 context.CancelFunc
@@ -1756,7 +1757,9 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
 	runCtx, activeModel, activeEffort := rt.prepareRunContext(runCtx, collaborationBinding, &req)
+	runCtx, privateHistory := rt.bindRunRecall(runCtx, req, collaborationBinding.Required)
 	intState := &runtimeInterruptState{
+		privateHistory:  privateHistory,
 		responseRun:     responseRunFromContext(ctx),
 		cancel:          runCancel,
 		sessionID:       req.SessionID,

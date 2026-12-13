@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -234,7 +235,8 @@ func TestRecallChangesImmediatelyAfterCommittedCompaction(t *testing.T) {
 						t.Error("isolated helper received recall capabilities")
 					}
 				} else if isLifecycleSummaryRequest(call) || core.MessageText(call.Messages[len(call.Messages)-1]) == ContextContinuationBriefPrompt {
-					assertRecallRequest(t, call, nil, 0)
+					assertRecallRequest(t, call, historyTools, 0)
+					assertRecallPrefix(t, p.calls[0], call)
 				} else {
 					continuations++
 					if tt.fail {
@@ -396,5 +398,38 @@ func TestRecallPendingResumeRechecksVisibilityAndScope(t *testing.T) {
 				assertRecallRequest(t, p.calls[0], nil, 0)
 			}
 		})
+	}
+}
+
+func assertRecallPrefix(t *testing.T, prior, brief core.Request) {
+	t.Helper()
+	if !reflect.DeepEqual(prior.Tools, brief.Tools) || len(brief.Messages) <= len(prior.Messages) || !reflect.DeepEqual(prior.Messages, brief.Messages[:len(prior.Messages)]) {
+		t.Fatal("brief did not preserve the scoped tool and conversation prefix")
+	}
+}
+
+func TestManualBriefReusesOnlyProjectedRecall(t *testing.T) {
+	for _, current := range []bool{false, true} {
+		b := &recallTestBinding{id: "chat", current: current}
+		p := &fakeProvider{script: func(int, core.Request) []core.Event { return []core.Event{{Type: core.EventTextDelta, Text: "brief"}} }}
+		reg := registerRecallTestTools(t, nil)
+		e := NewEngine(p, reg)
+		req := core.Request{SessionID: b.id, Model: "test", Tools: reg.AllSpecs(), Messages: []core.Message{core.UserText("question")}}
+		runRecallTest(t, e, b.context(t), req)
+		req.Messages = append(req.Messages, core.AssistantText("answer"))
+		_, err := e.CompactConversation(t.Context(), req, DefaultCompactionConfig(), func() (*CompactionResult, error) { return nil, errors.New("unexpected fallback") })
+		if err != nil || len(p.calls) != 2 {
+			t.Fatalf("calls=%d, err=%v", len(p.calls), err)
+		}
+		assertRecallPrefix(t, p.calls[0], p.calls[1])
+	}
+}
+
+func TestRecallNamesRejectUnscopedTools(t *testing.T) {
+	r := NewToolRegistry()
+	for _, name := range []string{core.SessionSearchToolName, core.SessionReadToolName} {
+		if err := r.Register(registryTestTool{name: name}); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Fatalf("registration for %q: %v", name, err)
+		}
 	}
 }

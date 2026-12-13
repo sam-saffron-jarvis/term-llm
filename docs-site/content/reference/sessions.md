@@ -160,11 +160,15 @@ Shell attribution is declaration-verified, not proof of exclusive process causat
 
 ## Context compaction
 
-With `auto_compact: true` (default) and a known model input limit, term-llm estimates prompt size and compacts before the active context fills. `auto_compact: false` stops automatic compaction, not persistence.
+With `auto_compact: true` (default) and a known model input limit, term-llm estimates prompt size and compacts before the active context fills. Disable automatic compaction without disabling persistence:
+
+```yaml
+auto_compact: false
+```
 
 SQLite keeps the original transcript. Automatic compaction and manual `/compact` in warm Web or terminal sessions can reuse the provider's prompt cache for a continuation brief. Without a matching live turn or if the inline brief fails, manual compaction requests a separate summary.
 
-The engine appends `[Context Compaction]` and exact recent messages, including tool exchanges. Requests resume at `compaction_seq` with system instructions; `compaction_count` tracks compactions. Scrollback shows the boundary and originals. UI and search skip duplicate `compaction_tail` rows; older copies are detected best-effort.
+The engine appends `[Context Compaction]` and recent messages, including tool exchanges. Briefs and retained tails omit recalled passages. Requests resume at `compaction_seq` with system instructions; `compaction_count` tracks compactions. Scrollback shows the boundary and originals. UI and search skip duplicate `compaction_tail` rows; older copies are detected best-effort.
 
 ### Session recall
 
@@ -177,7 +181,7 @@ web:
   session_history_agents: [assistant]
 ```
 
-From turn one, `scope: history` searches other unarchived, unshared top-level Web chats with that agent **across projects**. Omit `query` for recent chats. This sends retrieved passages to the model. Never enable on shared stores.
+From turn one, `scope: history` searches other unarchived, unshared top-level Web chats with that agent **across projects**. Omit `query` for recent chats. Owner API clients can use the UI protocol; their chats can also appear in results. Passages reach the model and requesting transcript. **Never enable on shared stores.**
 
 ## Session titles
 

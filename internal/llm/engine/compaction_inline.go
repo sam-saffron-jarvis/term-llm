@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -79,7 +80,7 @@ func (e *Engine) CompactConversation(ctx context.Context, req core.Request, conf
 	}
 	turn := *last
 	turn.Messages = req.Messages
-	c := &runCompactionController{engine: e, ctx: ctx, req: &turn, config: &config, systemPrompt: firstSystemText(req.Messages)}
+	c := &runCompactionController{engine: e, ctx: ctx, req: &turn, cachedTurn: true, config: &config, systemPrompt: firstSystemText(req.Messages)}
 	result, err := c.compactInlineOr(req.Messages, fallback)
 	if err == nil {
 		resetProviderConversation(e.provider)
@@ -98,10 +99,9 @@ func firstSystemText(messages []core.Message) string {
 
 // compactInline asks for the continuation brief as one more request in the
 // live conversation: the same provider, model and cache route, with the brief
-// prompt appended. Ordinary tools and their settings preserve the cached prefix
-// where possible; recall tools and retrieved bodies are intentionally excluded.
-// The isolated summarizer instead
-// reshapes the history, drops the tools and routing, and pays for all of it.
+// prompt appended. Preserve the scoped tools but strip retrieved passages:
+// a brief gets neither authority to call recall nor its full result bodies.
+// The isolated summarizer instead drops the tools and routing entirely.
 // The returned usage is what a failed attempt still cost.
 func (c *runCompactionController) compactInline(messages []core.Message) (*CompactionResult, core.Usage, error) {
 	req := *c.req
@@ -111,7 +111,18 @@ func (c *runCompactionController) compactInline(messages []core.Message) (*Compa
 	req.LastTurnToolChoice = nil
 	briefCtx, cancel := context.WithCancel(withoutRecallAdmission(c.ctx))
 	defer cancel()
-	stream, err := c.engine.provider.Stream(briefCtx, c.engine.prepareRunProviderRequest(briefCtx, req, nil, true))
+	var projected core.Request
+	if c.cachedTurn {
+		// Only the schemas actually sent were remembered, not the host placeholders.
+		cue := req.ToolChoice.Mode != core.ToolChoiceNone && hasToolNamed(req.Tools, core.SessionSearchToolName) &&
+			slices.ContainsFunc(req.Tools, func(s core.ToolSpec) bool {
+				return s.Name == core.SessionReadToolName && recallReadHasToolsView(s)
+			})
+		projected = c.engine.prepareRecallBrief(req, cue)
+	} else {
+		projected = c.engine.prepareRunProviderRequest(c.ctx, req, c.recall, true)
+	}
+	stream, err := c.engine.provider.Stream(briefCtx, projected)
 	if err != nil {
 		resetProviderConversation(c.engine.provider)
 		return nil, core.Usage{}, fmt.Errorf("inline compaction stream: %w", err)

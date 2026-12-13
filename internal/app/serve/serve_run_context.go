@@ -5,18 +5,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/app/serve/webagents"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
-	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 )
 
 // prepareRunContext binds platform-owned context values and normalizes the
 // provider runtime identity. Cancellation remains owned by runOnce.
 func (rt *serveRuntime) prepareRunContext(ctx context.Context, collaboration tools.CollaborativeShellRunBinding, req *core.Request) (context.Context, string, string) {
-	if rt.store != nil {
-		ctx = sessionrecall.Bind(ctx, rt.store, req.SessionID, rt.personalHistoryAgent(ctx, req.SessionID, collaboration.Required))
-	}
 	if rt.toolMgr != nil && rt.toolMgr.Registry != nil {
 		ctx = tools.ContextWithCollaborativeShellRunBinding(ctx, collaboration)
 	}
@@ -78,4 +75,22 @@ func runnerCacheRoutingID(sess *session.Session, callerRoutingID string) string 
 		return sess.CacheRoutingID
 	}
 	return callerRoutingID
+}
+
+// Only the owner's interactive Web path admits this grant. uiSession alone
+// also includes notifications, linked devices, live delegates and wake-ups.
+func (s *serveServer) personalHistoryAgents(ctx context.Context, interactive bool) []string {
+	return webagents.PersonalHistoryAgents(s.cfgRef, interactive && s.cfg.ui && linkedRuntimePrincipal(ctx).DeviceID == "")
+}
+
+func (rt *serveRuntime) bindRunRecall(ctx context.Context, req core.Request, shared bool) (context.Context, bool) {
+	if rt.store == nil && rt.borrowedEngine {
+		return ctx, false // ask/TUI own persistence
+	}
+	var grants []string
+	run := responseRunFromContext(ctx)
+	if rt.platform == "web" && !shared && run != nil && run.sessionID == req.SessionID && run.linkedDeviceID == "" && run.activeParent == nil {
+		grants = run.personalHistoryAgents
+	}
+	return webagents.BindRecall(ctx, rt.store, req, rt.agentName, rt.mcpIdentity, grants)
 }

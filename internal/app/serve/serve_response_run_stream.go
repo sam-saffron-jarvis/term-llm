@@ -640,8 +640,9 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 	run := newResponseRun(respID, sessionID, options.previousResponseID, model, created, cancel)
 	run.linkedDeviceID = options.linkedDeviceID
 	run.personalHistoryAgents = options.personalHistoryAgents
-	if options.resume != nil {
-		run = restoreWebRun(options.resume, cancel)
+	if saved := options.resume; saved != nil {
+		run = restoreWebRun(saved, cancel)
+		run.personalHistoryAgents = s.personalHistoryAgents(runCtx, saved.OwnerWeb && saved.Stateful && saved.LinkedDeviceID == "")
 		created = run.created
 	}
 	run.activeNow = s.responseActiveNow

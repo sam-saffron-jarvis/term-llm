@@ -127,7 +127,7 @@ func (e *Engine) prepareRunProviderRequest(ctx context.Context, req core.Request
 	var offered recallTools
 	var current bool
 	req.Tools = projectRecallTools(req.Tools, func(name string, bit recallTools) (core.ToolSpec, bool) {
-		if brief || run == nil || run.requested&bit == 0 || offered&bit != 0 || !e.IsToolAllowed(name) {
+		if run == nil || run.requested&bit == 0 || offered&bit != 0 || !e.IsToolAllowed(name) {
 			return core.ToolSpec{}, false
 		}
 		tool, _ := e.tools.Get(name)
@@ -140,14 +140,17 @@ func (e *Engine) prepareRunProviderRequest(ctx context.Context, req core.Request
 		current = current || (bit == recallRead && recallReadHasToolsView(spec))
 		return spec, true
 	})
-	if run != nil {
+	// A brief shares the scoped tool prefix for caching, never authority.
+	// In particular an inline hard brief must not un-offer a pending call.
+	if run != nil && !brief {
 		run.offered.Store(uint32(offered))
 	}
 	req = sanitizeRecallChoices(req, offered)
+	cue := current && offered == recallBoth && req.ToolChoice.Mode != core.ToolChoiceNone
 	if brief {
-		req.Messages = withoutRecallResultBodies(req.Messages)
+		return e.prepareRecallBrief(req, cue)
 	}
-	return e.prepareProviderRequestWithContext(req, current && offered == recallBoth && req.ToolChoice.Mode != core.ToolChoiceNone)
+	return e.prepareProviderRequestWithContext(req, cue)
 }
 
 // projectRecallTools preserves ordinary tools and order without mutating the
@@ -299,6 +302,22 @@ func withoutRecallResultBodies(messages []core.Message) []core.Message {
 		return out
 	}
 	return messages
+}
+
+// Keep the prefix up to the first retrieved passage. The brief is a control
+// prompt, not a new user turn: do not move the cue past the last real prompt.
+func (e *Engine) prepareRecallBrief(req core.Request, cue bool) core.Request {
+	req.Messages = withoutRecallResultBodies(req.Messages)
+	if !cue || len(req.Messages) == 0 {
+		return e.prepareProviderRequest(req)
+	}
+	last := len(req.Messages) - 1
+	control := req.Messages[last]
+	req.Messages = req.Messages[:last:last]
+	prepared := e.prepareProviderRequestWithContext(req, true)
+	prepared.Messages = append(prepared.Messages, control)
+	prepared.ProviderConversation.Messages = append(prepared.ProviderConversation.Messages, control)
+	return prepared
 }
 
 func clearEmptyToolChoice(req *core.Request) {

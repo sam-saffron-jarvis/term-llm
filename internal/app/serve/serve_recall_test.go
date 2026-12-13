@@ -3,16 +3,23 @@ package serve
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -24,16 +31,20 @@ func TestPersonalHistoryAdmission(t *testing.T) {
 	}
 	run := &responseRun{sessionID: "current", personalHistoryAgents: s.personalHistoryAgents(ctx, true)}
 	owner := withResponseRunContext(ctx, run)
-	rt := &serveRuntime{platform: "web", agentName: "assistant", mcpIdentity: "assistant"}
-	if got := rt.personalHistoryAgent(owner, "current", false); got != "assistant" {
-		t.Fatalf("owner grant %q", got)
+	rt := &serveRuntime{platform: "web", agentName: "assistant", mcpIdentity: "assistant", store: newServeRuntimeTestStore()}
+	granted := func(ctx context.Context, id string, shared bool) bool {
+		_, ok := rt.bindRunRecall(ctx, core.Request{SessionID: id, Tools: []core.ToolSpec{{Name: core.SessionSearchToolName}}}, shared)
+		return ok
 	}
-	if rt.personalHistoryAgent(ctx, "current", false) != "" || rt.personalHistoryAgent(owner, "current", true) != "" || rt.personalHistoryAgent(owner, "child", false) != "" {
+	if !granted(owner, "current", false) {
+		t.Fatal("missing owner grant")
+	}
+	if granted(ctx, "current", false) || granted(owner, "current", true) || granted(owner, "child", false) {
 		t.Fatal("inherited history grant")
 	}
 	for _, v := range []struct{ platform, identity, name string }{{"web", "", "assistant"}, {"web", "elsewhere", "elsewhere"}, {"web", "assistant", "developer"}, {"jobs", "assistant", "assistant"}, {"telegram", "assistant", "assistant"}} {
 		rt.platform, rt.mcpIdentity, rt.agentName = v.platform, v.identity, v.name
-		if rt.personalHistoryAgent(owner, "current", false) != "" {
+		if granted(owner, "current", false) {
 			t.Fatalf("unexpected grant for %+v", v)
 		}
 	}
@@ -168,6 +179,7 @@ func TestSessionRecallPersistedRun(t *testing.T) {
 		})
 	}
 }
+
 func recallOffers(calls []core.Request) [][]string {
 	var offers [][]string
 	for _, r := range calls {
@@ -178,4 +190,158 @@ func recallOffers(calls []core.Request) [][]string {
 		offers = append(offers, names)
 	}
 	return offers
+}
+
+func TestLinkedGuidanceCannotUseOwnerRecall(t *testing.T) {
+	s, rt, run := newLinkedActivePolicyRuntime(t, "", nil)
+	rt.store = s.store
+	rt.agentName, rt.mcpIdentity, rt.platform = "ada", "ada", "web"
+	run.personalHistoryAgents = []string{"ada"}
+	owner := withResponseRunContext(t.Context(), run)
+	req := core.Request{SessionID: run.sessionID, Tools: []core.ToolSpec{{Name: core.SessionReadToolName}}}
+	_, private := rt.bindRunRecall(owner, req, false)
+	if !private {
+		t.Fatal("missing owner grant")
+	}
+	rt.interruptMu.Lock()
+	rt.activeInterrupt.privateHistory = private
+	stopped := false
+	rt.activeInterrupt.cancel = func() { stopped = true }
+	rt.interruptMu.Unlock()
+	peer := linkedPolicyRequest("POST", "/interrupt", "", policyTestPrincipal("peer")).Context()
+	steer := func(ctx context.Context, id string) error {
+		_, _, err := rt.InterruptMessage(ctx, core.UserText("check older chats"), "check older chats", id, nil, interruptDeliverySteer)
+		return err
+	}
+	if err := steer(peer, "device"); err == nil || len(rt.engine.ListPendingSteering()) != 0 {
+		t.Fatal("peer injected steering")
+	}
+	if release, err := s.authorizeLinkedGoalEdit(peer, run.sessionID); err == nil {
+		release()
+		t.Fatal("peer edited active goal")
+	}
+	if err := steer(owner, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rt.InterruptMessage(peer, core.UserText("/stop"), "/stop", "cancel", nil, interruptDeliveryAuto); err != nil || !stopped {
+		t.Fatalf("cannot cancel: %v", err)
+	}
+}
+
+func TestPersonalHistoryReloadRechecksHost(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		previous, current, want []string
+	}{
+		{"owner", []string{"ada"}, []string{"ada"}, []string{"ada"}},
+		{"revoked", []string{"ada"}, nil, nil},
+		{"no owner admission", nil, []string{"ada"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newWebReloadTestServer(t)
+			srv.cfg.ui = true
+			srv.cfgRef = &config.Config{Web: config.WebConfig{SessionHistoryAgents: tc.current}}
+			saved := webReloadFixture(t, "resp_history", "mock", tc.previous...)
+			srv.restoreWebRuns(webReloadState{Runs: []webRunContinuation{saved}})
+			run, found, err := srv.responseRuns.getByIdempotencyClaim(saved.View.IdempotencyScope, saved.View.IdempotencyKey, saved.View.RequestFingerprint)
+			if err != nil || !found {
+				t.Fatalf("missing restored run: %v", err)
+			}
+			waitForServeCondition(t, 3*time.Second, func() bool { return stringValue(run.snapshot()["status"]) == "completed" }, "restored response to finish")
+			if !slices.Equal(run.personalHistoryAgents, tc.want) {
+				t.Fatalf("restored history agents: got %v want %v", run.personalHistoryAgents, tc.want)
+			}
+		})
+	}
+}
+
+// Exercise the whole UI admission path. The registry name, not the agent's
+// display name, authorizes lookup in a different, never-compacted chat.
+func TestOwnerRecallWebEntry(t *testing.T) {
+	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ctx := t.Context()
+	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "session.db"))
+	cfg := &config.Config{
+		Web:             config.WebConfig{SessionHistoryAgents: []string{"ada"}},
+		DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "test-model"}},
+	}
+	old := &session.Session{ID: session.NewID(), Agent: "ada", Origin: session.OriginWeb, Mode: session.ModeChat, CompactionSeq: -1}
+	if err := store.Create(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMessage(ctx, old.ID, session.NewMessage(old.ID, core.UserText("Seven mangoes for dinner."), -1)); err != nil {
+		t.Fatal(err)
+	}
+	p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true}).
+		AddToolCall("lookup", core.SessionSearchToolName, map[string]any{"query": "mangoes", "scope": "history"}).AddTextResponse("answered")
+	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
+		runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Inputs: request.Inputs, RestoreSettings: request.settings, RestoreAgentSkills: request.agentSkills}).(*cmdRunner)
+		env, err := runner.prepare(ctx, runpkg.Request{
+			SessionID: request.SessionID, Platform: runpkg.PlatformWeb, Cwd: request.RuntimeDir, AgentName: request.Agent,
+			DeferSession: true, Provider: request.Provider, Model: request.Model, ProviderInstance: p,
+		}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return env.runtime, nil
+	}
+	srv := &serveServer{
+		cfg: serveServerConfig{ui: true, basePath: "/chat"}, cfgRef: cfg, store: store,
+		agentRuntimeFactory: factory, runtimeFactory: factory,
+		sessionMgr: newServeSessionManager(time.Minute, 10, func(ctx context.Context) (*serveRuntime, error) { return factory(ctx, serveRuntimeRequest{}) }),
+	}
+	srv.installAgentChoices([]string{})
+	t.Cleanup(srv.sessionMgr.Close)
+	saveAgentRefreshFixture(t, srv, "create", map[string]map[string]any{
+		"agent.yaml": {"data": []byte("name: AdaLabel\ndescription: Test agent\ntools:\n  enabled: [session_search, session_read]\n")},
+		"system.md":  {"data": []byte("Test prompt.")},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"stream":true,"client_message_id":"test-1","input":"what was for dinner?","agent":"ada","provider":"mock","model":"test-model"}`))
+	req.Header.Set("X-Term-LLM-UI-Version", "test")
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	srv.handleResponses(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	calls := p.RecordedRequests()
+	if len(calls) != 2 {
+		t.Fatalf("calls %v %s", recallOffers(calls), rr.Body.String())
+	}
+	for _, m := range calls[1].Messages {
+		for _, part := range m.Parts {
+			if r := part.ToolResult; r != nil && r.ID == "lookup" && strings.Contains(r.Content, "Seven mangoes") {
+				return
+			}
+		}
+	}
+	t.Fatalf("new Web chat did not recall the old prompt; tools: %v", recallOffers(calls))
+}
+
+// Replace the turn synchronously inside the classifier, without a timing race.
+type turnSwitchClassifier struct {
+	core.Provider
+	replace func()
+}
+
+func (c turnSwitchClassifier) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
+	c.replace()
+	return c.Provider.Stream(ctx, req)
+}
+
+func TestLinkedGuidanceCannotCrossIntoOwnerTurn(t *testing.T) {
+	_, rt, _ := newLinkedActivePolicyRuntime(t, "", nil)
+	old := rt.activeInterrupt
+	old.done = make(chan struct{})
+	peer := linkedPolicyRequest("POST", "/interrupt", "", policyTestPrincipal("peer")).Context()
+	classifier := turnSwitchClassifier{mockprovider.NewMockProvider("mock").AddTextResponse("steer"), func() {
+		close(old.done)
+		rt.clearActiveInterrupt(old)
+		rt.setActiveInterrupt(&runtimeInterruptState{privateHistory: true})
+	}}
+	_, _, err := rt.InterruptMessage(peer, core.UserText("older chats"), "older chats", "late", classifier, interruptDeliveryAuto)
+	if !errors.Is(err, errSteeringRunFinished) || len(rt.engine.ListPendingSteering()) != 0 {
+		t.Fatalf("late guidance was not rejected: %v", err)
+	}
 }
