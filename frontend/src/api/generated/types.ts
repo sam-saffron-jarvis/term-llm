@@ -12,6 +12,16 @@ export type ChildRunProjection = SessionActivityMetrics & { "active"?: SessionAc
 
 export type CreateWebSessionRequest = { "provider"?: string; "model"?: string; "reasoning_effort"?: string; "reasoning_mode"?: string; "agent"?: string; "project_id"?: string; "worktree_dir"?: string; "no_project"?: boolean; "use_default_workspace"?: boolean; };
 
+export type ExtensionJob = { "id": string; "name": string; "enabled": boolean; "runner_type": JobsRunnerType; "agent"?: string; "trigger_type": JobsTriggerType; "cron_expression"?: string; "run_at"?: string; "timezone"?: string; "next_run_at"?: string; "last_run"?: ExtensionJobRunSummary; };
+
+export type ExtensionJobRun = ExtensionJobRunSummary & { "response"?: string; "stdout"?: string; "stderr"?: string; "error"?: string; "output_truncated": boolean; "output_unavailable": boolean; "session_id"?: string; };
+
+export type ExtensionJobRunSummary = { "id": string; "job_id": string; "attempt": number; "trigger": string; "scheduled_for": string; "status": JobsRunStatus; "started_at"?: string; "finished_at"?: string; "exit_code"?: number; "exit_reason"?: string; "truncated": boolean; "turn_count"?: number; "input_tokens"?: number; "output_tokens"?: number; "created_at": string; "updated_at": string; };
+
+export type ExtensionJobRunsPage = { "items": (ExtensionJobRunSummary)[] | null; "total": number; };
+
+export type ExtensionJobsPage = { "items": (ExtensionJob)[] | null; "total": number; };
+
 export type HubNodeDiagnostic = { "severity": string; "code": string; "message": string; };
 
 export type HubNodeSessionView = { "id": string; "number"?: number; "short_title": string; "long_title"?: string; "pinned"?: boolean; "active_run"?: boolean; "active_children"?: boolean; "interaction_required"?: boolean; "pending_interaction_count"?: number; "pending_interaction_kinds"?: (string)[]; "last_message_at"?: number; "message_count"?: number; "resume_path": string; };
@@ -97,6 +107,12 @@ export type WebSessionEntry = AuthorshipSessionFields & { "id": string; "number"
 export type WebSessionMetrics = SessionActivityMetrics;
 
 export type AuthorshipSessionFields = { "created_by"?: SessionAuthor; "participants"?: (SessionAuthor)[]; "participant_count"?: number; };
+
+export type JobsRunStatus = string;
+
+export type JobsRunnerType = string;
+
+export type JobsTriggerType = string;
 
 export type WirePathNotesCancellation = { "cancelled": boolean; "note_saved": boolean; "status"?: WirePathNotesStatus; };
 

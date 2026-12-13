@@ -157,6 +157,7 @@ func (s *serveServer) httpHandler() http.Handler {
 		s.registerExtensionRoutes(inner)
 	}
 	if s.cfg.ui {
+		inner.HandleFunc("GET /admin/jobs", s.auth(s.cors(s.handleOwnerJobs)))
 		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleOwnerAgentFiles)))
 	}
 	inner.HandleFunc("/v1/capabilities", s.auth(s.cors(s.handleCapabilities)))

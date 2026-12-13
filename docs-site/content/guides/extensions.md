@@ -259,6 +259,22 @@ Saves return `{name, revisions}` and take effect next chat turn. Only owners can
 
 Ordinary, pinned, project and search rows expose `data-session-id` and, when known, `data-session-agent` (recorded agent, not delegate or default). Drafts expose neither. Treat values as text, never HTML. Keep secrets out of names.
 
+### Jobs inspector
+
+`ui.jobs.list({limit?, offset?})` and `runs({jobId?, limit?, offset?})` return `{items, total}`. Pages default to 50, maximum 200. Use `read(jobId)` for a schedule and `run(runId)` for one attempt:
+
+```js
+const { items } = await ui.jobs.runs({ jobId, limit: 10 });
+const failed = items.find(run => run.status === 'failed');
+if (failed) showFailure(await ui.jobs.run(failed.id));
+```
+
+A schedule includes `runnerType`, `triggerType`, the configured `agent` (if any), `timezone` and `lastRun` when available. A paused schedule omits `nextRunAt`. `runs()` without `jobId` spans all jobs. Use `ui.sessions.open(run.sessionId)` only when `sessionId` is present.
+
+Only `run()` includes `response`, `stdout`, `stderr`, and `error`, each capped at 64 KiB. Render this sensitive output as text. `outputTruncated` and `outputUnavailable` describe the preview, not execution (`truncated`). Refresh open running attempts only. Missing records return 404; unavailable sources return 503. Only local runs can link to chats.
+
+Trusted Web owners only, not linked devices. Co-hosted jobs already expose authenticated scheduler controls; this API is read-only, not a sandbox. On split hosts, configuring `TERM_LLM_JOBS_SERVER` and server-side `TERM_LLM_JOBS_TOKEN` grants owners read access to **all** jobs there. Use the exact API base, including any mount prefix. On older jobs servers, large records may exceed the read budget; upgrade the scheduler for bounded previews.
+
 ## Server-side SQLite
 
 For a searchable prompt collection, add `database: true` to a JavaScript manifest. Create `database/migrations/001_prompts.sql`:

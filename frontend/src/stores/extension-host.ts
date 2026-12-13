@@ -6,6 +6,7 @@ import { iconElement } from '../components/Icon';
 import { activationTimeout } from '../api/extensions';
 import type { ExtensionDatabase } from '../api/extension-db';
 import type { WebExtension } from './extension-runtime';
+import { extensionJobs, type ExtensionJobs } from '../api/extension-jobs';
 
 export async function activateExtension(
   store: AppStore,
@@ -35,6 +36,7 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   insertComposerText(text: string): void;
   /** A line icon drawn like the app's own, including any extension replacement. */
   icon(name: string): SVGSVGElement;
+  jobs: ExtensionJobs;
 }
 
 export function extensionHost(store: AppStore, id: string, db?: ExtensionDatabase): ExtensionHost {
@@ -66,5 +68,6 @@ export function extensionHost(store: AppStore, id: string, db?: ExtensionDatabas
       store.composer.prompt.value += String(text);
     },
     icon: iconElement,
+    jobs: extensionJobs(store),
   });
 }
