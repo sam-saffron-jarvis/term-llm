@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	pathpkg "path"
 	"regexp"
@@ -252,6 +253,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
 		"dist/chunks/extension-host.js": {raw: 1_500, gzip: 850},
+		// Session context policy registration and validation is loaded by the JS host only.
+		"dist/chunks/extension-context-policies.js": {raw: 1_300, gzip: 650},
 		// Title watchers, memory and jobs share the lazy extension transport.
 		"dist/chunks/extension-tools.js": {raw: 3_200, gzip: 1_400},
 		// Agent files, native session navigation and project slots are only
@@ -389,6 +392,42 @@ func TestBundlePolicy(t *testing.T) {
 	}
 	if bytes.Contains(js, []byte("__TERM_LLM_TEST__")) || bytes.Contains(js, []byte("__TERM_LLM_ENABLE_TEST_BRIDGE__")) {
 		t.Fatal("production bundle contains browser test bridge")
+	}
+}
+
+func TestExtensionContextPolicyRemainsLazy(t *testing.T) {
+	body, err := StaticAsset("dist/asset-manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph map[string]struct {
+		File    string   `json:"file"`
+		Imports []string `json:"imports"`
+		IsEntry bool     `json:"isEntry"`
+	}
+	if err := json.Unmarshal(body, &graph); err != nil {
+		t.Fatal(err)
+	}
+	// Walk static imports only: the on-demand host may preload its policy chunk.
+	var eager []string
+	for key, chunk := range graph {
+		if chunk.IsEntry {
+			eager = append(eager, key)
+		}
+	}
+	seen := make(map[string]bool)
+	for len(eager) > 0 {
+		key := eager[len(eager)-1]
+		eager = eager[:len(eager)-1]
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		chunk := graph[key]
+		if strings.HasPrefix(chunk.File, "chunks/extension-context-policies-") {
+			t.Fatalf("%s must not load through the eager chat graph", chunk.File)
+		}
+		eager = append(eager, chunk.Imports...)
 	}
 }
 

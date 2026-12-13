@@ -16,10 +16,11 @@ import (
 
 // serveRunSpec gives the run's durability modes explicit names at construction.
 type serveRunSpec struct {
-	stateful       bool
-	persisted      bool
-	replaceHistory bool
-	batchInitial   bool
+	idleOpeningRowID int64 // Set only when idle compaction and input have committed together.
+	stateful         bool
+	persisted        bool
+	replaceHistory   bool
+	batchInitial     bool
 }
 
 // serveRunPersistence owns transcript state shared by engine callbacks during
@@ -63,6 +64,11 @@ func newServeRunPersistence(rt *serveRuntime, sessionID string, turnIndex int, s
 		p.initialMessages = append(p.initialMessages, core.SystemText(rt.systemPrompt))
 	}
 	p.initialMessages = append(p.initialMessages, inputMessages...)
+	if spec.idleOpeningRowID > 0 {
+		p.initialPersisted = true
+		p.initialAppendedIdx = len(p.initialMessages)
+		p.lastAppendResult = appendMessagesResult{Complete: true, LastRowID: spec.idleOpeningRowID}
+	}
 	return p
 }
 func (p *serveRunPersistence) persistPlatformInjectionLocked() {

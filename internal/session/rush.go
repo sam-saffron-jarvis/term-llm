@@ -274,5 +274,5 @@ func (s *SQLiteStore) CommitRushInitialInput(ctx context.Context, op *RushOperat
 		return 0, ErrSteeringConflict
 	}
 
-	return s.appendMessagesWithRush(ctx, op.SessionID, messages, op)
+	return s.appendMessagesWithRush(ctx, op.SessionID, messages, op, nil)
 }

@@ -62,7 +62,7 @@ term-llm extensions install owner/repo --provider claude-bin:sonnet
 
 ## Directory and manifest
 
-By default, extensions live in `$XDG_CONFIG_HOME/term-llm/extensions`, or `~/.config/term-llm/extensions` when XDG_CONFIG_HOME is unset:
+Default: `$XDG_CONFIG_HOME/term-llm/extensions` (normally `~/.config/term-llm/extensions`).
 
 ```text
 extensions/
@@ -88,13 +88,11 @@ js: main.js
 icons: icons.svg
 ```
 
-At least one of `css`, `js` or `icons` is required. Entries, module imports, fonts and images use relative paths. Use browser-ready JavaScript modules, not TypeScript or JSX. Symlinks and paths outside the directory are not supported. Each extension may contain up to 512 supported assets; enabled assets share a 32 MiB snapshot budget.
-
-See `examples/extensions/` for themes and clocks.
+Specify `css`, `js` or `icons`. Use browser-ready modules, not TypeScript or JSX. Keep entries, imports, fonts and images relative and inside the directory; no symlinks. Limit: 512 supported assets per extension, 32 MiB total enabled. Examples: `examples/extensions/`.
 
 ## Speed badge colors
 
-Fast and Ultrafast are black in the light theme and use light text on a near-black background in the dark theme. To give the tiers different colors, set these variables in your extension stylesheet:
+Fast and Ultrafast use black text in light mode and light text on near-black in dark mode. To distinguish them:
 
 ```css
 :root {
@@ -103,7 +101,7 @@ Fast and Ultrafast are black in the light theme and use light text on a near-bla
 }
 ```
 
-The variables set the text color in the header badges and the selected speed option, as well as the knob color on the Fast-only switch. You can also set `--speed-fast-bg` and `--speed-ultrafast-bg` to change the badge and selected backgrounds. Unset variables keep the default colors.
+These colors apply to badge text, selected options and the Fast-only knob. Set `--speed-fast-bg` and `--speed-ultrafast-bg` for badge and selection backgrounds. Omit variables to keep defaults.
 
 ## Icons
 
@@ -153,13 +151,13 @@ term-llm serve web --disable-extensions
 
 In Settings, select and reorder extensions, then **Save and reload UI**. **Disable all** also requires saving. Only `extensions.yaml` changes; comments survive. Refresh before saving if another client changed configuration.
 
-After manual edits, **Rescan files** and refresh. `ui_extensions` rescans without reloading browsers. `ui_activate_extensions` also requests activation, not confirmation of rendering. Boot overrides still apply.
+After edits, **Rescan files** and refresh. `ui_extensions` rescans; `ui_activate_extensions` also requests activation without confirming rendering. Boot flags still apply.
 
 ## Loading and updates
 
-Startup and rescans snapshot validated assets, avoiding partial reads. CSS loads in order in `<head>` before signed-in first paint; JavaScript activates in order after startup.
+Startup and rescans snapshot validated assets. CSS loads in order in `<head>` before signed-in first paint; JavaScript activates in order after startup.
 
-Direct and Hub asset URLs include the generation and bypass the service-worker shell cache. Private caches revalidate; current authorized assets need no retransmission. Reload stale generations to reset JavaScript effects. No hot uninstall or publication required.
+Direct and Hub URLs include the generation and bypass the service-worker cache. Private caches revalidate unchanged assets without retransmission. Reload to reset stale JavaScript effects.
 
 ## JavaScript helpers
 
@@ -186,15 +184,12 @@ export function activate(ui) {
 }
 ```
 
-`ui` provides:
-
-- `root`: Preact application root. Prefer CSS and your own `mount` element over moving Preact nodes. Private selectors can change; CSS cannot directly restyle terminal canvas contents.
-- `getContext()`: current `sessionId`, frontend `version` and app `prefix`.
-- `onSessionChanged(callback)`: current and subsequent session IDs; returns unsubscribe.
-- `getContextUsage()`: active snapshot or `null`. `usedTokens` estimates current occupancy; `cachedInputTokens` is cumulative. Keep `estimated` visible as `~`. Omit percentages without `inputLimit`. `autoCompactAt` is present only when term-llm manages compaction.
-- `onContextUsageChanged(callback)`: subscribes immediately and on loads, changes and completed responses. Returns an unsubscribe function.
+- `root`: Preact root. Prefer CSS and `mount`; private selectors change. CSS can't restyle terminal canvas contents.
+- `getContext()`: `sessionId`, frontend `version` and app `prefix`.
+- `getContextUsage()`: current snapshot or `null`. Show estimates as `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
+- `onSessionChanged(callback)` and `onContextUsageChanged(callback)` return unsubscribe. Both fire immediately and on changes; usage also fires on loads and completed responses.
 - `insertComposerText(text)`: append without sending.
-- `icon(name)`: new `<svg>` using the app’s current icon, including replacements.
+- `icon(name)`: new `<svg>` including replacements.
 
 ### Project sidebar and sessions
 
@@ -226,7 +221,20 @@ export function activate(ui) {
 
 `sessions.open(id)` navigates even to unloaded chats, returning `opened`, `missing` or `superseded`. It can close the shell or interrupt connecting voice before lookup finishes. Both helpers can reject. Keep bookmarks on errors or supersession.
 
-`ui.sessions.watchTitle(id, callback)` returns unsubscribe. It reports `{id, title, agent, projectId, responseId}` immediately and on changes, or `null` outside the loaded catalog. For ongoing chats:
+### Ongoing conversations
+
+```js
+function followBookmark(ui, id) {
+  ui.sessions.setContextPolicy?.(id, { idleHours: 5, retainTurns: 2, retainTokens: 2000 });
+  return () => ui.sessions.setContextPolicy?.(id, null);
+}
+```
+
+Register on activation; call the returned function on removal. Registration is synchronous and tab-local. Last enabled extension wins; `null` clears yours. Required integers: hours 1–168, turns 0–10, estimated tokens 0–8000. Invalid values throw. Either zero retention limit omits prior text.
+
+Here the next eligible Web composer send after five idle hours carries at most two exchanges as historical quotes. The context change persists; scrollback stays intact. No summarizer runs. Requires an owner, a completed chat and host-managed context. Opening, steering and recovery never trigger it.
+
+`ui.sessions.watchTitle(id, callback)` returns unsubscribe. It reports `{id, title, agent, projectId, responseId}` immediately and on changes, or `null` outside the loaded catalog. Independently:
 
 ```js
 if (snapshot?.responseId) {
@@ -234,7 +242,7 @@ if (snapshot?.responseId) {
 }
 ```
 
-Owners only. Returns whether saved. With `serve.auto_title`, refresh uses `maxTurns` recent exchanges after `minNewTurns` new prompts (each 1–20, default 2). Optional `lookbackHours` (1–168) excludes older context and lets one completed exchange after that much inactivity qualify. Names never change.
+Owners only. Returns whether saved. With `serve.auto_title`, refresh uses `maxTurns` exchanges after `minNewTurns` prompts (each 1–20, default 2). Optional `lookbackHours` (1–168) excludes older context and permits one exchange after that much inactivity. Manual names stick.
 
 ### Agent files
 

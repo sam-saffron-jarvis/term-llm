@@ -893,13 +893,13 @@ function ConversationComposer() {
       void store.liveStore.sendText(value).then((sent) => {
         if (store.prompt.peek().trim() !== value) return;
         if (sent) store.prompt.value = '';
-        else void store.send();
+        else void store.send({ fromComposer: true });
       });
       return;
     }
     requestTranscriptScrollToTail();
     if (store.canSteer.peek()) void store.steer(value);
-    else void store.send();
+    else void store.send({ fromComposer: true });
   };
   const startVoice = () => {
     void voice.start(composerOwner, cursor);

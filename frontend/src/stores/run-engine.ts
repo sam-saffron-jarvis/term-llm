@@ -41,6 +41,7 @@ import type { PendingSteering, SendOptions } from './store-types';
 import { ClientToolRunner } from './client-tool-runner';
 import type { ClientToolBridge } from './webmcp-store';
 import { array, recordValue, uuid } from './store-utils';
+import type { ContextPolicyRequest } from './extension-context-policies';
 import type { TabEventType } from '../platform/tab-sync';
 
 const loadSteeringActions = () => import('./steering-actions');
@@ -100,6 +101,7 @@ export interface RunEngineHost {
   applyResponseEvent: (sessionId: string, event: ResponseEvent, owner?: StreamSupervisor) => void;
   draftMCPEnabled: (draftId: string) => string[];
   pendingMCPSelection: (sessionId: string) => Promise<boolean> | undefined;
+  contextPolicy: (sessionId: string) => Readonly<ContextPolicyRequest> | undefined;
   rekeyMCP: (oldId: string, newId: string) => void;
   clientTools: ClientToolBridge;
 }
@@ -874,6 +876,26 @@ export class RunEngine {
       requestBody.persistent = true;
       delete requestBody.reasoning;
       delete requestBody.reasoning_effort;
+    }
+    // The registry belongs to the live extension host, not request defaults.
+    // Capture its immutable value once before admission (and any POST retry).
+    if (
+      options.fromComposer &&
+      !options.recoveredSteeringId &&
+      !requestBody.model_swap &&
+      !newSession &&
+      session.lastResponseId &&
+      session.origin === 'web' &&
+      session.mode === 'chat' &&
+      !session.archived &&
+      !session.delegated &&
+      !session.parentSessionId &&
+      !session.branchParentSessionId &&
+      this.sessionStore.activeSessionId.peek() === sessionId &&
+      this.sessionStore.activeSession.peek()?.lastResponseId === session.lastResponseId
+    ) {
+      const policy = this.host.contextPolicy(sessionId);
+      if (policy) requestBody.context_policy = policy;
     }
     this.clientTools.userTurn(sessionId);
 

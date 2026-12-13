@@ -113,6 +113,7 @@ type responseRunResolvedInteraction struct {
 
 type responseRun struct {
 	responseRunStopwatch
+	idleContextPolicy       *wire.IdleContextPolicy // consumed by the first runtime invocation only
 	ownerWeb                bool
 	activeParent            *responseRun       // immutable after admission
 	linkedDeviceID          string             // immutable verified origin, empty for owner runs
@@ -200,6 +201,7 @@ type responseRun struct {
 }
 
 type startResponseRunOptions struct {
+	idleContextPolicy  *wire.IdleContextPolicy
 	linkedToolClaim    *notificationdb.LinkedToolClaim
 	linkedDeviceID     string
 	live               *liveSession // pins settings authority to this call, not whichever call is current later

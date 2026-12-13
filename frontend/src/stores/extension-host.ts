@@ -17,13 +17,18 @@ export async function activateExtension(
 ): Promise<void> {
   const { activate } = module;
   if (typeof activate !== 'function') return;
-  if (entry.database === true) {
-    const db = await activationTimeout(import('../api/extension-db'));
-    return db.activateWithDatabase(store, entry.id, generation, (api) =>
-      activate(extensionHost(store, entry.id, api)),
-    );
+  const activation = new AbortController();
+  const run = (db?: ExtensionDatabase) =>
+    activate(extensionHost(store, entry.id, db, activation.signal));
+  try {
+    if (entry.database === true) {
+      const db = await activationTimeout(import('../api/extension-db'));
+      await db.activateWithDatabase(store, entry.id, generation, run);
+    } else await activationTimeout(Promise.resolve(run()));
+  } catch (error) {
+    activation.abort();
+    throw error;
   }
-  await activationTimeout(Promise.resolve(activate(extensionHost(store, entry.id))));
 }
 
 export interface ExtensionHost extends ExtensionProjectsHost {
@@ -41,7 +46,12 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   jobs: ExtensionJobs;
 }
 
-export function extensionHost(store: AppStore, id: string, db?: ExtensionDatabase): ExtensionHost {
+export function extensionHost(
+  store: AppStore,
+  id: string,
+  db?: ExtensionDatabase,
+  activation?: AbortSignal,
+): ExtensionHost {
   const projects = (store.extensionProjects.value ??= new ExtensionProjects(store));
   const root = document.getElementById('root')!;
   const mount = document.createElement('div');
@@ -56,7 +66,7 @@ export function extensionHost(store: AppStore, id: string, db?: ExtensionDatabas
     mount,
     ...(db && { db }),
     memory: extensionMemory(store),
-    ...projects.forExtension(id),
+    ...projects.forExtension(id, activation),
     getContext: () => ({
       sessionId: store.activeSessionId.peek(),
       version: store.config.version,

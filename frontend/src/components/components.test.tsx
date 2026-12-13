@@ -6279,7 +6279,7 @@ describe('Preact-owned chat surfaces', () => {
     expect(store.send).toHaveBeenCalledWith({ inputText: 'check this', persistent: true });
     await userEvent.clear(input);
     await userEvent.type(input, 'normal{Enter}');
-    expect(store.send).toHaveBeenLastCalledWith();
+    expect(store.send).toHaveBeenLastCalledWith({ fromComposer: true });
   });
 
   it('drives send from public composer UI and opens attachment picker behavior', async () => {

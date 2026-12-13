@@ -1735,7 +1735,11 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 
 	rushInitial := rushFromContext(ctx)
 	runSpec := serveRunSpec{stateful: stateful, persisted: persisted, replaceHistory: replaceHistory, batchInitial: collaborationBinding.Required || rushInitial != nil}
-	historyPreparation := rt.prepareRunHistory(ctx, runSpec, req.SessionID, inputMessages, &req, time.Now)
+	historyPreparation, err := rt.prepareAdmittedRunHistory(ctx, &runSpec, &req, inputMessages)
+	if err != nil {
+		rt.persistRunError(ctx, req.SessionID, persisted && !errors.Is(err, session.ErrResponseRunLeaseLost), err)
+		return serveRunResult{}, err
+	}
 	baseHistory := historyPreparation.baseHistory
 	inputMessages = historyPreparation.inputMessages
 	replacingExistingHistory := historyPreparation.replacingExisting
@@ -1797,7 +1801,7 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 	// runtime default, matching the TUI's per-turn context management behavior.
 	rt.configureContextManagementForRequest(req)
 
-	persistence := newServeRunPersistence(rt, req.SessionID, turnIndex, runSpec, baseHistory, inputMessages, systemPromptInjected, injectedPlatform)
+	persistence := newServeRunPersistence(rt, req.SessionID, turnIndex, runSpec, baseHistory, inputMessages, systemPromptInjected && runSpec.idleOpeningRowID == 0, injectedPlatform)
 	if !persistence.persistInitial(ctx, replacingExistingHistory) {
 		rt.persistRunError(ctx, req.SessionID, persisted, errServeSessionPersistence)
 		return serveRunResult{}, errServeSessionPersistence

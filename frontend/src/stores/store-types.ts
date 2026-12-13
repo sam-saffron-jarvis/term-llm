@@ -117,6 +117,8 @@ export interface PendingSteering {
 }
 
 export interface SendOptions {
+  /** A direct submission from the main composer, not a synthetic follow-up. */
+  fromComposer?: boolean;
   contentParts?: Record<string, unknown>[];
   recoveredSteeringId?: string;
   /** One explicit root message only; never stored in runtime preferences. */

@@ -3,6 +3,7 @@ import { extensionTitles } from '../api/extension-titles';
 import { extensionAgents } from '../api/extension-agents';
 import type { AppStore } from './app-store';
 import { extensionRuntime } from './extension-runtime';
+import { ExtensionContextPolicies, type ContextPolicy } from './extension-context-policies';
 
 export type ProjectRenderer = (slot: {
   element: HTMLElement;
@@ -28,18 +29,22 @@ export interface ExtensionProjectsHost {
   sessions: ReturnType<typeof extensionTitles> & {
     create(options: SessionOptions): Promise<string>;
     open(id: string): Promise<OpenResult>;
+    setContextPolicy(sessionId: string, policy: ContextPolicy | null): void;
   };
 }
 
 /** Per workspace: extensions own their DOM and bookmarks, not the session or composer. */
 export class ExtensionProjects {
   readonly mounts = signal<ProjectMount[]>([]);
+  readonly contextPolicies: ExtensionContextPolicies;
   private nextKey = 0;
   private navigation = 0;
 
-  constructor(private readonly store: AppStore) {}
+  constructor(private readonly store: AppStore) {
+    this.contextPolicies = new ExtensionContextPolicies(store.serverEventCoordinator.signal);
+  }
 
-  forExtension(extension: string): ExtensionProjectsHost {
+  forExtension(extension: string, activation?: AbortSignal): ExtensionProjectsHost {
     return {
       projects: Object.freeze({
         mount: (render: ProjectRenderer) => this.register(extension, render),
@@ -49,6 +54,7 @@ export class ExtensionProjects {
         ...extensionTitles(this.store),
         create: (options: SessionOptions) => this.create(options),
         open: (id: string) => this.open(id),
+        setContextPolicy: this.contextPolicies.bind(extension, activation),
       }),
     };
   }

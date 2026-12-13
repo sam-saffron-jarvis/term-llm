@@ -590,7 +590,6 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 	}
 	if rr.firstParty && sessionID != "" {
 		if _, supported := session.AsSessionInputRefresher(s.store); supported {
-
 			prepared, prepareErr := s.prepareUIRuntime(ctx, serveRuntimeRequest{
 				SessionID: sessionID, Provider: freshProvider, Model: req.Model, Agent: req.Agent, RefreshInputs: true, fresh: freshConversation,
 			}, workspaceBinding)
@@ -809,6 +808,7 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 		defer closeForeground()
 		turn := s.notifications.TurnAdmission(s, ctx, inputMessages, previousResponseID)
 		started := s.streamResponseRun(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, startResponseRunOptions{
+			idleContextPolicy:         s.responseIdleContextPolicy(ctx, r, rr, stateful, modelSwapExec, followUpClaims),
 			clientToolRunner:          runner,
 			previousResponseID:        previousResponseID,
 			uiSession:                 rr.uiStream && stateful,
@@ -834,118 +834,11 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 	s.executeSynchronousResponse(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, previousResponseID, modelSwapExec, resetResponseIDsOnSuccess, releaseAdmission)
 }
 func (s *serveServer) populateResponsesToolResultNames(ctx context.Context, sessionID string, runtime *serveRuntime, messages []core.Message) {
-	missing := missingResponsesToolResultNames(messages)
-	if len(missing) == 0 {
-		return
+	var snapshot func() []core.Message
+	if runtime != nil {
+		snapshot = runtime.snapshotHistory
 	}
-
-	names := make(map[string]string, len(missing))
-	collectParts := func(parts []core.Part) bool {
-		for _, part := range parts {
-			if part.Type != core.PartToolCall || part.ToolCall == nil {
-				continue
-			}
-			id := strings.TrimSpace(part.ToolCall.ID)
-			if id == "" || !missing[id] || names[id] != "" {
-				continue
-			}
-			if name := strings.TrimSpace(part.ToolCall.Name); name != "" {
-				names[id] = name
-			}
-		}
-		return len(names) == len(missing)
-	}
-	collectHistory := func(history []core.Message) bool {
-		for i := len(history) - 1; i >= 0; i-- {
-			if collectParts(history[i].Parts) {
-				return true
-			}
-		}
-		return len(names) == len(missing)
-	}
-
-	if runtime != nil && collectHistory(runtime.snapshotHistory()) {
-		applyResponsesToolResultNames(messages, names)
-		return
-	}
-	if len(names) < len(missing) && s.store != nil && sessionID != "" {
-		s.collectResponsesToolCallNamesFromStore(ctx, sessionID, collectParts)
-	}
-	applyResponsesToolResultNames(messages, names)
-}
-
-func missingResponsesToolResultNames(messages []core.Message) map[string]bool {
-	missing := map[string]bool{}
-	for _, msg := range messages {
-		for _, part := range msg.Parts {
-			if part.Type != core.PartToolResult || part.ToolResult == nil {
-				continue
-			}
-			id := strings.TrimSpace(part.ToolResult.ID)
-			if id == "" || strings.TrimSpace(part.ToolResult.Name) != "" {
-				continue
-			}
-			missing[id] = true
-		}
-	}
-	return missing
-}
-
-const responsesToolNameLookupPageSize = 128
-
-func (s *serveServer) collectResponsesToolCallNamesFromStore(ctx context.Context, sessionID string, collectParts func([]core.Part) bool) {
-	if pager, ok := s.store.(session.MessagesDescendingPager); ok {
-		beforeSeq := 0
-		for {
-			page, err := pager.GetMessagesPageDescending(ctx, sessionID, beforeSeq, responsesToolNameLookupPageSize)
-			if err != nil || len(page) == 0 {
-				return
-			}
-			for i := range page {
-				if collectParts(page[i].Parts) {
-					return
-				}
-			}
-			if len(page) < responsesToolNameLookupPageSize {
-				return
-			}
-			nextBeforeSeq := page[len(page)-1].Sequence
-			if nextBeforeSeq <= 0 || (beforeSeq > 0 && nextBeforeSeq >= beforeSeq) {
-				return
-			}
-			beforeSeq = nextBeforeSeq
-		}
-	}
-
-	stored, err := s.store.GetMessages(ctx, sessionID, 0, 0)
-	if err != nil {
-		return
-	}
-	for i := len(stored) - 1; i >= 0; i-- {
-		if collectParts(stored[i].Parts) {
-			return
-		}
-	}
-}
-
-func applyResponsesToolResultNames(messages []core.Message, names map[string]string) {
-	if len(names) == 0 {
-		return
-	}
-	for msgIndex := range messages {
-		for partIndex := range messages[msgIndex].Parts {
-			part := &messages[msgIndex].Parts[partIndex]
-			if part.Type != core.PartToolResult || part.ToolResult == nil {
-				continue
-			}
-			if strings.TrimSpace(part.ToolResult.Name) != "" {
-				continue
-			}
-			if name := names[strings.TrimSpace(part.ToolResult.ID)]; name != "" {
-				part.ToolResult.Name = name
-			}
-		}
-	}
+	wire.PopulateResponsesToolResultNames(ctx, s.store, sessionID, snapshot, messages)
 }
 
 func (s *serveServer) setReplaySessionNumberHeader(ctx context.Context, w http.ResponseWriter, sessionID string) {

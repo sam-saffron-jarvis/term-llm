@@ -54,6 +54,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              name: 'extension-context-policies',
+              test: /\/src\/stores\/extension-context-policies\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: 'extension-tools',
               test: /\/src\/api\/extension-(?:memory|jobs|titles|post)\.ts$/,
               includeDependenciesRecursively: false,

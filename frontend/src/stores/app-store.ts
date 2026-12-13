@@ -555,6 +555,10 @@ export class AppStore {
           this.applyResponseEvent(sessionId, event, owner),
         draftMCPEnabled: (draftId) => this.mcpStore.enabledFor(draftId),
         pendingMCPSelection: (id) => this.mcpStore.pendingSelection(id),
+        contextPolicy: (id) =>
+          this.linkedDevicesMode.peek()
+            ? undefined
+            : this.extensionProjects.peek()?.contextPolicies.forSession(id),
         rekeyMCP: (oldId, newId) => {
           this.mcpStore.rekey(oldId, newId);
           this.webMCP.rekey(oldId, newId);
