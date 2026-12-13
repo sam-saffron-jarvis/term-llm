@@ -1,3 +1,4 @@
+import { reloadExtensions, saveExtensions } from '../api/extension-settings';
 import { Icon } from './Icon';
 import '../styles/features/extensions.css';
 import { useEffect, useState } from 'preact/hooks';
@@ -41,8 +42,8 @@ export function ExtensionSettings() {
     setError('');
     try {
       const next = save
-        ? await store.endpoints.extensionsSave(enabled, status.config_revision)
-        : await store.endpoints.extensionsReload();
+        ? await saveExtensions(store.api, enabled, status.config_revision)
+        : await reloadExtensions(store.api);
       setStatus(next);
       setEnabled(next.enabled);
       if (save && !safe) location.reload();
@@ -114,6 +115,12 @@ export function ExtensionSettings() {
             {controlled && (
               <p class="extension-caption">
                 {status.disabled ? 'Disabled by boot flag.' : 'Controlled by boot flags.'}
+              </p>
+            )}
+            {status.entries.some((entry) => entry.js) && (
+              <p class="extension-caption">
+                Only enable JavaScript you trust. It can read chats and change agent files,
+                including executable scripts. Disabling it won’t undo those changes.
               </p>
             )}
             {!ordered.length && <p class="extension-empty">No extensions installed.</p>}

@@ -358,3 +358,65 @@ func TestAgentFilesInvalidatesRegistryCache(t *testing.T) {
 		t.Fatalf("edited agent = %v, %v", updated, err)
 	}
 }
+
+func TestAgentFileWriteNameUsesDirectoryEntry(t *testing.T) {
+	for _, tc := range []struct{ entry, requested string }{
+		{"Ada--legacy", "ADA--LEGACY"},
+		{"Cafe\u0301", "Caf\u00e9"},
+	} {
+		t.Run(tc.requested, func(t *testing.T) {
+			collection := t.TempDir()
+			if err := os.Mkdir(filepath.Join(collection, tc.entry), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			base, err := os.OpenRoot(collection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer base.Close()
+			// Open by the fixture spelling so identity matching can be exercised
+			// even when this filesystem cannot resolve the alias itself.
+			opened, err := base.OpenRoot(tc.entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer opened.Close()
+			entries, err := os.ReadDir(collection)
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("collection entries = %v, %v", entries, err)
+			}
+			if name, err := agentFileWriteName(base, opened, tc.requested); err != nil || name != entries[0].Name() {
+				t.Fatalf("save key = %q, %v; want %q", name, err, entries[0].Name())
+			}
+		})
+	}
+}
+
+func TestAgentFilesSaveUsesRegistryDirectoryKey(t *testing.T) {
+	r, root := fileTestRegistry(t, RegistryConfig{})
+	for _, name := range []string{"ada", "Caf\u00e9"} {
+		created, err := r.CreateAgentFiles(name, map[string]*AgentFileEdit{"agent.yaml": textAgentFile("{}")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := r.ListNames()
+		if err != nil || !slices.Contains(names, created.Name) {
+			t.Fatalf("create key %q not in catalog %v: %v", created.Name, names, err)
+		}
+	}
+	_, statErr := os.Stat(filepath.Join(root, "Ada"))
+	saved, err := r.UpdateAgentFiles("Ada", map[string]*AgentFileEdit{"system.md": textAgentFile("updated")}, nil)
+	if errors.Is(statErr, fs.ErrNotExist) {
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected no case alias on this filesystem, got %+v, %v", saved, err)
+		}
+		return
+	}
+	if statErr != nil {
+		t.Fatal(statErr)
+	}
+	if err != nil || saved.Name != "ada" {
+		t.Fatalf("update through case alias = %+v, %v", saved, err)
+	}
+	requireAgentFile(t, r, saved.Name, "system.md", []byte("updated"))
+}

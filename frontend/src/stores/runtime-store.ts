@@ -2,7 +2,7 @@ import { batch, computed, signal, type ReadonlySignal, type Signal } from '@prea
 import type { Session } from '../domain/types';
 import type { RuntimeOption } from './store-types';
 import { listFrom } from './store-utils';
-import { agentChoiceValue, type AgentChoice } from '../domain/agent-choice';
+import type { AgentChoice } from '../domain/agent-choice';
 import {
   defaultProvider,
   matchModelEffortSuffix,
@@ -163,14 +163,6 @@ export class RuntimeStore {
       this.agentChat.value = false;
       storage.removeItem(keys.selectedAgentChat);
     }
-  }
-
-  /** The picker value representing the current explicit or automatic choice. */
-  currentAgentChoiceValue(): string {
-    if (this.selectedAgent.peek()) return agentChoiceValue(this.selectedAgent.peek());
-    const chatUnavailable =
-      this.options.draftActive.peek() && Boolean(this.options.activeProjectId.peek());
-    return this.agentChat.peek() && !chatUnavailable ? 'chat' : 'auto';
   }
 
   /**

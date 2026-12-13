@@ -1998,9 +1998,6 @@ export class AppStore {
   setAgentChoice(choice: AgentChoice): void {
     this.runtime.setAgentChoice(choice);
   }
-  currentAgentChoiceValue(): string {
-    return this.runtime.currentAgentChoiceValue();
-  }
   async saveSettings(token: string): Promise<void> {
     if (token.trim() !== this.token.peek()) await this.connect(token);
     else await this.bootstrap(true);

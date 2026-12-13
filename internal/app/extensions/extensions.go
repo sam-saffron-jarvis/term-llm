@@ -155,7 +155,7 @@ func (o Options) Install(ctx context.Context, source string) error {
 	o.printPlan(plan)
 	if plan.HasJS {
 		fmt.Fprintln(o.Out, "\nThis extension contains JavaScript. It runs in your signed-in web session and can")
-		fmt.Fprintln(o.Out, "read chats and change agent files, including executable scripts. Only install code you trust.")
+		fmt.Fprintln(o.Out, "act as you, read chats and change agent files, including executable scripts. Only install code you trust.")
 	}
 	risky, err := o.checkSafety(ctx, plan)
 	if err != nil {
@@ -262,7 +262,7 @@ func (o Options) updateOne(ctx context.Context, in *ext.Installer, id string) (b
 	}
 	if plan.AddsJS() {
 		fmt.Fprintln(o.Out, "  This update adds JavaScript to a CSS-only extension. JavaScript runs in your signed-in")
-		fmt.Fprintln(o.Out, "  web session and can read chats and change agent files, including executable scripts.")
+		fmt.Fprintln(o.Out, "  web session and can act as you, read chats and change agent files, including executable scripts.")
 	}
 	risky, err := o.checkSafety(ctx, plan)
 	if err != nil {

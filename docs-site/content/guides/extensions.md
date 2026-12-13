@@ -249,11 +249,11 @@ await a.update('ada', { [path]: 'Give one example.' }, {
 });
 ```
 
-`await a.catalog()` lists registry summaries; `await a.files(name, dir?)` lists one directory. `read` returns `{content, revision, executable}`. Reads return unexpanded, strict UTF-8 unless you specify `{encoding: 'bytes'}`.
+Await `a.catalog()` for registry summaries, `a.files(name, dir?)` for one directory and `a.read(name, path)` for raw `{content, revision, executable}` (strict UTF-8; specify `{encoding: 'bytes'}` for binary).
 
-Write agent-relative paths as strings, `Uint8Array` or `{content, executable}`. Updates preserve omitted files; `null` deletes a file. Keep `agent.yaml` valid. Optional `ifMatch` checks revisions (`null` requires absence). Reload on conflict. Don't retry uncertain writes automatically.
+Map relative paths to strings, `Uint8Array` or `{content, executable}`. Omit unchanged files; `null` deletes. `ifMatch` checks revisions (`null` requires absence). Reload on conflict. Never retry uncertain saves automatically.
 
-Saves return `{name, revisions}`. The next turn picks up edits without interrupting active replies. Only owners can edit user agents. Built-ins and search paths are read-only; `create` can shadow them. Symlinks aren't supported. Saves require valid native YAML and aren't crash-atomic across files.
+Saves return `{name, revisions}` and take effect next chat turn. Only owners can edit user agents. `create` can shadow read-only built-ins and search paths. No symlinks. Saves validate `agent.yaml` but aren't crash-atomic. Replacements and deletions require hard links.
 
 ### Sidebar session metadata
 

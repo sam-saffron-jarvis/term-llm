@@ -48,7 +48,7 @@ func (r *Registry) ListAgentFiles(name, dir string) ([]AgentFileEntry, error) {
 	}
 	agentFilesMu.RLock()
 	defer agentFilesMu.RUnlock()
-	scope, err := r.openAgentFiles(name)
+	scope, err := r.openAgentFiles(name, false)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (r *Registry) ReadAgentFile(name, file string) (AgentFile, error) {
 	}
 	agentFilesMu.RLock()
 	defer agentFilesMu.RUnlock()
-	scope, err := r.openAgentFiles(name)
+	scope, err := r.openAgentFiles(name, false)
 	if err != nil {
 		return AgentFile{}, err
 	}
@@ -101,6 +101,7 @@ func (r *Registry) ReadAgentFile(name, file string) (AgentFile, error) {
 }
 
 type agentFileScope struct {
+	name   string   // canonical on-disk lookup key for writes
 	root   *os.Root // nil for embedded builtins
 	fsys   fs.FS
 	source AgentSource
@@ -112,7 +113,7 @@ func (s agentFileScope) close() {
 	}
 }
 
-func (r *Registry) openAgentFiles(name string) (agentFileScope, error) {
+func (r *Registry) openAgentFiles(name string, forWrite bool) (agentFileScope, error) {
 	if !IsSafeLookupName(name) || !filepath.IsLocal(name) {
 		return agentFileScope{}, fmt.Errorf("%w: invalid agent lookup name %q", ErrInvalidAgentFile, name)
 	}
@@ -120,7 +121,7 @@ func (r *Registry) openAgentFiles(name string) (agentFileScope, error) {
 	// parsed, preference-merged result can't represent files in a broken
 	// definition being repaired or tell us their current raw contents.
 	for _, sp := range r.searchPaths {
-		scope, err := openDiskAgentFiles(sp, name)
+		scope, err := openDiskAgentFiles(sp, name, forWrite)
 		if !errors.Is(err, fs.ErrNotExist) {
 			return scope, err
 		}
@@ -135,7 +136,7 @@ func (r *Registry) openAgentFiles(name string) (agentFileScope, error) {
 	return agentFileScope{}, fmt.Errorf("%w: %q", ErrNotFound, name)
 }
 
-func openDiskAgentFiles(sp searchPath, name string) (agentFileScope, error) {
+func openDiskAgentFiles(sp searchPath, name string, forWrite bool) (agentFileScope, error) {
 	base, err := os.OpenRoot(sp.path)
 	if err != nil {
 		return agentFileScope{}, agentFileIO("open agent collection", "", err)
@@ -160,7 +161,44 @@ func openDiskAgentFiles(sp searchPath, name string) (agentFileScope, error) {
 		scope.close()
 		return agentFileScope{}, err
 	}
+	if forWrite && sp.source == SourceUser {
+		scope.name, err = agentFileWriteName(base, root, name)
+		if err != nil {
+			scope.close()
+			return agentFileScope{}, err
+		}
+	}
 	return scope, nil
+}
+
+// Use the directory entry spelling the native catalog enumerates. Filesystem
+// aliases include Unicode normalization on macOS and are not equivalent to a
+// string case fold. No listing is needed for reads or normal agent resolution.
+func agentFileWriteName(base, agentDir *os.Root, requested string) (string, error) {
+	entries, err := fs.ReadDir(base.FS(), ".")
+	if err != nil {
+		return "", agentFileIO("list agent collection", "", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() == requested {
+			return requested, nil
+		}
+	}
+	opened, err := agentDir.Stat(".")
+	if err != nil {
+		return "", agentFileIO("inspect agent directory", requested, err)
+	}
+	for _, entry := range entries {
+		// Existing legacy names need only be safe, not match the new-name grammar.
+		if !entry.IsDir() || !IsSafeLookupName(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && os.SameFile(info, opened) {
+			return entry.Name(), nil
+		}
+	}
+	return "", fmt.Errorf("%w: cannot identify the directory entry for agent %q", ErrAgentFileConflict, requested)
 }
 
 func (s agentFileScope) info(file string) (fs.FileInfo, error) {

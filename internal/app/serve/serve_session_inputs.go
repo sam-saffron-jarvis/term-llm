@@ -11,17 +11,21 @@ import (
 	"github.com/term-llm/term-llm/internal/session"
 )
 
-// runtimeServingSelection returns the installed runtime when it can already
-// serve the ticket's selection, so a ready follow-up skips preparation
-// entirely. It reports nil whenever preparation still has to run: a fresh
-// request, an unselected ticket, a manager that is closed, reserving or
-// creating, or a runtime whose inputs or durable identity no longer match.
-//
-// The caller holds the ticket; this only inspects manager state under the
-// manager lock, exactly as the inline check it replaced did.
+// Reuse the prepared runtime, or keep an already-active runtime on its last
+// selection until ordinary run admission handles the follow-up. Neither path
+// publishes a new selection. Fresh-history replacement always requires idle.
 func (s *serveServer) runtimeServingSelection(request serveRuntimeRequest, ticket *SessionInputTicket, durableProvider string) *serveRuntime {
-	if request.fresh || request.Inputs == nil {
+	if request.fresh {
 		return nil
+	}
+	selected := request.Inputs
+	activeOnly := selected == nil
+	activeRun := false
+	if activeOnly {
+		if selected = ticket.Previous(); selected == nil {
+			return nil
+		}
+		activeRun = s.ensureResponseRuns().activeRunID(request.SessionID) != ""
 	}
 	m := s.sessionMgr
 	m.mu.Lock()
@@ -36,7 +40,7 @@ func (s *serveServer) runtimeServingSelection(request serveRuntimeRequest, ticke
 	if !ticket.Current() || !runtimeKeepsSessionIdentity(current, durableProvider) {
 		return nil
 	}
-	if !runtimeHasSelectedInputs(current, request.Inputs) {
+	if !runtimeHasSelectedInputs(current, selected) || (activeOnly && !activeRun && !current.hasActiveActivity()) {
 		return nil
 	}
 	current.Touch()
@@ -84,6 +88,10 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	}
 	old, release, err := s.sessionMgr.lockIdleMetadataMutation(request.SessionID)
 	if err != nil {
+		// A response can take ownership between the first check and idle lock.
+		if current := s.runtimeServingSelection(request, ticket, durableProvider); current != nil {
+			return current, nil
+		}
 		return nil, err
 	}
 	defer release()

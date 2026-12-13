@@ -23,6 +23,7 @@ type sessionInputEntry struct {
 	agentGeneration uint64
 	done            chan struct{}
 	selection       *SessionInputSelection
+	previous        *sessionInputEntry // last published entry while staging a replacement
 }
 type SessionInputCoordinator struct {
 	mu               sync.Mutex
@@ -43,7 +44,6 @@ type SessionInputTicket struct {
 	key         string
 	entry       *sessionInputEntry
 	owner       bool
-	previous    *sessionInputEntry
 }
 
 func sessionInputKey(store session.Store, id string) (string, error) {
@@ -69,14 +69,10 @@ func (c *SessionInputCoordinator) Acquire(ctx context.Context, store session.Sto
 			return nil, fmt.Errorf("%w: session input binding changed; explicitly rebind the session before resuming", ErrBusy)
 		}
 		generation := c.agentGenerations[binding.Agent]
-		if e == nil || e.agentGeneration != generation {
-			if e != nil && e.selection == nil {
-				close(e.done)
-			}
-			e = &sessionInputEntry{binding: binding, done: make(chan struct{}), agentGeneration: generation}
-			c.entries[key] = e
-			c.mu.Unlock()
-			return &SessionInputTicket{coordinator: c, key: key, entry: e, owner: true}, nil
+		// An edit leaves an elected owner in place. Publish its captured
+		// generation, then let the next owning turn select the newer one.
+		if e == nil || (e.selection != nil && e.agentGeneration != generation) {
+			return c.electLocked(key, binding, e), nil
 		}
 		if e.selection != nil {
 			c.mu.Unlock()
@@ -99,13 +95,24 @@ func (t *SessionInputTicket) Current() bool {
 }
 func (t *SessionInputTicket) currentLocked() bool {
 	c := t.coordinator
-	return c.entries[t.key] == t.entry && c.agentGenerations[t.entry.binding.Agent] == t.entry.agentGeneration
+	return c.entries[t.key] == t.entry
 }
 
-// AgentEdited also covers a session not yet loaded into this process. In
-// either case its first selection after the edit must not reuse saved state.
+// AgentEdited is conservative for a cold session: without a prior selection
+// this process cannot know whether its durable continuation predates an edit.
 func (t *SessionInputTicket) AgentEdited() bool {
-	return t.owner && t.entry.agentGeneration != 0
+	previous := t.entry.previous
+	return t.owner && t.entry.agentGeneration != 0 &&
+		(previous == nil || previous.binding != t.entry.binding || previous.agentGeneration != t.entry.agentGeneration)
+}
+
+// Previous returns the input selection to which an already-active runtime is
+// bound. The owner may use it for admission without publishing new inputs.
+func (t *SessionInputTicket) Previous() *SessionInputSelection {
+	if prior := t.entry.previous; prior != nil && prior.binding == t.entry.binding {
+		return prior.selection
+	}
+	return nil
 }
 
 func (t *SessionInputTicket) Selected() *SessionInputSelection { return t.entry.selection }
@@ -135,6 +142,7 @@ func (t *SessionInputTicket) Finish(pair SessionInputSelection) *SessionInputSel
 		c.pairs[pair] = p
 	}
 	t.entry.selection = p
+	t.entry.previous = nil
 	t.owner = false
 	close(t.entry.done)
 	return p
@@ -148,8 +156,8 @@ func (t *SessionInputTicket) Fail() {
 	defer c.mu.Unlock()
 	if t.owner && c.entries[t.key] == t.entry {
 		delete(c.entries, t.key)
-		if t.previous != nil {
-			c.entries[t.key] = t.previous
+		if t.entry.previous != nil {
+			c.entries[t.key] = t.entry.previous
 		}
 		close(t.entry.done)
 	}
@@ -188,7 +196,7 @@ func (c *SessionInputCoordinator) Ready(store session.Store, id string) *Session
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e := c.entries[key]; e != nil {
+	if e := c.readyLocked(key); e != nil {
 		return e.selection
 	}
 	return nil
@@ -210,10 +218,23 @@ func (c *SessionInputCoordinator) AcquireFresh(ctx context.Context, store sessio
 		c.mu.Unlock()
 		return c.Acquire(ctx, store, id, binding)
 	}
-	e := &sessionInputEntry{binding: binding, done: make(chan struct{}), agentGeneration: c.agentGenerations[binding.Agent]}
+	return c.electLocked(key, binding, previous), nil
+}
+
+// electLocked publishes a pending owner and releases the coordinator mutex.
+func (c *SessionInputCoordinator) electLocked(key string, binding SessionInputBinding, previous *sessionInputEntry) *SessionInputTicket {
+	e := &sessionInputEntry{binding: binding, done: make(chan struct{}), agentGeneration: c.agentGenerations[binding.Agent], previous: previous}
 	c.entries[key] = e
 	c.mu.Unlock()
-	return &SessionInputTicket{coordinator: c, key: key, entry: e, owner: true, previous: previous}, nil
+	return &SessionInputTicket{coordinator: c, key: key, entry: e, owner: true}
+}
+
+func (c *SessionInputCoordinator) readyLocked(key string) *sessionInputEntry {
+	entry := c.entries[key]
+	if entry != nil && entry.selection == nil {
+		return entry.previous
+	}
+	return entry
 }
 
 // RegisterOwned is called only after explicit owning-surface
@@ -256,9 +277,8 @@ func (c *SessionInputCoordinator) RegisterOwned(store session.Store, sess *sessi
 // Owner reports whether this ticket owns selection preparation.
 func (t *SessionInputTicket) Owner() bool { return t.owner }
 
-// AgentChanged makes pending tickets obsolete and makes the next owning turn
-// resolve a fresh prompt and registry. Compatibility lookups still use the
-// last selected inputs so they cannot replace a live runtime during an edit.
+// AgentChanged makes the next idle preparation resolve fresh inputs. A
+// preparation already holding a ticket can still finish its own generation.
 func (c *SessionInputCoordinator) AgentChanged(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -273,8 +293,8 @@ func (c *SessionInputCoordinator) ResolvePrepared(store session.Store, id string
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry := c.entries[key]
-	if entry == nil || entry.selection == nil {
+	entry := c.readyLocked(key)
+	if entry == nil {
 		return nil, "", nil
 	}
 	if binding.Agent != entry.binding.Agent || (binding.Dir != "" && binding.Dir != entry.binding.Dir) {
@@ -285,4 +305,9 @@ func (c *SessionInputCoordinator) ResolvePrepared(store session.Store, id string
 
 // MarkCommitted disallows rolling back to an older selection after its durable
 // prompt or provider continuation has changed.
-func (t *SessionInputTicket) MarkCommitted() { t.previous = nil }
+func (t *SessionInputTicket) MarkCommitted() {
+	c := t.coordinator
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t.entry.previous = nil
+}

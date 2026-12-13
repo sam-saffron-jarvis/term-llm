@@ -163,9 +163,9 @@ func TestWebAgentCreateAndEditReachesNextProviderTurn(t *testing.T) {
 		t.Fatalf("session lost its selection: %+v, %v", persisted, err)
 	}
 
-	// Seed the same durable boundary a completed compaction would publish.
-	// Both the original leading prompt and the active compacted prompt must
-	// refresh, with the new fragment reaching the provider exactly once.
+	// Seed a real compaction boundary. ApplyCompaction drops the leading
+	// SystemText from the compacted tail, so the refreshed runtime must supply
+	// the new fragment exactly once without appending a stale system row.
 	if _, _, _, err := session.ApplyCompaction(ctx, store, persisted, nil, &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText("SECOND-FIXTURE-VOICE"), core.UserText("compacted context"), core.AssistantText("summary")},
 	}); err != nil {

@@ -2,12 +2,17 @@ package serve
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/agents"
+	"github.com/term-llm/term-llm/internal/config"
 )
 
 func requestAgentFiles(t *testing.T, s *serveServer, method, contentType, body string, wantStatus int) *httptest.ResponseRecorder {
@@ -84,5 +89,45 @@ func TestAgentFilesAdminRejectsMalformedRequests(t *testing.T) {
 		`{"op":"unknown","name":"Ada"}`,
 	} {
 		requestAgentFiles(t, s, http.MethodPost, "application/json", body, 400)
+	}
+}
+
+func TestAgentFilesAdminRejectsReadOnlyEdits(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	external := t.TempDir()
+	externalDir := filepath.Join(external, "external-fixture")
+	if err := os.Mkdir(externalDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	definition := filepath.Join(externalDir, "agent.yaml")
+	const original = "description: external original\n"
+	if err := os.WriteFile(definition, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &serveServer{cfgRef: &config.Config{Agents: config.AgentsConfig{
+		UseBuiltin: true, SearchPaths: []string{external},
+	}}}
+	t.Cleanup(s.closeEventBroker)
+	for _, name := range []string{"codebase", "external-fixture"} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"op":"update","name":"` + name + `","files":{"agent.yaml":{"data":"e30="},"new.txt":{"data":""}}}`
+			requestAgentFiles(t, s, http.MethodPost, "application/json", body, http.StatusForbidden)
+		})
+	}
+	if data, err := os.ReadFile(definition); err != nil || string(data) != original {
+		t.Fatalf("external definition changed: %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(externalDir, "new.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("denied update created external file: %v", err)
+	}
+	userDir, err := agents.GetUserAgentsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(userDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("denied update created a user agent collection: %v", err)
+	}
+	if _, seq, _ := s.ensureEventBroker().Position(); seq != 0 {
+		t.Fatalf("denied updates published %d events", seq)
 	}
 }

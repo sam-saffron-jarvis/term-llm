@@ -244,13 +244,6 @@ const authorQuery = (createdBy: string) => (createdBy === 'me' ? '&created_by=me
 export const endpoints = (api: APIClient) => ({
   extensionsStatus: () =>
     api.get<ExtensionStatus>('/admin/extensions/status', undefined, { retries: 0 }),
-  extensionsReload: () =>
-    api.json<ExtensionStatus>('/admin/extensions/reload', { method: 'POST', body: '{}' }),
-  extensionsSave: (enabled: string[], revision: string) =>
-    api.json<ExtensionStatus>('/admin/extensions/config', {
-      method: 'POST',
-      body: JSON.stringify({ enabled, revision }),
-    }),
   uploadAttachment: (blob: Blob, filename: string, controls?: import('./client').UploadControls) =>
     attachmentAPI().then(({ uploadAttachment }) => uploadAttachment(api, blob, filename, controls)),
   uploadLinkedAttachment: (

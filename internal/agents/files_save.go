@@ -45,11 +45,7 @@ func (r *Registry) CreateAgentFiles(name string, files map[string]*AgentFileEdit
 	defer agentFilesMu.Unlock()
 	for _, sp := range r.searchPaths {
 		if sp.source == SourceUser {
-			result, err := createAgentFiles(sp.path, name, files)
-			if err == nil {
-				r.invalidateAgentFileCache()
-			}
-			return result, err
+			return createAgentFiles(sp.path, name, files)
 		}
 	}
 	return AgentFilesSaved{}, errors.New("user agent collection is unavailable")
@@ -83,7 +79,11 @@ func createAgentFiles(userDir, name string, files map[string]*AgentFileEdit) (re
 		return result, agentFileIO("open agent directory", name, err)
 	}
 	defer root.Close()
-	return saveAgentEdits(root, name, planNewAgentEdits(files))
+	canonicalName, err := agentFileWriteName(base, root, name)
+	if err != nil {
+		return result, err
+	}
+	return saveAgentEdits(root, canonicalName, planNewAgentEdits(files))
 }
 
 // UpdateAgentFiles applies sparse changes after checking every supplied
@@ -100,7 +100,7 @@ func (r *Registry) UpdateAgentFiles(name string, files map[string]*AgentFileEdit
 
 	agentFilesMu.Lock()
 	defer agentFilesMu.Unlock()
-	scope, err := r.openAgentFiles(name)
+	scope, err := r.openAgentFiles(name, true)
 	if err != nil {
 		return AgentFilesSaved{}, err
 	}
@@ -111,7 +111,7 @@ func (r *Registry) UpdateAgentFiles(name string, files map[string]*AgentFileEdit
 	if err := scope.checkAgentFileRevisions(ifMatch); err != nil {
 		return AgentFilesSaved{}, err
 	}
-	if err := scope.validateFinalAgentDefinition(name, files["agent.yaml"]); err != nil {
+	if err := scope.validateFinalAgentDefinition(scope.name, files["agent.yaml"]); err != nil {
 		return AgentFilesSaved{}, err
 	}
 	yamlInfo, err := scope.regularInfo("agent.yaml")
@@ -130,19 +130,7 @@ func (r *Registry) UpdateAgentFiles(name string, files map[string]*AgentFileEdit
 		}
 		pending[i].previous = info
 	}
-	result, err := saveAgentEdits(scope.root, name, pending)
-	if err == nil {
-		r.invalidateAgentFileCache()
-	}
-	return result, err
-}
-
-func (r *Registry) invalidateAgentFileCache() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// Case and filesystem aliases may have cached the same directory under
-	// different keys. Other Registry instances own their own caches.
-	clear(r.cache)
+	return saveAgentEdits(scope.root, scope.name, pending)
 }
 
 func validateAgentEdits(files map[string]*AgentFileEdit, create bool) error {
@@ -293,6 +281,9 @@ func saveAgentEdits(root *os.Root, name string, pending []pendingAgentFile) (res
 			return result, err
 		}
 	}
+	// The caller holds agentFilesMu for the entire save. Invalidate cached
+	// lookups in *all* registries, including already running parent chats.
+	agentFilesGeneration++
 	result = AgentFilesSaved{Name: name, Revisions: make(map[string]*string, len(pending))}
 	for _, file := range pending {
 		result.Revisions[file.file] = file.revision

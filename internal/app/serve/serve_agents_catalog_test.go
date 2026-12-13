@@ -121,3 +121,27 @@ func TestAgentCatalogRejectsNonGet(t *testing.T) {
 		t.Fatalf("status = %d allow=%q", rr.Code, rr.Header().Get("Allow"))
 	}
 }
+
+func TestAgentFilesRequireOwnerWebUI(t *testing.T) {
+	const path = "/chat/admin/agents/files"
+	const body = `{"op":"list","name":"ada"}`
+	for _, tc := range []struct {
+		name string
+		ui   bool
+		want int
+	}{
+		{"no web route", false, http.StatusNotFound},
+		{"linked device is not the owner", true, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := &serveServer{cfg: serveServerConfig{ui: tc.ui, basePath: "/chat"}}
+			r := linkedPolicyRequest(http.MethodPost, path, body, policyTestPrincipal("phone"))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			srv.httpHandler().ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d: %s", w.Code, tc.want, w.Body.String())
+			}
+		})
+	}
+}

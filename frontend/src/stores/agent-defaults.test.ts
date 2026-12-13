@@ -1,3 +1,4 @@
+import { agentPreferenceValue } from '../domain/agent-choice';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppStore } from './app-store';
 import type { AppConfig } from '../app/config';
@@ -123,7 +124,9 @@ describe('new-chat agent resolution', () => {
     reloaded.activeProjectId.value = 'p1';
     expect(reloaded.effectiveAgent.value).toBe('developer');
     expect(reloaded.agentAutomatic.value).toBe(true);
-    expect(reloaded.currentAgentChoiceValue()).toBe('auto');
+    expect(agentPreferenceValue(reloaded.selectedAgent.value, reloaded.agentAutomatic.value)).toBe(
+      'auto',
+    );
   });
 
   it('persists explicit chat separately from automatic and named choices', () => {
@@ -134,7 +137,9 @@ describe('new-chat agent resolution', () => {
 
     const reloaded = createStore();
     expect(reloaded.agentChat.value).toBe(true);
-    expect(reloaded.currentAgentChoiceValue()).toBe('chat');
+    expect(agentPreferenceValue(reloaded.selectedAgent.value, reloaded.agentAutomatic.value)).toBe(
+      'chat',
+    );
 
     reloaded.setAgentChoice({ kind: 'agent', name: 'sysadmin' });
     expect(localStorage.getItem(reloaded.keys.selectedAgent)).toBe('sysadmin');
