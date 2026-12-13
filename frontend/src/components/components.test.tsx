@@ -4182,12 +4182,15 @@ describe('Preact-owned chat surfaces', () => {
 
   it('stays pinned as content grows until the user scrolls up', () => {
     const store = createStore();
+    const observed = new Set<Element>();
     let resize: ResizeObserverCallback | undefined;
     class TestResizeObserver {
       constructor(callback: ResizeObserverCallback) {
         resize = callback;
       }
-      observe() {}
+      observe(element: Element) {
+        observed.add(element);
+      }
       unobserve() {}
       disconnect() {}
     }
@@ -4199,23 +4202,36 @@ describe('Preact-owned chat surfaces', () => {
         </StoreContext.Provider>,
       );
       const viewport = container.querySelector<HTMLElement>('#chatScroll')!;
+      let clientHeight = 300;
       let scrollHeight = 1_000;
       let scrollTop = 0;
       Object.defineProperties(viewport, {
-        clientHeight: { configurable: true, value: 300 },
+        clientHeight: { configurable: true, get: () => clientHeight },
         scrollHeight: { configurable: true, get: () => scrollHeight },
         scrollTop: {
           configurable: true,
           get: () => scrollTop,
           set: (value: number) => {
-            scrollTop = Math.min(value, scrollHeight - 300);
+            scrollTop = Math.min(value, scrollHeight - clientHeight);
           },
         },
       });
+      const resizeViewport = (height: number) => {
+        clientHeight = height;
+        viewport.scrollTop = scrollTop; // The browser clamps the offset before delivering scroll.
+        if (observed.has(viewport)) act(() => resize?.([], {} as ResizeObserver));
+      };
       viewport.scrollTop = 700;
 
+      // The keyboard closes after send. Output grows before the browser delivers
+      // the scroll event for the clamped offset; this isn't a reader scrolling up.
+      resizeViewport(400);
+      expect(viewport.scrollTop).toBe(600);
       scrollHeight = 1_400;
+      fireEvent.scroll(viewport);
       act(() => resize?.([], {} as ResizeObserver));
+      expect(viewport.scrollTop).toBe(1_000);
+      resizeViewport(300);
       expect(viewport.scrollTop).toBe(1_100);
 
       // Canonical tail reparsing can briefly shrink the document. Chromium clamps
@@ -4234,7 +4250,10 @@ describe('Preact-owned chat surfaces', () => {
 
       viewport.scrollTop = 1_195;
       fireEvent.scroll(viewport);
+      resizeViewport(240);
+      expect(viewport.scrollTop).toBe(1_195);
       scrollHeight = 1_600;
+      resizeViewport(300);
       act(() => resize?.([], {} as ResizeObserver));
       expect(viewport.scrollTop).toBe(1_195);
 

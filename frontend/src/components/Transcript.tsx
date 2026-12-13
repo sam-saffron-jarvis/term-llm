@@ -1647,6 +1647,9 @@ export function Transcript() {
       };
     }
     const observer = new ResizeObserver(scrollToTail);
+    // A keyboard or composer resize can clamp scrollTop without changing the
+    // messages. Record that pin before a delayed scroll meets new output.
+    observer.observe(element);
     observer.observe(contents);
     return () => {
       observer.disconnect();
