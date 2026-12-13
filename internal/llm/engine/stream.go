@@ -88,6 +88,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (_ core.Stream, s
 	// matters for explicit-empty skill filters and for restrictions activated
 	// between agentic turns.
 	req.Tools = e.FilterAllowedToolSpecs(req.Tools)
+	ctx = scopeRecallRun(ctx, req, caps)
 	var planner core.ToolSurfacePlanner
 	if req.EnableToolDiscovery {
 		planner = e.currentToolPlanner()
@@ -124,7 +125,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (_ core.Stream, s
 	}
 
 	if req.DebugRaw {
-		debugReq := e.prepareProviderRequest(req)
+		debugReq := e.prepareProviderRequest(stripRecallTools(req))
 		env.debugRawRequest(req.DebugRaw, e.provider.Name(), e.provider.Credential(), debugReq, "Request")
 	}
 
@@ -148,6 +149,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (_ core.Stream, s
 		ctx = core.ContextWithSessionID(ctx, req.SessionID)
 	}
 	ctx = core.ContextWithToolRunID(ctx, runID)
+	req = stripRecallTools(req)
 	if e.debugLogger != nil {
 		debugReq := e.prepareProviderRequest(req)
 		e.debugLogger.LogRequest(e.provider.Name(), req.Model, debugReq)

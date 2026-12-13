@@ -19,6 +19,7 @@ type runCompactionController struct {
 	ctx    context.Context
 	send   corestream.Sender
 	req    *core.Request
+	recall *recallRun
 
 	config       *CompactionConfig
 	inputLimit   int
@@ -58,7 +59,7 @@ func newRunCompactionController(ctx context.Context, e *Engine, req *core.Reques
 		}
 	}
 	soft, hard := EffectiveCompactionThresholdRatios(config)
-	return &runCompactionController{engine: e, ctx: ctx, send: send, req: req, config: config, inputLimit: inputLimit, systemPrompt: systemPrompt, softRatio: soft, hardRatio: hard, lifecycle: newCompactionLifecycle(send)}
+	return &runCompactionController{engine: e, ctx: ctx, send: send, req: req, recall: recallRunFrom(ctx), config: config, inputLimit: inputLimit, systemPrompt: systemPrompt, softRatio: soft, hardRatio: hard, lifecycle: newCompactionLifecycle(send)}
 }
 
 func (c *runCompactionController) thresholdState(messages []core.Message) (estimate, soft, hard int) {

@@ -235,9 +235,11 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session/authordb` — owns the additive display-attribution schema and batched directory queries.
 - `internal/session/branchtree` — defines and orders the persisted conversation fork tree.
 - `internal/session/cacherouting` — owns the sessions.cache_routing_id schema and SQL: the provider prompt-cache routing ID that forks inherit and compaction replaces.
+- `internal/session/compactiondb` — handles the SQLite boundary between archived and in-flight messages.
 - `internal/session/countdb` — owns the triggers that maintain sessions.message_count.
 - `internal/session/modelevidence` — owns SQL for a session's observed model selection and context window.
 - `internal/session/notificationdb` — implements durable logical-turn ownership and fenced notification delivery on the session SQLite transaction.
+- `internal/session/recall` — provides bounded, read-only views of a saved conversation and (on explicitly trusted personal hosts) other conversations with the same agent.
 - `internal/session/searchindex` — owns the frozen visible-message predicate and covering index for session search.
 - `internal/session/searchrank` — ranks sessions by title and conversation matches.
 - `internal/session/transcript` — adapts session writes to optional revision capabilities and identifies response-owned output.
@@ -274,6 +276,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/tools/agentwait` — carries exact, generation-scoped child wait evidence for host turn finalization.
 - `internal/tools/gitidentity` — validates checkout membership before sharing a Git approval identity.
 - `internal/tools/localmedia` — implements bounded local media inspection and prepares results for media presentation.
+- `internal/tools/sessionrecall` — provides the two direct, turn-bound recall tools.
 - `internal/tools/spawnmodel` — checks the spawn_agent model argument.
 - `internal/tsgen` — generates the explicitly registered serve JSON contracts for the web UI.
 - `internal/tui/chat` — implements the interactive terminal chat TUI and its run lifecycle.

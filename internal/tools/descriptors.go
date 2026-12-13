@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/tools/localmedia"
+	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 )
 
 // ToolDescriptor is a read-only snapshot of a built-in tool's public metadata.
@@ -80,6 +81,8 @@ var builtinTools = []builtinDescriptor{
 	{ToolDescriptor: ToolDescriptor{Name: SearchSkillsToolName, CodeModeExposure: core.CodeModeExposure{Allowed: true}, Policy: KindSkill}, nonLocal: true, construct: func(*LocalToolRegistry) core.Tool { return NewSearchSkillsTool(nil) }},
 	{ToolDescriptor: ToolDescriptor{Name: LiveNewSessionToolName, CodeModeExposure: core.CodeModeExposure{Reason: "session_ownership"}, Policy: KindSessionState}, nonLocal: true, construct: func(*LocalToolRegistry) core.Tool { return &LiveNewSessionTool{} }},
 	{ToolDescriptor: ToolDescriptor{Name: LiveSwitchSessionToolName, CodeModeExposure: core.CodeModeExposure{Reason: "session_ownership"}, Policy: KindSessionState}, nonLocal: true, construct: func(*LocalToolRegistry) core.Tool { return &LiveSwitchSessionTool{} }},
+	{ToolDescriptor: ToolDescriptor{Name: core.SessionSearchToolName, CodeModeExposure: core.CodeModeExposure{Reason: sessionrecall.DirectOnly}, Policy: KindRead}, construct: func(*LocalToolRegistry) core.Tool { return sessionrecall.New(core.SessionSearchToolName) }},
+	{ToolDescriptor: ToolDescriptor{Name: core.SessionReadToolName, CodeModeExposure: core.CodeModeExposure{Reason: sessionrecall.DirectOnly}, Policy: KindRead}, construct: func(*LocalToolRegistry) core.Tool { return sessionrecall.New(core.SessionReadToolName) }},
 	{ToolDescriptor: ToolDescriptor{Name: SessionDirectoryToolName, CodeModeExposure: core.CodeModeExposure{Reason: "live_control_directory"}, Policy: KindRead}, nonLocal: true, construct: func(*LocalToolRegistry) core.Tool { return &SessionDirectoryTool{} }},
 	{ToolDescriptor: ToolDescriptor{Name: CreateGoalToolName, CodeModeExposure: core.CodeModeExposure{Reason: "host_tracked_mutation"}, Policy: KindSessionState}, nonLocal: true, construct: func(*LocalToolRegistry) core.Tool { return NewCreateGoalTool() }},
 	{ToolDescriptor: ToolDescriptor{Name: UpdateGoalToolName, CodeModeExposure: core.CodeModeExposure{Reason: "host_tracked_mutation"}, Policy: KindSessionState}, nonLocal: true, construct: func(*LocalToolRegistry) core.Tool { return NewUpdateGoalTool() }},

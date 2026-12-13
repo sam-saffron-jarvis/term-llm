@@ -205,7 +205,7 @@ func TestPendingVideoCheckpointRebindsOnlyAttachedOriginal(t *testing.T) {
 	call := core.ToolCall{Name: reader.Spec().Name, ID: "call", VideoUploadID: "approved", Arguments: json.RawMessage(`{"video_id":"untrusted"}`)}
 	req := core.Request{Tools: reg.AllSpecs(), Messages: []core.Message{{Role: core.RoleUser, Parts: []core.Part{file}}}}
 	var paused *SuspendedError
-	if err := e.suspend(req, 1, []core.ToolCall{call}, false, 0); !errors.As(err, &paused) {
+	if err := e.suspend(t.Context(), req, 1, []core.ToolCall{call}, false, 0); !errors.As(err, &paused) {
 		t.Fatal(err)
 	}
 	saved := paused.Continuation

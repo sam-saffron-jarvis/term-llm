@@ -207,6 +207,7 @@ func filterCompactionControlMessages(messages []core.Message, skipBrief string) 
 		if i == skipBriefIndex {
 			continue
 		}
+		msg, _ = projectCompactionMessage(msg)
 		out = append(out, msg)
 	}
 	return out
@@ -521,6 +522,7 @@ func (e CompactionEnv) CompactionResultFromBriefPrepared(systemPrompt, brief str
 // compacted context from a <PREVIOUS_TURNS> block, the brief, and any bounded
 // raw suffix selected by the shared compaction split.
 func (e CompactionEnv) SoftCompact(ctx context.Context, provider core.Provider, model, systemPrompt string, messages []core.Message, config CompactionConfig) (*CompactionResult, error) {
+	ctx = withoutRecallAdmission(ctx)
 	if len(messages) == 0 {
 		return nil, fmt.Errorf("no messages to compact")
 	}

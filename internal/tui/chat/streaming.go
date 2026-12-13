@@ -21,6 +21,7 @@ import (
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
+	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -284,6 +285,9 @@ func (m *Model) streamCompactionCallback(streamSess *session.Session, generation
 		m.messagesMu.Lock()
 		full := append([]session.Message(nil), m.messages...)
 		m.messagesMu.Unlock()
+		m.pendingMu.Lock()
+		ctx, carry := session.WithPendingAssistant(ctx, m.store, streamSessionID, m.pendingAssistantMsgID)
+		m.pendingMu.Unlock()
 		updated, activeStart, refreshed, err := session.ApplyCompaction(ctx, m.store, streamSess, full, result)
 		if err != nil {
 			return err
@@ -305,11 +309,10 @@ func (m *Model) streamCompactionCallback(streamSess *session.Session, generation
 			msg.model = result.Model
 			msg.usage = result.Usage
 		}
-		// Snapshot persistence may already own an assistant row from before the
-		// boundary. Clear that mutex-protected identity immediately so the response
-		// callback inserts the loose tool call on the compacted side before its
-		// result is persisted.
-		m.resetPendingAssistantAfterCompaction()
+		// A carried streaming row is already on the active side of the boundary.
+		if !carry {
+			m.resetPendingAssistantAfterCompaction()
+		}
 		m.queueCompactionForUI(msg)
 		return nil
 	}
@@ -960,6 +963,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 		}
 		runWithAdapter := func(runCtx context.Context, streamAdapter *ui.StreamAdapter) {
 			runCtx = session.WithModelSelectionRecording(runCtx, m.store, req.SessionID)
+			runCtx = sessionrecall.Bind(runCtx, m.store, req.SessionID, "")
 			if err := agentbarrier.CheckRun(runCtx); err != nil {
 				streamAdapter.EmitErrorAndClose(err)
 				return

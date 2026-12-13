@@ -8,11 +8,15 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
+	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 )
 
 // prepareRunContext binds platform-owned context values and normalizes the
 // provider runtime identity. Cancellation remains owned by runOnce.
 func (rt *serveRuntime) prepareRunContext(ctx context.Context, collaboration tools.CollaborativeShellRunBinding, req *core.Request) (context.Context, string, string) {
+	if rt.store != nil {
+		ctx = sessionrecall.Bind(ctx, rt.store, req.SessionID, rt.personalHistoryAgent(ctx, req.SessionID, collaboration.Required))
+	}
 	if rt.toolMgr != nil && rt.toolMgr.Registry != nil {
 		ctx = tools.ContextWithCollaborativeShellRunBinding(ctx, collaboration)
 	}

@@ -51,12 +51,12 @@ func (e *Engine) restoreStreamRequest(req core.Request) (core.Request, error) {
 	return req, nil
 }
 
-func (e *Engine) suspend(req core.Request, turn int, pending []core.ToolCall, interrupted bool, baseMessageCount int, metrics ...core.TurnMetrics) error {
+func (e *Engine) suspend(ctx context.Context, req core.Request, turn int, pending []core.ToolCall, interrupted bool, baseMessageCount int, metrics ...core.TurnMetrics) error {
 	if req.Persistent != nil {
 		return core.ErrPersistentRestart
 	}
 	req.Resume = nil
-	state := &core.Continuation{BaseMessageCount: baseMessageCount, Request: req, Turn: turn, Pending: pending, Interrupted: interrupted}
+	state := &core.Continuation{BaseMessageCount: baseMessageCount, Request: req, Turn: turn, Pending: pending, Interrupted: interrupted, PendingRecallTools: offeredPendingRecall(ctx, pending, req.ToolMap)}
 	for _, spec := range req.Tools {
 		if spec.ClientVideo {
 			state.VideoReader = spec.Name

@@ -58,6 +58,8 @@ term-llm exec --tools read_file,write_file,edit_file,shell,grep,glob,view_image 
 | `search_skills` | Search for skills by keyword. | `skill` | false | Allowed when bound | — |
 | `live_new_session` | Start a brand-new, empty conversation and bind this live voice call to it. | `session_state` | false | Direct only: `session_ownership` | — |
 | `live_switch_session` | Bind the current live voice call to a different existing chat session. | `session_state` | false | Direct only: `session_ownership` | — |
+| `session_search` | Find user or assistant messages, not titles, summaries or tool output. | `read` | false | Direct only: `turn_bound_recall` | — |
+| `session_read` | Read one chat, oldest to newest within each page. | `read` | false | Direct only: `turn_bound_recall` | — |
 | `session_directory` | List or search this term-llm instance's chat sessions. | `read` | false | Direct only: `live_control_directory` | — |
 | `create_goal` | Create or replace the persistent objective for this session. | `session_state` | false | Direct only: `host_tracked_mutation` | — |
 | `update_goal` | Mark the persistent session goal complete or blocked after satisfying the required audit. | `session_state` | false | Direct only: `host_tracked_mutation` | — |

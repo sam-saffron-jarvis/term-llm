@@ -50,7 +50,7 @@ func TestBuiltinDescriptorLegacyLists(t *testing.T) {
 	if got := StandardToolNames(); !slices.Equal(got, want) {
 		t.Fatalf("implicit tools = %v, want %v", got, want)
 	}
-	valid := append(append([]string(nil), want...), CodeExecToolName, CodeWaitToolName, CodeCancelToolName, InspectMediaToolName, HubDelegateToolName, HubCheckDelegationToolName, ManageWorkspaceToolName, UpdatePlanToolName, LiveSettingsToolName, UIGetSourceToolName, UIExtensionsToolName, UIActivateToolName)
+	valid := append(append([]string(nil), want...), CodeExecToolName, CodeWaitToolName, CodeCancelToolName, InspectMediaToolName, HubDelegateToolName, HubCheckDelegationToolName, ManageWorkspaceToolName, UpdatePlanToolName, LiveSettingsToolName, UIGetSourceToolName, UIExtensionsToolName, UIActivateToolName, "session_search", "session_read")
 	if got := ValidToolNames(); !slices.Equal(got, valid) {
 		t.Fatalf("completion tools = %v, want %v", got, valid)
 	}

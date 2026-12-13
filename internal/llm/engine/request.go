@@ -77,6 +77,10 @@ func (e *Engine) IsToolAllowed(name string) bool {
 const indirectVisionInstruction = "Uploaded images are represented as local file-path references for this text-only model. When visual content matters, call the view_image tool with the referenced file_path and, if useful, a focused question. Do not claim to have inspected an image unless you have called view_image or the user-provided text is sufficient."
 
 func (e *Engine) prepareProviderRequest(req core.Request) core.Request {
+	return e.prepareProviderRequestWithContext(req, false)
+}
+
+func (e *Engine) prepareProviderRequestWithContext(req core.Request, recall bool) core.Request {
 	prepared := req
 	prepared.Messages = providerSafeRequestMessages(core.WithoutMessageAuthors(req.Messages))
 	if e.IndirectVision() {
@@ -90,6 +94,10 @@ func (e *Engine) prepareProviderRequest(req core.Request) core.Request {
 		prepared.Messages = hydrateImageDataFromPaths(prepared.Messages)
 	}
 	turnContext := e.codeModeTurnContext(req.SessionID)
+	if recall {
+		prepared.IncludeDeveloperInContinuation = true
+		turnContext = append(turnContext, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: recallCue}}})
+	}
 	prepared.ProviderConversation = &core.ProviderConversation{
 		Messages:    prepared.Messages,
 		TurnContext: turnContext,
@@ -405,7 +413,7 @@ func (e *Engine) prepareRequestContext(ctx context.Context, req *core.Request) {
 		req.Messages = messages
 		// Context preparation may register skill capabilities before the run starts.
 		for _, added := range e.tools.AllSpecs() {
-			if !hasToolNamed(before, added.Name) && !hasToolNamed(req.Tools, added.Name) && e.IsToolAllowed(added.Name) {
+			if e.canAppendContextTool(before, req.Tools, added.Name) {
 				req.Tools = append(req.Tools, added)
 			}
 		}

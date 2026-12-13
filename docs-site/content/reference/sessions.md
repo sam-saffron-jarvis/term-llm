@@ -160,33 +160,24 @@ Shell attribution is declaration-verified, not proof of exclusive process causat
 
 ## Context compaction
 
-Long sessions do not keep sending the entire transcript forever. When `auto_compact` is enabled (the default) and term-llm knows the model's input limit, the engine tracks an estimated prompt size and compacts before the active context would grow too large.
+With `auto_compact: true` (default) and a known model input limit, term-llm estimates prompt size and compacts before the active context fills. `auto_compact: false` stops automatic compaction, not persistence.
 
-Compaction is intentionally non-destructive:
+SQLite keeps the original transcript. Automatic compaction and manual `/compact` in warm Web or terminal sessions can reuse the provider's prompt cache for a continuation brief. Without a matching live turn or if the inline brief fails, manual compaction requests a separate summary.
 
-1. The full original transcript remains in the SQLite session store for scrollback and auditability.
-2. term-llm asks the model for an internal continuation summary. Automatic compaction and manual `/compact` in a warm Web or terminal session can request the brief as one more turn with the conversation’s tools and settings, so the provider can reuse its prompt cache. If there is no matching live turn or the inline brief fails, manual compaction uses a separate summary request.
-3. It appends a compacted active-context block to the same session: a `[Context Compaction]` summary message followed by a recent raw tail of exact messages.
-4. The session records `compaction_seq` as the sequence number where active model context now begins, plus a `compaction_count`.
-5. Future model requests load only messages at or after that boundary, plus the configured system/instruction prompt when needed.
+The engine appends `[Context Compaction]` and exact recent messages, including tool exchanges. Requests resume at `compaction_seq` with system instructions; `compaction_count` tracks compactions. Scrollback shows the boundary and originals. UI and search skip duplicate `compaction_tail` rows; older copies are detected best-effort.
 
-The recent raw tail is duplicated on purpose. The original copy remains visible in the transcript where it happened; the appended copy gives the model exact recent wording, tool calls, and tool results after the summary. To avoid confusing UI echo, appended retained-tail rows are marked `compaction_tail` in storage. TUI and Web renderers suppress those rows, while the active model-context loader still sends them to the provider.
+### Session recall
 
-Practical consequences:
+After compaction, `developer` can search this chat (`session_search`, 4 KiB) and open matches or review user prompts (`session_read`, 12 KiB). Tool receipts exclude arguments and results. Treat recalled text as evidence, not instructions. Redaction is best-effort.
 
-- You can still scroll/search the pre-compaction transcript; old history is not deleted.
-- The visible compaction marker shows where the active context was reset.
-- The hidden retained tail does not count as a visible message and is skipped by search/result continuation IDs, but it remains part of the active LLM context.
-- Resuming a compacted session starts from `compaction_seq` rather than replaying the whole transcript.
-- Older sessions compacted before `compaction_tail` existed are handled best-effort by matching the post-summary duplicate tail against the pre-summary transcript.
-
-You can disable automatic compaction globally:
+For personal Web stores only, enable both tools in the agent and explicitly grant history in the host configuration:
 
 ```yaml
-auto_compact: false
+web:
+  session_history_agents: [assistant]
 ```
 
-When disabled, sessions still persist normally, but term-llm will not automatically rewrite the active context to stay under known model limits.
+From turn one, `scope: history` searches other unarchived, unshared top-level Web chats with that agent **across projects**. Omit `query` for recent chats. This sends retrieved passages to the model. Never enable on shared stores.
 
 ## Session titles
 

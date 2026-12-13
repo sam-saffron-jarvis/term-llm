@@ -360,7 +360,7 @@ func NewEngine(provider core.Provider, tools *ToolRegistry) *Engine {
 				return core.ToolOutput{}, err
 			}
 			defer done()
-			return tool.Execute(ctx, args)
+			return e.executeBridgeTool(ctx, name, tool, args)
 		})
 	}
 

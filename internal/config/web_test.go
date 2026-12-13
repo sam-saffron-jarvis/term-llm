@@ -89,3 +89,25 @@ func TestWebConfigDefaultAgentsLoad(t *testing.T) {
 		t.Fatalf("web defaults = %+v", cfg.Web)
 	}
 }
+
+func TestPersonalSessionHistoryRequiresExplicitGrant(t *testing.T) {
+	if !IsKnownKey("web.session_history_agents") {
+		t.Fatal("missing Web history setting")
+	}
+	for _, test := range []struct {
+		doc  string
+		want int
+	}{{"", 0}, {"web:\n  session_history_agents: [assistant]\n", 1}} {
+		home := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", home)
+		writeTestConfig(t, home, test.doc)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := cfg.Web.SessionHistoryAgents
+		if len(got) != test.want || (len(got) > 0 && got[0] != "assistant") {
+			t.Fatalf("unexpected grants: %v", got)
+		}
+	}
+}

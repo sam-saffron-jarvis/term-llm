@@ -410,6 +410,7 @@ The index below follows the canonical config schema. A dash means no default or 
 | `serve.web_push.subject` | string | — | — |
 | `serve.mcp.approval_mode` | string | — | — |
 | `serve.projects.enabled` | boolean | `true` | — |
+| `web.session_history_agents` | list of string | `[]` | Personal Web UI only: trusted agent names allowed to recall other private chats with that agent across projects. Never enable on shared stores. |
 | `web.default_agent` | string | `""` | Agent a new Web UI conversation starts with outside projects. Empty starts a conversation without an agent. |
 | `web.project_default_agent` | string | `developer` | Agent a new Web UI conversation starts with when a project is selected. Must name an available agent while projects are enabled. |
 | `web.agent_picker.common` | list of string | `["developer","sysadmin","extension-builder","widget-builder"]` | Ordered agents shown above the alphabetical agent list in the Web UI new-chat picker; an explicit list replaces the stock set and [] removes the split. |

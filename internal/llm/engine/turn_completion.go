@@ -90,7 +90,7 @@ func (e *Engine) completeTextTurn(c *engineTurnCompletion) (bool, error) {
 		}
 		// The model ignored a forced tool_choice: retry once, still forced.
 		// openProviderTurnStream applies the force to that retry turn.
-		if !(req.Persistent != nil && c.hasFinalAnswer) && originalToolChoice.Mode == core.ToolChoiceName && forcedChoice == forcedChoiceUnspent && !compaction.softInjected {
+		if !(req.Persistent != nil && c.hasFinalAnswer) && forcedToolChoiceOffered(originalToolChoice, compaction.recall) && forcedChoice == forcedChoiceUnspent && !compaction.softInjected {
 			req.ToolChoice = originalToolChoice
 			forcedChoice = forcedChoiceRetryNext
 			return true, errEngineTurnAdvance
@@ -385,7 +385,7 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 				return err
 			}
 		}
-		return e.suspend(req, attempt, registered, false, baseMessageCount, turnMetrics)
+		return e.suspend(ctx, req, attempt, registered, false, baseMessageCount, turnMetrics)
 	}
 
 	transcriptForApproval := buildApprovalTranscript(req.ApprovalTranscriptPrefix, req.Messages, assistantMsg)

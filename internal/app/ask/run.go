@@ -23,6 +23,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
+	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -310,6 +311,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		return err
 	}
 	sess, sessionID, settings = preparedConversation.session, preparedConversation.sessionID, preparedConversation.settings
+	ctx = sessionrecall.Bind(ctx, store, sessionID, "")
 	messages, instructions := preparedConversation.messages, preparedConversation.instructions
 	historyHasSystem, conversationStartedAt := preparedConversation.historyHasSystem, preparedConversation.startedAt
 	// Restore exact-file grants from structured parts only. On resume, scan the

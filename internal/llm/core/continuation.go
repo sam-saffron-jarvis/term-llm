@@ -25,6 +25,7 @@ type Continuation struct {
 	// Private restart state only. Never deserialize execution grants from a tool call.
 	VideoReader         string                `json:",omitempty"`
 	PendingVideoUploads map[string]string     `json:",omitempty"`
+	PendingRecallTools  []string              `json:",omitempty"` // Names actually offered before suspension; not a scope grant.
 	StallGuard          *StallGuardCheckpoint `json:",omitempty"`
 	PendingMetrics      TurnMetrics
 	BaseMessageCount    int

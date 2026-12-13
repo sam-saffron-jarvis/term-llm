@@ -97,10 +97,10 @@ func firstSystemText(messages []core.Message) string {
 }
 
 // compactInline asks for the continuation brief as one more request in the
-// live conversation: the same provider, tools, tool_choice, model and cache
-// routing ID as the turn, with the brief prompt appended. Its prefix is what
-// the provider just cached, so the history is billed as cached input, and a
-// WebSocket can send only the new items. The isolated summarizer instead
+// live conversation: the same provider, model and cache route, with the brief
+// prompt appended. Ordinary tools and their settings preserve the cached prefix
+// where possible; recall tools and retrieved bodies are intentionally excluded.
+// The isolated summarizer instead
 // reshapes the history, drops the tools and routing, and pays for all of it.
 // The returned usage is what a failed attempt still cost.
 func (c *runCompactionController) compactInline(messages []core.Message) (*CompactionResult, core.Usage, error) {
@@ -109,9 +109,9 @@ func (c *runCompactionController) compactInline(messages []core.Message) (*Compa
 	req.Messages = append(append([]core.Message(nil), messages...), core.UserText(CompactionPrompt))
 	req.ToolChoice = briefToolChoice(req.ToolChoice)
 	req.LastTurnToolChoice = nil
-	briefCtx, cancel := context.WithCancel(c.ctx)
+	briefCtx, cancel := context.WithCancel(withoutRecallAdmission(c.ctx))
 	defer cancel()
-	stream, err := c.engine.provider.Stream(briefCtx, c.engine.prepareProviderRequest(req))
+	stream, err := c.engine.provider.Stream(briefCtx, c.engine.prepareRunProviderRequest(briefCtx, req, nil, true))
 	if err != nil {
 		resetProviderConversation(c.engine.provider)
 		return nil, core.Usage{}, fmt.Errorf("inline compaction stream: %w", err)

@@ -74,7 +74,7 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 				returnErr = checkpointErr
 				return
 			}
-			returnErr = e.suspend(req, nextTurn, nil, true, baseMessageCount)
+			returnErr = e.suspend(ctx, req, nextTurn, nil, true, baseMessageCount)
 			var checkpoint *SuspendedError
 			if providerInFlight && errors.As(returnErr, &checkpoint) {
 				checkpoint.Continuation.DiscardPartial = true
@@ -169,8 +169,9 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 	var uncommittedPriorErr error
 
 	if resume != nil && len(resume.Pending) > 0 {
+		compaction.recall.resumePending(resume.PendingRecallTools)
 		if task.Pending() {
-			return e.suspend(req, resume.Turn, resume.Pending, resume.Interrupted, baseMessageCount, resume.PendingMetrics)
+			return e.suspend(ctx, req, resume.Turn, resume.Pending, resume.Interrupted, baseMessageCount, resume.PendingMetrics)
 		}
 		nextTurn = resume.Turn + 1
 		finish, err := e.resumePending(ctx, &req, resume, send, turnCallback, stallGuard)

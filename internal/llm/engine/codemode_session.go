@@ -326,7 +326,7 @@ func (a *codeModeAsyncCell) outputSettleDuration() time.Duration {
 
 func (a *codeModeAsyncCell) observe(ctx context.Context, yield time.Duration, waitForOutput bool, maxOutputTokens int) core.CodeModeCallResult {
 	maxOutputTokens = resolveOutputTokens(maxOutputTokens)
-	budget := codeModeOutputBudget{tokens: maxOutputTokens, chars: a.sessions.engine.codeModeOutputLimit(), callID: core.CallIDFromContext(ctx)}
+	budget := codeModeOutputBudget{tokens: maxOutputTokens, chars: a.sessions.engine.effectiveToolOutputLimit(), callID: core.CallIDFromContext(ctx)}
 	if yield < 0 {
 		yield = 0
 	}

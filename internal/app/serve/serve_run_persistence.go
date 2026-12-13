@@ -319,6 +319,10 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		previousCompactionCount = p.rt.sessionMeta.CompactionCount
 	}
 	handledByPlatform := p.rt.compactionCB != nil
+	var carry bool
+	if !handledByPlatform && p.pendingAssistantIdx >= 0 {
+		cbCtx, carry = session.WithPendingAssistant(cbCtx, p.rt.store, p.sessionID, p.pendingAssistantMsgID)
+	}
 	if handledByPlatform {
 		if err := p.rt.compactionCB(cbCtx, result); err != nil {
 			return err
@@ -370,18 +374,24 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 	// the active tail, never reset the transcript.
 	p.resetTranscript = false
 	p.inputMessages = nil
-	p.produced = nil
-	p.lastAppendedIdx = 0
+	if carry {
+		p.produced = []core.Message{p.produced[p.pendingAssistantIdx]}
+		p.pendingAssistantIdx = 0
+		p.lastAppendedIdx = 1
+	} else {
+		p.produced = nil
+		p.lastAppendedIdx = 0
+		p.pendingAssistantIdx = -1
+		p.pendingAssistantMsgID = 0
+		p.pendingAssistantTextPersisted = false
+	}
 	p.initialPersisted = p.persisted
 	p.initialAppendedIdx = len(p.initialMessages)
 	p.systemPromptInjected = false
-	p.pendingAssistantIdx = -1
-	p.pendingAssistantMsgID = 0
-	p.pendingAssistantTextPersisted = false
 	p.assistantSnapshotDirty = false
 	p.assistantSnapshotNeedsReconcile = false
 	if p.stateful {
-		p.rt.history = append([]core.Message(nil), compacted...)
+		p.rt.history = p.buildSnapshotLocked()
 		p.rt.historyPersisted = p.persisted
 		// Compaction replaced the transcript any lane branched from.
 		p.rt.invalidateSideQuestionSnapshot()

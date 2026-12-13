@@ -131,7 +131,7 @@ func (e *Engine) executeSingleToolCallOutcomeSafe(ctx context.Context, call core
 	if ft, isFinisher := tool.(core.FinishingTool); isFinisher {
 		finishing = ft.IsFinishingTool()
 	}
-	return e.executeBoundToolCall(ctx, call, send, debug, debugRaw, tool, ok)
+	return e.executeScopedToolCall(ctx, call, send, debug, debugRaw, tool, ok)
 }
 
 type toolExecutionResult struct {

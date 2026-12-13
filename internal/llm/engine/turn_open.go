@@ -35,7 +35,7 @@ func (e *Engine) requestNativeToolFallback(req *core.Request, planner core.ToolS
 
 func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, send corestream.Sender, task *restart.Task, checkpointErr error, baseMessageCount, maxTurns int, planner core.ToolSurfacePlanner, runID string, modelSwitchOrdinal *int, originalToolChoice core.ToolChoice, forcedChoice *forcedChoiceState, originalTools *[]core.ToolSpec, compaction *runCompactionController, requestNativeFallback func(error, bool) (bool, string), attempt int, providerInFlight *bool) (core.Stream, error) {
 	if task.Pending() && checkpointErr == nil {
-		return nil, e.suspend(*req, attempt, nil, false, baseMessageCount)
+		return nil, e.suspend(ctx, *req, attempt, nil, false, baseMessageCount)
 	}
 	// The final provider turn has no later agentic boundary. Reject arrivals
 	// throughout that stream instead of accepting steering it cannot consume.
@@ -69,19 +69,16 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 			runtimeoutput.Debug("reset provider conversation for tool-surface change", "reason", resetReason, "session_id", req.SessionID, "turn", attempt)
 		}
 	}
-	if len(req.Tools) == 0 && req.NativeToolDiscovery == nil {
-		req.ToolChoice = core.ToolChoice{}
-		req.LastTurnToolChoice = nil
-	}
+	clearEmptyToolChoice(req)
 
 	// Inject any tool specs registered mid-loop (e.g. via skill activation).
 	if pending := e.drainPendingToolSpecs(runID); len(pending) > 0 {
 		pending = e.FilterAllowedToolSpecs(pending)
 		for _, spec := range pending {
-			if !hasToolNamed(req.Tools, spec.Name) {
+			if canAppendPendingTool(req.Tools, spec.Name) {
 				req.Tools = append(req.Tools, spec)
 			}
-			if !hasToolNamed((*originalTools), spec.Name) {
+			if canAppendPendingTool(*originalTools, spec.Name) {
 				(*originalTools) = append((*originalTools), spec)
 			}
 		}
@@ -119,7 +116,7 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 	}
 
 	e.applyPendingServiceTier(req)
-	providerReq := e.prepareProviderRequest(*req)
+	providerReq := e.prepareRunProviderRequest(ctx, *req, compaction.recall, compaction.softActive)
 
 	// Log per-turn request state
 	// For attempt 0: captures state after applyExternalSearch modifications
@@ -134,7 +131,7 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 
 	e.ClearInlineFlush()
 	if task.Pending() && checkpointErr == nil {
-		return nil, e.suspend(*req, attempt, nil, false, baseMessageCount)
+		return nil, e.suspend(ctx, *req, attempt, nil, false, baseMessageCount)
 	}
 	if err := e.awaitSteeringDispatch(ctx); err != nil {
 		return nil, err
