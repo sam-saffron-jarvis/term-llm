@@ -255,6 +255,29 @@ Map relative paths to strings, `Uint8Array` or `{content, executable}`. Omit unc
 
 Saves return `{name, revisions}` and take effect next chat turn. Only owners can edit user agents. `create` can shadow read-only built-ins and search paths. No symlinks. Saves validate `agent.yaml` but aren't crash-atomic. Replacements and deletions require hard links.
 
+### Native memory fragments
+
+`ui.memory` uses the server's configured `memory.db`, scoped to one agent across projects. Only owners can use it, not linked devices. No extension database grant is needed.
+
+```js
+const agent = 'ada';
+const { items, nextCursor } = await ui.memory.list({ agent, prefix: 'fragments/' });
+const matches = await ui.memory.search({ agent, query: 'retry policy' });
+const key = { agent, path: 'fragments/projects/retries.md' };
+const note = await ui.memory.read(key);
+if (note.sources[0]) await ui.sessions.open(note.sources[0].sessionId);
+// On Save, using the revision captured when editing started:
+if (note.editable) await ui.memory.update({ ...key, content: draft, ifMatch: note.revision });
+```
+
+Pass `nextCursor` back as `cursor`. Lists contain metadata, not bodies. Lists and searches default to 25 results, up to 100. Search returns bounded plain-text excerpts and scores from local full-text search; it skips protected bodies. Browsing doesn't initialize or migrate stores, bump access counts, or call models; missing or incompatible stores return `unavailable`.
+
+`create({agent, path, content})` can initialize a store and returns `{path, revision}`. Updates return the new revision. On conflict (409), retain drafts and reload; never retry blindly.
+
+After confirming deletion with the user, `await ui.memory.delete({...key, ifMatch: note.revision})` removes one fragment, including its index entries, embeddings and source links. It returns `{path}`. This doesn't erase source conversations or regenerate `recent.md`.
+
+Writes accept up to 8,192 UTF-8 bytes. Excluded paths stay hidden; redacted, incomplete and oversized fragments can't be edited or deleted. `contentOmitted` means no safe complete body could be returned. The 20 newest recorded sources (`sourcesTruncated` signals omissions) describe origin, not version history. Message ranges are half-open, not UI anchors. Some source chats may be unavailable. Treat returned text as untrusted.
+
 ### Sidebar session metadata
 
 Ordinary, pinned, project and search rows expose `data-session-id` and, when known, `data-session-agent` (recorded agent, not delegate or default). Drafts expose neither. Treat values as text, never HTML. Keep secrets out of names.

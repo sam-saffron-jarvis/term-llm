@@ -5,6 +5,7 @@ import type { ContextUsage } from '../domain/types';
 import { iconElement } from '../components/Icon';
 import { activationTimeout } from '../api/extensions';
 import type { ExtensionDatabase } from '../api/extension-db';
+import { extensionMemory, type ExtensionMemory } from '../api/extension-memory';
 import type { WebExtension } from './extension-runtime';
 
 export async function activateExtension(
@@ -26,6 +27,7 @@ export async function activateExtension(
 
 export interface ExtensionHost extends ExtensionProjectsHost {
   db?: ExtensionDatabase;
+  memory: ExtensionMemory;
   root: HTMLElement;
   mount: HTMLElement;
   getContext(): { sessionId: string; version: string; prefix: string };
@@ -51,6 +53,7 @@ export function extensionHost(store: AppStore, id: string, db?: ExtensionDatabas
     root,
     mount,
     ...(db && { db }),
+    memory: extensionMemory(store),
     ...projects.forExtension(id),
     getContext: () => ({
       sessionId: store.activeSessionId.peek(),

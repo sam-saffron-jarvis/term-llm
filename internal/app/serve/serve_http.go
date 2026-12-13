@@ -158,6 +158,7 @@ func (s *serveServer) httpHandler() http.Handler {
 	}
 	if s.cfg.ui {
 		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleOwnerAgentFiles)))
+		inner.HandleFunc("/admin/memory", s.auth(s.cors(s.handleOwnerMemory)))
 	}
 	inner.HandleFunc("/v1/capabilities", s.auth(s.cors(s.handleCapabilities)))
 	inner.HandleFunc("/v1/sharing/capabilities", s.auth(s.cors(func(w http.ResponseWriter, r *http.Request) {
