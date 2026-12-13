@@ -27,13 +27,7 @@ func (s *serveServer) Start() (startErr error) {
 	if err := s.installWebReload(); err != nil {
 		return fmt.Errorf("restore response continuations: %w", err)
 	}
-	s.autoTitleMu.Lock()
-	if s.autoTitleCancel != nil {
-		s.autoTitleCancel()
-	}
-	s.autoTitleCtx, s.autoTitleCancel = context.WithCancel(context.Background())
-	s.autoTitleStopping = false
-	s.autoTitleMu.Unlock()
+	s.autoTitles.Start()
 	s.skillRunsMu.Lock()
 	s.skillRunsStopping = false
 	s.skillRunsMu.Unlock()

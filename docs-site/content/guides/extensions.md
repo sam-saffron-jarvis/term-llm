@@ -7,7 +7,7 @@ description: "Personalize term-llm's web interface with local CSS and JavaScript
 
 ## Make UI Mine
 
-Open **Settings → Extensions → Make UI Mine**. This opens a conversation with the built-in `extension-builder`, or resumes an existing extension builder session.
+**Settings → Extensions → Make UI Mine** starts or resumes `extension-builder`.
 
 Try:
 
@@ -17,7 +17,7 @@ The builder can inspect source, edit extensions and request activation with `ui_
 
 ## Install from GitHub
 
-Any GitHub repository with an `extension.yaml` at its root, or in a subdirectory, can be installed:
+Install a repository or subdirectory containing `extension.yaml`:
 
 ```bash
 term-llm extensions install term-llm/term-llm/examples/extensions/dracula
@@ -27,7 +27,7 @@ term-llm extensions install https://github.com/owner/repo/tree/main/themes/dracu
 term-llm extensions install owner/repo --name glow         # choose the extension ID
 ```
 
-The installer shows the exact commit, source, files and size before confirmation. It runs neither code nor `git`. It keeps only the manifest, supported assets, database SQL, Markdown, text and licenses, excluding hidden files and links. IDs default to the directory or repository name without `term-llm-`. Already enabled IDs are rejected, including legacy defaults. Enable new installs in Settings.
+Review the commit, source, files and size before confirming. Installation runs neither code nor `git`. Only manifests, supported assets, database SQL, Markdown, text and licenses survive; hidden files and links are excluded. IDs default to directory or repository names minus `term-llm-`. Enabled IDs (including legacy defaults) are rejected. Enable in Settings.
 
 ```bash
 term-llm extensions                   # list extensions, their status and source
@@ -149,7 +149,7 @@ term-llm serve web --extensions ''
 term-llm serve web --disable-extensions
 ```
 
-`serve.extensions_dir` overrides the default directory. For the enabled list, explicit flags override `extensions.yaml`, which overrides legacy `serve.extensions` in the main config (used only when the local file is absent). An explicitly empty list disables all extensions. `--disable-extensions` is a process-wide kill switch that cannot be overridden through the web UI.
+`serve.extensions_dir` changes the directory. Enabled list precedence: flags, `extensions.yaml`, then legacy `serve.extensions` if the file is absent. An empty list disables everything. The UI cannot override `--disable-extensions`.
 
 In Settings, select and reorder extensions, then **Save and reload UI**. **Disable all** also requires saving. Only `extensions.yaml` changes; comments survive. Refresh before saving if another client changed configuration.
 
@@ -157,9 +157,9 @@ After manual edits, **Rescan files** and refresh. `ui_extensions` rescans withou
 
 ## Loading and updates
 
-Startup and rescans validate and snapshot enabled assets. Pages never read half-written files. CSS loads in order in `<head>` for signed-in first paint. JavaScript activates in order after startup.
+Startup and rescans snapshot validated assets, avoiding partial reads. CSS loads in order in `<head>` before signed-in first paint; JavaScript activates in order after startup.
 
-Direct and Hub-proxied HTTP use generation-specific asset URLs outside the service-worker shell cache. Private browser caches must revalidate; the server can confirm authorized, current assets without retransmitting them. Stale generations require a reload. Reloading resets JavaScript effects; there’s no hot uninstall or required publication step.
+Direct and Hub asset URLs include the generation and bypass the service-worker shell cache. Private caches revalidate; current authorized assets need no retransmission. Reload stale generations to reset JavaScript effects. No hot uninstall or publication required.
 
 ## JavaScript helpers
 
@@ -190,7 +190,7 @@ export function activate(ui) {
 
 - `root`: Preact application root. Prefer CSS and your own `mount` element over moving Preact nodes. Private selectors can change; CSS cannot directly restyle terminal canvas contents.
 - `getContext()`: current `sessionId`, frontend `version` and app `prefix`.
-- `onSessionChanged(callback)`: immediate and subsequent session IDs. Returns an unsubscribe function.
+- `onSessionChanged(callback)`: current and subsequent session IDs; returns unsubscribe.
 - `getContextUsage()`: active snapshot or `null`. `usedTokens` estimates current occupancy; `cachedInputTokens` is cumulative. Keep `estimated` visible as `~`. Omit percentages without `inputLimit`. `autoCompactAt` is present only when term-llm manages compaction.
 - `onContextUsageChanged(callback)`: subscribes immediately and on loads, changes and completed responses. Returns an unsubscribe function.
 - `insertComposerText(text)`: append without sending.
@@ -222,9 +222,11 @@ export function activate(ui) {
 }
 ```
 
-`agents.list()` returns selectable names (empty when pinned). Omit `projectId` for no project. `sessions.create` saves a blank chat without navigating, sending or consuming drafts. Create on request, keep its ID and never retry automatically.
+`agents.list()` returns selectable names (none when pinned). `sessions.create` saves a blank chat without navigation, sends or draft changes. Omit `projectId` outside projects. Create on request; save the ID. Never auto-retry.
 
-`sessions.open(id)` uses native navigation, even outside the loaded page. A switch can close the shell or interrupt a connecting voice call before lookup finishes. It resolves to `opened`, `missing` or `superseded` (newer navigation won). Keep bookmarks on supersession or lookup errors. Both helpers can reject.
+`sessions.open(id)` navigates even to unloaded chats, returning `opened`, `missing` or `superseded`. It can close the shell or interrupt connecting voice before lookup finishes. Both helpers can reject. Keep bookmarks on errors or supersession.
+
+`ui.sessions.watchTitle(id, callback)` returns an unsubscribe function. The callback receives `{id, title, agent, projectId, responseId}` immediately and on changes, or `null` outside the loaded catalog. For ongoing chats, pass completed snapshots (`responseId` set) to `await ui.sessions.refreshTitle(snapshot)`. Owners only. Returns whether saved. With `serve.auto_title`, two new requests qualify a generated Web title for a recent-topic model call. Names never change.
 
 ### Agent files
 

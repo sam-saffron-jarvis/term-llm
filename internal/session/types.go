@@ -513,54 +513,30 @@ func (m *Message) SetPartsFromJSON(data string) error {
 	return json.Unmarshal([]byte(data), &m.Parts)
 }
 
-// PreferredShortTitle returns the best short title available for the session.
+// Names take precedence; a missing long title falls back to the short one.
+func preferredTitle(choices ...string) string {
+	for _, value := range choices {
+		if text := strings.TrimSpace(value); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
 func (s Session) PreferredShortTitle() string {
-	if strings.TrimSpace(s.Name) != "" {
-		return strings.TrimSpace(s.Name)
-	}
-	if strings.TrimSpace(s.GeneratedShortTitle) != "" {
-		return strings.TrimSpace(s.GeneratedShortTitle)
-	}
-	return strings.TrimSpace(s.Summary)
+	return preferredTitle(s.Name, s.GeneratedShortTitle, s.Summary)
 }
 
-// PreferredLongTitle returns the best long descriptive title available for the session.
 func (s Session) PreferredLongTitle() string {
-	if strings.TrimSpace(s.Name) != "" {
-		return strings.TrimSpace(s.Name)
-	}
-	if strings.TrimSpace(s.GeneratedLongTitle) != "" {
-		return strings.TrimSpace(s.GeneratedLongTitle)
-	}
-	if strings.TrimSpace(s.GeneratedShortTitle) != "" {
-		return strings.TrimSpace(s.GeneratedShortTitle)
-	}
-	return strings.TrimSpace(s.Summary)
+	return preferredTitle(s.Name, s.GeneratedLongTitle, s.GeneratedShortTitle, s.Summary)
 }
 
-// PreferredShortTitle returns the best short title available for the summary.
 func (s SessionSummary) PreferredShortTitle() string {
-	if strings.TrimSpace(s.Name) != "" {
-		return strings.TrimSpace(s.Name)
-	}
-	if strings.TrimSpace(s.GeneratedShortTitle) != "" {
-		return strings.TrimSpace(s.GeneratedShortTitle)
-	}
-	return strings.TrimSpace(s.Summary)
+	return preferredTitle(s.Name, s.GeneratedShortTitle, s.Summary)
 }
 
-// PreferredLongTitle returns the best long descriptive title available for the summary.
 func (s SessionSummary) PreferredLongTitle() string {
-	if strings.TrimSpace(s.Name) != "" {
-		return strings.TrimSpace(s.Name)
-	}
-	if strings.TrimSpace(s.GeneratedLongTitle) != "" {
-		return strings.TrimSpace(s.GeneratedLongTitle)
-	}
-	if strings.TrimSpace(s.GeneratedShortTitle) != "" {
-		return strings.TrimSpace(s.GeneratedShortTitle)
-	}
-	return strings.TrimSpace(s.Summary)
+	return preferredTitle(s.Name, s.GeneratedLongTitle, s.GeneratedShortTitle, s.Summary)
 }
 
 // TruncateSummary returns the first line of content, truncated to 100 chars.

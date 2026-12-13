@@ -1022,6 +1022,7 @@ type webSessionEntry struct {
 	Number                   int64                    `json:"number,omitempty"`
 	Name                     string                   `json:"name,omitempty"`
 	ShortTitle               string                   `json:"short_title"`
+	TitleGenerated           bool                     `json:"title_generated,omitempty"`
 	LongTitle                string                   `json:"long_title"`
 	Mode                     session.SessionMode      `json:"mode,omitempty"`
 	Origin                   session.SessionOrigin    `json:"origin,omitempty"`

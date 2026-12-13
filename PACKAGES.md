@@ -64,6 +64,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/agentcatalog` — exposes native agent summaries and source file operations to the Web UI.
 - `internal/app/serve/approvalprompt` — builds the shared file, shell and cell approval presentation.
 - `internal/app/serve/authorship` — handles display-only proxy identity and author directory caching.
+- `internal/app/serve/autotitle` — bounds background title work across Web clients.
 - `internal/app/serve/branchnotes` — owns conversation branch endpoints, web path-note jobs and branch context preparation helpers.
 - `internal/app/serve/browserauth` — owns shared browser passkey authentication and native-client handoff for Web and Hub hosts.
 - `internal/app/serve/commitops` — owns web Git commit workflows, operations and publish endpoints.
@@ -242,6 +243,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session/recall` — provides bounded, read-only views of a saved conversation and (on explicitly trusted personal hosts) other conversations with the same agent.
 - `internal/session/searchindex` — owns the frozen visible-message predicate and covering index for session search.
 - `internal/session/searchrank` — ranks sessions by title and conversation matches.
+- `internal/session/titledb` — owns conditional refreshes of generated session titles.
 - `internal/session/transcript` — adapts session writes to optional revision capabilities and identifies response-owned output.
 - `internal/session/transcriptprefix` — compares persisted transcript prefixes for replacement and compaction.
 - `internal/sessiondelete` — coordinates session deletion with best-effort cleanup of provider-owned native conversations, shared by CLI and terminal surfaces.

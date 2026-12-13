@@ -251,7 +251,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/BranchModals.js":      {raw: 9_500, gzip: 3_650},
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
-		"dist/chunks/extension-host.js": {raw: 3_200, gzip: 1_500},
+		"dist/chunks/extension-host.js": {raw: 1_500, gzip: 850},
+		// Title watchers, memory and jobs share the lazy extension transport.
+		"dist/chunks/extension-tools.js": {raw: 3_200, gzip: 1_400},
 		// Agent files, native session navigation and project slots are only
 		// imported by that lazy host. Keep them out of the stock shell.
 		"dist/chunks/extension-projects.js": {raw: 3_450, gzip: 1_700},

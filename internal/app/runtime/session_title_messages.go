@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"sort"
+	"strings"
 
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 )
 
@@ -54,4 +56,39 @@ func LoadTitleMessages(ctx context.Context, store session.Store, sessionID strin
 		merged = append(merged, message)
 	}
 	return merged, nil
+}
+
+// RecentTitleExchange requires two new, visible requests and a subsequent
+// answer. Rows are newest first; never forward attachments or tool payloads.
+func RecentTitleExchange(rows []session.Message) (prompts [2]string, answer string, basis int) {
+	count := 0
+	for _, row := range rows {
+		if row.IsHiddenHarnessPrompt() {
+			continue
+		}
+		var text strings.Builder
+		for _, part := range row.Parts {
+			if part.Type == core.PartText {
+				text.WriteString(part.Text)
+			}
+		}
+		line := strings.TrimSpace(text.String())
+		if line == "" {
+			continue
+		}
+		switch row.Role {
+		case core.RoleAssistant:
+			answer, basis = line, row.Sequence
+		case core.RoleUser:
+			if answer == "" {
+				return prompts, "", 0
+			}
+			count++
+			prompts[len(prompts)-count] = line
+			if count == len(prompts) {
+				return prompts, answer, basis
+			}
+		}
+	}
+	return prompts, "", 0
 }

@@ -11,6 +11,7 @@ import (
 	appmemory "github.com/term-llm/term-llm/internal/app/memory"
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/app/serve/authorship"
+	"github.com/term-llm/term-llm/internal/app/serve/autotitle"
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/app/serve/mentionsearch"
 	"github.com/term-llm/term-llm/internal/app/serve/modelcatalog"
@@ -109,14 +110,7 @@ type serveServer struct {
 	titleProviderFactory     func(*config.Config) (core.Provider, error)
 	autoTitleProviderFactory func(string) (core.Provider, error)
 
-	autoTitleMu              sync.Mutex
-	autoTitleFlights         map[string]struct{}
-	autoTitleAttempts        map[string]serveAutoTitleAttempt
-	autoTitleSlots           chan struct{}
-	autoTitleCtx             context.Context
-	autoTitleCancel          context.CancelFunc
-	autoTitleWG              sync.WaitGroup
-	autoTitleStopping        bool
+	autoTitles               autotitle.Group
 	pathNotesProviderFactory func(providerName, model string) (core.Provider, error)
 	widgetEndpoints          widgetweb.Endpoints
 	notifications            notification.Endpoints

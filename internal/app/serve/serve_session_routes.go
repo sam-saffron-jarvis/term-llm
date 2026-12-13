@@ -202,6 +202,10 @@ func (s *serveServer) routeSessionRuntime(w http.ResponseWriter, r *http.Request
 }
 
 func (s *serveServer) routeSessionState(w http.ResponseWriter, r *http.Request, sessionID, requestedSessionID, suffix string) bool {
+	if suffix == "title/refresh" {
+		s.handleSessionTitleRefresh(w, r, sessionID)
+		return true
+	}
 	if suffix == "title/refine" {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")

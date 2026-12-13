@@ -955,7 +955,11 @@ export function sanitizeSession(
           source.summary,
       ) || 'New chat',
     longTitle: text(source.long_title || source.longTitle || source.generated_long_title),
-    generatedShortTitle: text(source.generated_short_title || source.generatedShortTitle),
+    generatedShortTitle: text(
+      source.title_generated
+        ? source.short_title
+        : source.generated_short_title || source.generatedShortTitle,
+    ),
     generatedLongTitle: text(source.generated_long_title || source.generatedLongTitle),
     mode: text(source.mode) || 'chat',
     origin: text(source.origin) || 'web',

@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { extensionTitles } from '../api/extension-titles';
 import { extensionAgents } from '../api/extension-agents';
 import type { AppStore } from './app-store';
 import { extensionRuntime } from './extension-runtime';
@@ -24,7 +25,7 @@ type OpenResult = 'opened' | 'missing' | 'superseded';
 export interface ExtensionProjectsHost {
   projects: { mount(render: ProjectRenderer): () => void };
   agents: ReturnType<typeof extensionAgents>;
-  sessions: {
+  sessions: ReturnType<typeof extensionTitles> & {
     create(options: SessionOptions): Promise<string>;
     open(id: string): Promise<OpenResult>;
   };
@@ -45,6 +46,7 @@ export class ExtensionProjects {
       }),
       agents: extensionAgents(this.store),
       sessions: Object.freeze({
+        ...extensionTitles(this.store),
         create: (options: SessionOptions) => this.create(options),
         open: (id: string) => this.open(id),
       }),

@@ -54,6 +54,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              name: 'extension-tools',
+              test: /\/src\/api\/extension-(?:memory|jobs|titles)\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: 'extension-projects',
               test: /\/src\/(?:stores\/extension-projects|api\/extension-agents)\.ts$/,
               // Neither the registry host nor its file transport belongs in
