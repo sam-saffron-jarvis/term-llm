@@ -3,6 +3,8 @@ package proxy
 import (
 	"net/http"
 	"strings"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/nativeoauth"
 )
 
 const (
@@ -91,8 +93,8 @@ func (s claudeForwardScope) nativeProvider() *nativeProxyProvider {
 	return s.provider
 }
 
-func (p *nativeProxyProvider) validOAuthPayload(payload claudeVaultPayload) bool {
-	if payload.value("client_id") != p.clientID {
+func (p *nativeProxyProvider) validOAuthPayload(payload nativeoauth.Payload) bool {
+	if payload.Value("client_id") != p.clientID {
 		return false
 	}
 	if p == agyProxyProvider {
@@ -101,15 +103,15 @@ func (p *nativeProxyProvider) validOAuthPayload(payload claudeVaultPayload) bool
 	return true
 }
 
-func agyNativeOAuthPayload(payload claudeVaultPayload) bool {
-	if payload.form == nil || payload.value("client_secret") == "" {
+func agyNativeOAuthPayload(payload nativeoauth.Payload) bool {
+	if payload.Form == nil || payload.Value("client_secret") == "" {
 		return false
 	}
-	grant := payload.value("grant_type")
-	if grant == "authorization_code" && payload.value("redirect_uri") != "https://antigravity.google/oauth-callback" {
+	grant := payload.Value("grant_type")
+	if grant == "authorization_code" && payload.Value("redirect_uri") != "https://antigravity.google/oauth-callback" {
 		return false
 	}
-	for key := range payload.form {
+	for key := range payload.Form {
 		switch key {
 		case "grant_type", "client_id", "client_secret":
 		case "code", "code_verifier", "redirect_uri":

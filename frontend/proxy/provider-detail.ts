@@ -13,7 +13,7 @@ import {
   routeSharedNativeAccount,
   type NativeProvider,
 } from './native';
-import { actions, badge, button, el, field, input, submit, type UIContext } from './dom';
+import { actions, badge, button, dateTime, el, field, input, submit, type UIContext } from './dom';
 import {
   providerFamilies,
   providerName,
@@ -148,6 +148,14 @@ function section(title: string, ...children: (Node | string)[]): HTMLElement {
   node.className = 'provider-section';
   return node;
 }
+
+const refreshReasons = {
+  network: 'network error',
+  rate_limited: 'rate limit',
+  issuer_unavailable: 'Google temporarily unavailable',
+  interrupted: 'interrupted exchange',
+  login_required: 'sign-in required',
+};
 
 /** The detail pane for one provider: header, then Access/Connection/Config/Settings tabs. */
 export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): HTMLElement {
@@ -499,6 +507,18 @@ export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): 
 
   const head = el('div', title, meta);
   head.className = 'provider-detail-head';
+  for (const account of state.accounts ?? []) {
+    if (!account.refresh_failure || !group.routes.some((r) => r.account === account.name)) continue;
+    const retry = account.retry_after
+      ? ` Retry on next use after ${dateTime(account.retry_after)}.`
+      : '';
+    head.append(
+      el(
+        'p',
+        `${account.name} refresh failed at ${dateTime(account.updated)}: ${refreshReasons[account.refresh_failure]}.${retry}`,
+      ),
+    );
+  }
   const view = el('section', head);
   const test = providerTestPanel(group, {
     state,

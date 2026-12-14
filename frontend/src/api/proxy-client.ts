@@ -172,6 +172,9 @@ export interface ProxyAccount {
   kind: 'chatgpt' | 'grok' | 'copilot' | 'claude-bin' | 'agy-bin' | 'aws-sigv4';
   state: string;
   generation: number;
+  refresh_failure?:
+    'network' | 'rate_limited' | 'issuer_unavailable' | 'interrupted' | 'login_required';
+  retry_after?: number;
   device_reconnect?: 'eligible' | 'missing_identity' | 'custom_settings';
   auth_mode?: 'token_only' | 'rotating' | 'vault' | 'shared_vault';
   expires_at?: number;

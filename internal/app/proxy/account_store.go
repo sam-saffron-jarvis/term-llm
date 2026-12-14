@@ -15,6 +15,8 @@ const accountSchema = `CREATE TABLE accounts (name TEXT PRIMARY KEY, kind TEXT N
 // AccountInfo is the entire public account representation. Credentials, identity
 // IDs, fixture endpoints and bootstrap paths must never be exported.
 type AccountInfo struct {
+	RefreshFailure  string               `json:"refresh_failure,omitempty"`
+	RetryAfter      int64                `json:"retry_after,omitempty"`
 	DeviceReconnect deviceflow.Reconnect `json:"device_reconnect,omitempty"`
 	Name            string               `json:"name"`
 	Kind            string               `json:"kind"`
@@ -206,13 +208,23 @@ func (s *store) fenceAccount(ctx context.Context, name string, generation int64)
 }
 func (s *store) interruptAccounts(ctx context.Context) error {
 	return s.accountWrite(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE accounts SET state=CASE WHEN kind='copilot' THEN 'ready' ELSE 'needs_login' END WHERE state='refreshing'")
+		_, err := tx.Exec(`UPDATE accounts SET state=CASE
+ WHEN kind='copilot' THEN 'ready'
+ WHEN kind='agy-bin' AND json_extract(data,'$.refresh.failure')='interrupted' THEN 'ready'
+ ELSE 'needs_login' END WHERE state='refreshing'`)
 		return err
 	})
 }
 
 func (a accountRecord) publicInfo() AccountInfo {
 	info := a.AccountInfo
+	info.RefreshFailure, info.RetryAfter = "", 0
+	if a.Kind == agyProxyProvider.kind && a.State != "refreshing" {
+		switch a.refresh.Failure {
+		case "network", "rate_limited", "issuer_unavailable", "interrupted", "login_required":
+			info.RefreshFailure, info.RetryAfter = a.refresh.Failure, a.refresh.RetryAfter
+		}
+	}
 	info.AuthMode = accountAuthMode(a.Kind, a.credentials)
 	info.DeviceReconnect = deviceflow.ReconnectEligibility(a.Kind, a.operator.Issuer != "" || a.operator.ClientID != "" || len(a.operator.Origins) != 0, a.credentials.AccountID != "" || a.identityHash != "")
 	return info

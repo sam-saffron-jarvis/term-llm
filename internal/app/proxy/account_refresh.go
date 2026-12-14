@@ -274,10 +274,11 @@ const accountRetryMaximum = 2 * time.Minute
 var errAccountRefreshLimited = errors.New("account refresh temporarily limited")
 
 type accountRefreshState struct {
-	LastSuccess        int64 `json:"last_success,omitempty"`
-	RetryAfter         int64 `json:"retry_after,omitempty"`
-	Failures           int   `json:"failures,omitempty"`
-	RejectedGeneration int64 `json:"rejected_generation,omitempty"`
+	Failure            string `json:"failure,omitempty"`
+	LastSuccess        int64  `json:"last_success,omitempty"`
+	RetryAfter         int64  `json:"retry_after,omitempty"`
+	Failures           int    `json:"failures,omitempty"`
+	RejectedGeneration int64  `json:"rejected_generation,omitempty"`
 }
 type accountExchangeFailure struct{ safeBeforeConnection bool }
 
@@ -288,6 +289,16 @@ func (*accountExchangeFailure) Error() string { return "account issuer unavailab
 // Copilot's GitHub credential is nonrotating, so every exchange failure can
 // safely retry with the same bounded, persisted backoff and no inference replay.
 func (s *Service) retryAccount(a accountRecord) {
+	a.deferRefresh(time.Now())
+	a.State = "ready"
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if s.store.replaceAccount(ctx, a, a.Generation) != nil && a.Kind != "copilot" {
+		s.failAccount(context.Background(), a)
+	}
+}
+
+func (a *accountRecord) deferRefresh(now time.Time) {
 	if a.refresh.Failures < 6 {
 		a.refresh.Failures++
 	}
@@ -295,14 +306,8 @@ func (s *Service) retryAccount(a accountRecord) {
 	if delay > accountRetryMaximum {
 		delay = accountRetryMaximum
 	}
-	a.refresh.RetryAfter = time.Now().Add(delay).UnixMilli()
-	a.State = "ready"
-	a.Updated = time.Now().UnixMilli()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if s.store.replaceAccount(ctx, a, a.Generation) != nil && a.Kind != "copilot" {
-		s.failAccount(context.Background(), a)
-	}
+	a.refresh.RetryAfter = now.Add(delay).UnixMilli()
+	a.Updated = now.UnixMilli()
 }
 
 func (s *Service) accountGenerationRejected(a accountRecord) bool {

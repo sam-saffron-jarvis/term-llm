@@ -43,6 +43,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/proxy/ledger` — commits proxy request and money-history row pairs together.
 - `internal/app/proxy/legacyconfig` — migrates stored credential-proxy configuration between schema versions.
 - `internal/app/proxy/moneytimeline` — builds local-calendar proxy charts from frozen money evidence and UTC rollups.
+- `internal/app/proxy/nativeoauth` — parses native OAuth requests and classifies issuer failures without exposing credentials.
 - `internal/app/proxy/nativeusage` — represents upstream subscription quotas as independent, provider-defined windows.
 - `internal/app/proxy/nativeusage/poll` — maintains a bounded, in-memory cache of native subscription usage.
 - `internal/app/proxy/pathpolicy` — validates escaped request paths and matches route allow rules.

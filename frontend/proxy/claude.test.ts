@@ -713,3 +713,27 @@ it('signs in and adds workers to the same shared Antigravity route without sendi
   await waitFor(() => expect(api.clearNative).toHaveBeenCalledExactlyOnceWith('agy', 8));
   expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Other providers'));
 });
+
+it('shows a transient Google refresh failure without asking workers to sign in', async () => {
+  const { root } = setup(
+    snapshot({
+      presets: [agyPreset],
+      routes: [agyRoute],
+      accounts: [
+        {
+          ...agyAccount,
+          auth_mode: 'shared_vault',
+          state: 'ready',
+          updated: 1700000000000,
+          refresh_failure: 'rate_limited',
+          retry_after: 1700000005000,
+        },
+      ],
+    }),
+  );
+  await click(root, 'Providers');
+  fireEvent.click(await waitFor(() => providerItem(root, agyRoute.name)));
+  expect(root).toHaveTextContent('personal-slot refresh failed at');
+  expect(root).toHaveTextContent('rate limit. Retry on next use after');
+  expect(queryByRole(root, 'button', { name: 'Sign in to shared subscription' })).toBeNull();
+});

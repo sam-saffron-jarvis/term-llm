@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/nativeoauth"
 )
 
 const claudeVaultMaxBody = 64 << 10
@@ -44,7 +44,7 @@ func (s *Service) claudeVaultOAuth(w http.ResponseWriter, r *http.Request, tunne
 		return
 	}
 	provider := scope.nativeProvider()
-	payload, err := parseClaudeVaultPayload(r.Header.Get("Content-Type"), body)
+	payload, err := nativeoauth.Parse(r.Header.Get("Content-Type"), body)
 	if err != nil || !provider.validOAuthPayload(payload) {
 		claudeVaultError(w, 400, "invalid_request")
 		return
@@ -68,6 +68,7 @@ func writeNativeOAuthError(w http.ResponseWriter, err error) {
 }
 
 func (s *Service) exchangeNativeOAuth(ctx context.Context, provider *nativeProxyProvider, contentType string, body []byte, previous *claudeVaultRecord) (claudeVaultReply, error) {
+	googleRefresh := previous != nil && provider == agyProxyProvider
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.tokenURL, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
 		return claudeVaultReply{}, nativeOAuthError{502, "login_required"}
@@ -82,15 +83,29 @@ func (s *Service) exchangeNativeOAuth(ctx context.Context, provider *nativeProxy
 		if resp != nil && resp.Body != nil {
 			resp.Body.Close()
 		}
+		if googleRefresh {
+			return claudeVaultReply{}, nativeoauth.Network
+		}
 		return claudeVaultReply{}, nativeOAuthError{502, "login_required"}
 	}
 	defer resp.Body.Close()
 	// Do not read, log, reflect or follow issuer error/redirect bodies or headers.
+	if googleRefresh {
+		if failure := nativeoauth.TransientStatus(resp.StatusCode); failure != "" {
+			return claudeVaultReply{}, failure
+		}
+	}
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Encoding") != "" {
 		return claudeVaultReply{}, nativeOAuthError{400, "invalid_grant"}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, claudeVaultMaxBody+1))
-	if err != nil || len(data) > claudeVaultMaxBody {
+	if err != nil {
+		if googleRefresh {
+			return claudeVaultReply{}, nativeoauth.Network
+		}
+		return claudeVaultReply{}, nativeOAuthError{502, "login_required"}
+	}
+	if len(data) > claudeVaultMaxBody {
 		return claudeVaultReply{}, nativeOAuthError{502, "login_required"}
 	}
 	reply, err := provider.parseVaultReply(data, previous)
@@ -105,79 +120,6 @@ func claudeVaultError(w http.ResponseWriter, status int, code string) {
 	jsonReply(w, status, map[string]string{"error": code, "error_description": "Native subscription login required; sign in again."})
 }
 
-type claudeVaultPayload struct {
-	body        []byte
-	contentType string
-	object      map[string]json.RawMessage
-	form        url.Values
-}
-
-func parseClaudeVaultPayload(contentType string, body []byte) (claudeVaultPayload, error) {
-	p := claudeVaultPayload{body: body}
-	media, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return p, errClaudeVaultLogin
-	}
-	p.contentType = media
-	switch media {
-	case "application/json":
-		// Reject duplicate top-level keys, rather than forwarding a credential that
-		// the issuer could interpret differently from the one fenced in this process.
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		token, e := decoder.Token()
-		if e != nil || token != json.Delim('{') {
-			return p, errClaudeVaultLogin
-		}
-		p.object = map[string]json.RawMessage{}
-		for decoder.More() {
-			key, e := decoder.Token()
-			if e != nil {
-				return p, errClaudeVaultLogin
-			}
-			name, ok := key.(string)
-			if !ok {
-				return p, errClaudeVaultLogin
-			}
-			if _, exists := p.object[name]; exists {
-				return p, errClaudeVaultLogin
-			}
-			var value json.RawMessage
-			if decoder.Decode(&value) != nil {
-				return p, errClaudeVaultLogin
-			}
-			p.object[name] = value
-		}
-		if _, e = decoder.Token(); e != nil {
-			return p, errClaudeVaultLogin
-		}
-		if decoder.Decode(new(any)) != io.EOF {
-			return p, errClaudeVaultLogin
-		}
-	case "application/x-www-form-urlencoded":
-		p.form, err = url.ParseQuery(string(body))
-		if err != nil {
-			return p, errClaudeVaultLogin
-		}
-		for _, values := range p.form {
-			if len(values) != 1 {
-				return p, errClaudeVaultLogin
-			}
-		}
-	default:
-		return p, errClaudeVaultLogin
-	}
-	return p, nil
-}
-func (p claudeVaultPayload) value(key string) string {
-	if p.form != nil {
-		return p.form.Get(key)
-	}
-	var v string
-	if json.Unmarshal(p.object[key], &v) != nil {
-		return ""
-	}
-	return v
-}
 func parseClaudeVaultReply(data []byte) (claudeVaultReply, error) {
 	return parseClaudeVaultReplyForRefresh(data, nil)
 }

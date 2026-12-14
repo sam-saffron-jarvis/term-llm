@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/nativeoauth"
 )
 
 // Bootstrap returns only a scoped alias. The operator's one-time grant gets
@@ -38,17 +40,17 @@ func validClaudeSharedAlias(key [32]byte, a accountRecord, scope claudeForwardSc
 	return a.claudeShared() && hmac.Equal([]byte(claudeSharedAlias(key, a, scope, prefix)), []byte(scope.access))
 }
 
-func (s *Service) claudeSharedOAuth(w http.ResponseWriter, r *http.Request, tunnel *claudeNativeTunnel, scope claudeForwardScope, payload claudeVaultPayload) {
+func (s *Service) claudeSharedOAuth(w http.ResponseWriter, r *http.Request, tunnel *claudeNativeTunnel, scope claudeForwardScope, payload nativeoauth.Payload) {
 	key := tunnel.forwarder.ca.vaultKey
 	provider := scope.nativeProvider()
 	ctx, cancel := context.WithTimeout(r.Context(), claudeVaultOAuthTimeout)
 	defer cancel()
 	var reply claudeVaultReply
 	var err error
-	switch payload.value("grant_type") {
+	switch payload.Value("grant_type") {
 	case "authorization_code":
-		if payload.value("code") == "" || payload.value("code_verifier") == "" || payload.value("redirect_uri") == "" || payload.value("refresh_token") != "" ||
-			(provider == agyProxyProvider && !validClaudeVaultToken(payload.value("client_secret"))) {
+		if payload.Value("code") == "" || payload.Value("code_verifier") == "" || payload.Value("redirect_uri") == "" || payload.Value("refresh_token") != "" ||
+			(provider == agyProxyProvider && !validClaudeVaultToken(payload.Value("client_secret"))) {
 			claudeVaultError(w, 400, "invalid_request")
 			return
 		}
@@ -57,7 +59,7 @@ func (s *Service) claudeSharedOAuth(w http.ResponseWriter, r *http.Request, tunn
 		// The interactive operator may keep the profile created by native login
 		// open. Its local refresh only renews the alias lifetime, never forces
 		// a provider rotation (nor allows workers to set scopes or expiry).
-		scope.access = payload.value("refresh_token")
+		scope.access = payload.Value("refresh_token")
 		reply, err = s.claudeSharedLocalRefresh(ctx, key, scope)
 	default:
 		err = nativeOAuthError{400, "unsupported_grant_type"}
@@ -69,7 +71,7 @@ func (s *Service) claudeSharedOAuth(w http.ResponseWriter, r *http.Request, tunn
 	jsonReply(w, 200, reply)
 }
 
-func (s *Service) connectClaudeShared(ctx context.Context, key [32]byte, scope claudeForwardScope, payload claudeVaultPayload) (claudeVaultReply, error) {
+func (s *Service) connectClaudeShared(ctx context.Context, key [32]byte, scope claudeForwardScope, payload nativeoauth.Payload) (claudeVaultReply, error) {
 	// Do not let an ordinary caller contend for the per-account issuer lock.
 	if !claudeSharedEnrollmentActive(ctx, s.store.db, scope) {
 		return claudeVaultReply{}, nativeOAuthError{403, "operator_login_required"}
@@ -83,7 +85,7 @@ func (s *Service) connectClaudeShared(ctx context.Context, key [32]byte, scope c
 	if err != nil || !a.claudeShared() || a.identityVersion != scope.identity || s.store.reserveClaudeSharedEnrollment(ctx, scope) != nil {
 		return claudeVaultReply{}, nativeOAuthError{403, "operator_login_required"}
 	}
-	reply, err := s.exchangeNativeOAuth(ctx, scope.nativeProvider(), payload.contentType, payload.body, nil)
+	reply, err := s.exchangeNativeOAuth(ctx, scope.nativeProvider(), payload.ContentType, payload.Body, nil)
 	if err != nil {
 		return reply, err
 	}
@@ -93,7 +95,7 @@ func (s *Service) connectClaudeShared(ctx context.Context, key [32]byte, scope c
 	next.refresh = accountRefreshState{}
 	clientSecret := ""
 	if scope.nativeProvider() == agyProxyProvider {
-		clientSecret = payload.value("client_secret")
+		clientSecret = payload.Value("client_secret")
 	}
 	if err = sealNativeAccount(key, &next, reply, clientSecret); err != nil {
 		return claudeVaultReply{}, err
@@ -227,7 +229,7 @@ func (s *Service) boundNativeAccess(ctx context.Context, key [32]byte, account s
 	if rejected == 0 && a.refresh.RejectedGeneration != a.Generation && a.ExpiresAt > now.Add(time.Minute).Unix() {
 		return a, secret.Access, nil
 	}
-	if a.refresh.LastSuccess > now.Add(-time.Minute).UnixMilli() {
+	if a.refresh.RetryAfter > now.UnixMilli() || a.refresh.LastSuccess > now.Add(-time.Minute).UnixMilli() {
 		if rejected != 0 && a.refresh.RejectedGeneration != a.Generation {
 			next := a
 			next.refresh.RejectedGeneration = a.Generation
@@ -240,26 +242,44 @@ func (s *Service) boundNativeAccess(ctx context.Context, key [32]byte, account s
 		}
 		return a, "", errAccountRefreshLimited
 	}
+	if rejected != 0 && a.Kind == agyProxyProvider.kind {
+		a.refresh.RejectedGeneration = a.Generation
+	}
 	return s.rotateClaudeShared(ctx, key, a, secret)
 }
 
 func (s *Service) rotateClaudeShared(ctx context.Context, key [32]byte, a accountRecord, secret claudeVaultPrivate) (accountRecord, string, error) {
 	fence := a
 	fence.State = "refreshing"
+	provider := nativeProviderForKind(a.Kind)
+	// Google installed-app refresh tokens are reusable. Persist the cooldown and
+	// any 401 rejection before sending, even if the proxy exits mid-exchange.
+	if provider == agyProxyProvider {
+		// An interrupted exchange has no confirmed outcome. Allow a later
+		// refresh, never fallback to the old access token after restart.
+		fence.refresh.RejectedGeneration = a.Generation
+		fence.refresh.Failure = "interrupted"
+		fence.deferRefresh(time.Now())
+	}
 	if err := s.store.changeClaudeSharedAccount(ctx, a, fence); err != nil {
 		return a, "", errAccountUnavailable
 	}
 	// A rotating credential may be consumed even if a worker disconnects. Fence
-	// before sending; any ambiguous outcome remains non-replayable on restart.
+	// before sending; Claude must never replay an ambiguous exchange on restart.
 	own, cancel := context.WithTimeout(context.WithoutCancel(ctx), claudeVaultOAuthTimeout)
 	defer cancel()
-	provider := nativeProviderForKind(a.Kind)
 	contentType, body := nativeRefreshRequest(provider, secret)
 	reply, err := s.exchangeNativeOAuth(own, provider, contentType, body, &claudeVaultRecord{state: "ready", private: secret})
 	commit, finish := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer finish()
 	if err != nil {
+		if failure, ok := err.(nativeoauth.Failure); ok && provider == agyProxyProvider {
+			return s.deferGoogleRefresh(commit, a, fence, secret, failure)
+		}
 		failed := fence
+		if provider == agyProxyProvider {
+			failed.refresh = accountRefreshState{Failure: "login_required"}
+		}
 		failed.State, failed.claudeSharedCipher, failed.ExpiresAt = "needs_login", nil, 0
 		failed.Updated = time.Now().UnixMilli()
 		s.mu.Lock()
@@ -271,7 +291,7 @@ func (s *Service) rotateClaudeShared(ctx context.Context, key [32]byte, a accoun
 	}
 	next := a
 	next.Generation++
-	next.refresh.LastSuccess = time.Now().UnixMilli()
+	next.refresh = accountRefreshState{LastSuccess: time.Now().UnixMilli()}
 	if err := sealNativeAccount(key, &next, reply, secret.ClientSecret); err != nil || s.store.changeClaudeSharedAccount(commit, fence, next) != nil {
 		return a, "", errAccountUnavailable
 	}
@@ -289,4 +309,18 @@ func nativeRefreshRequest(provider *nativeProxyProvider, secret claudeVaultPriva
 	}
 	body, _ := json.Marshal(map[string]string{"grant_type": "refresh_token", "client_id": provider.clientID, "refresh_token": secret.Refresh})
 	return "application/json", body
+}
+
+func (s *Service) deferGoogleRefresh(ctx context.Context, a, fence accountRecord, secret claudeVaultPrivate, failure nativeoauth.Failure) (accountRecord, string, error) {
+	next := a
+	next.refresh.Failure = string(failure)
+	next.deferRefresh(time.Now())
+	if s.store.changeClaudeSharedAccount(ctx, fence, next) != nil {
+		return a, "", errAccountUnavailable
+	}
+	// Only proactive refresh can fall back. Never send expired or rejected access.
+	if next.refresh.RejectedGeneration != next.Generation && next.ExpiresAt > time.Now().Unix() {
+		return next, secret.Access, nil
+	}
+	return next, "", errAccountRefreshLimited
 }

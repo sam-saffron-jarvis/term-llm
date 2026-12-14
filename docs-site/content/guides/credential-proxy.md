@@ -582,14 +582,15 @@ loopback for the MCP bridge and outbound connections to the upstream port on
 **any host** (a port rule, not a host allowlist). On Linux you can also run
 `term-llm proxy run agy` to start a standalone native worker.
 
-The launcher isolates native credential state from normal `agy` use. The proxy
-handles the operator’s OAuth exchange and refresh through its provider-scoped
-tunnel: real Google OAuth tokens stay in the proxy vault, while the client
-receives opaque tokens bound to its grant, route and account slot. The tunnel is limited to the personal
-service, token exchange on `oauth2.googleapis.com`, and the specific user-info
-endpoint `GET /oauth2/v2/userinfo` on `www.googleapis.com`. It does not proxy
-arbitrary Google APIs or browser traffic. See [Forwarding behavior](#forwarding-behavior) for the worker
-isolation requirements.
+The launcher isolates credentials from normal `agy` use. Google tokens stay in
+the proxy vault; client aliases bind to grant, route and account slot. The
+[isolated tunnel](#forwarding-behavior) permits only the personal service,
+`oauth2.googleapis.com` token exchange and `GET /oauth2/v2/userinfo` on
+`www.googleapis.com`.
+
+After network errors or HTTP 408/429/5xx, the proxy retries refresh on demand
+with exponential backoff (5 seconds to 2 minutes). Providers shows the failure
+and retry time. Rejected grants require operator sign-in.
 
 Before each bound ACP, usage, models or cleanup process starts, the scoped
 worker HOME is reseeded with a proxy-issued placeholder, not a real Google
