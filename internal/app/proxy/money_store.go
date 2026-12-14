@@ -108,7 +108,7 @@ func (s *store) finishRequestAndMoney(ctx context.Context, rec Record, data []by
 }
 
 func ledgerPair(rec Record, data []byte, money string) ledger.Pair {
-	return ledger.Pair{ID: rec.ID, Started: rec.Started, CallerID: rec.CallerID, Route: rec.Route, Method: rec.Method, Path: rec.Path, Outcome: rec.Outcome, Data: string(data), Money: money}
+	return ledger.Pair{Seq: rec.Seq, ID: rec.ID, Started: rec.Started, CallerID: rec.CallerID, Route: rec.Route, Method: rec.Method, Path: rec.Path, Outcome: rec.Outcome, Data: string(data), Money: money}
 }
 
 // pendingRequestMoney is also the admission hook: the server should attach this

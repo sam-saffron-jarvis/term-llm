@@ -75,7 +75,8 @@ func openStore(dir string, fileConfig ...*Config) (*store, error) {
 	if err != nil {
 		return nil, errors.Join(err, s.close())
 	}
-	s.readDB.SetMaxOpenConns(2)
+	s.readDB.SetMaxOpenConns(8)
+	s.readDB.SetMaxIdleConns(8)
 	if err = s.prepareStatements(); err != nil {
 		return nil, err
 	}

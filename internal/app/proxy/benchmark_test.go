@@ -21,6 +21,8 @@ import (
 func BenchmarkForward(b *testing.B) {
 	const delta = `data: {"type":"response.output_text.delta","delta":"hello there","output_index":0,"content_index":0}` + "\n\n"
 	const terminal = `data: {"type":"response.completed","response":{"id":"r1","model":"fixture","usage":{"input_tokens":120,"output_tokens":256}}}` + "\n\n"
+	const chatDelta = `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1700000000,"model":"fixture","choices":[{"index":0,"delta":{"content":"hello "},"finish_reason":null}]}` + "\n\n"
+	const chatTerminal = `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1700000000,"model":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":25,"completion_tokens":256,"total_tokens":281}}` + "\n\n" + "data: [DONE]\n\n"
 	for _, fixture := range []struct {
 		name, content, path, usage string
 		body                       []byte
@@ -30,6 +32,7 @@ func BenchmarkForward(b *testing.B) {
 		{"Binary", "application/octet-stream", "/opaque", "", bytes.Repeat([]byte{0, 1, 255, 42}, 16<<10)},
 		{"Models512K", "application/json", "/v1/models", "auto", []byte(`{"data":[{"id":"demo","description":"` + strings.Repeat("x", 512<<10) + `"}]}`)},
 		{"ResponseSSE256", "text/event-stream", "/v1/responses", "auto", []byte(strings.Repeat(delta, 256) + terminal)},
+		{"ChatSSE256", "text/event-stream", "/v1/chat/completions", "auto", []byte(strings.Repeat(chatDelta, 256) + chatTerminal)},
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -194,4 +197,30 @@ func BenchmarkAuditedShortChat(b *testing.B) {
 			b.ReportMetric(float64(writeAfter.WaitCount-writeBefore.WaitCount+readAfter.WaitCount-readBefore.WaitCount)/float64(b.N), "db-waits/op")
 		})
 	}
+}
+
+func BenchmarkAuthorizeRoute(b *testing.B) {
+	s := testService(b)
+	r := route("fixture", "/fixture/", "http://127.0.0.1:9999/v1", "X-Local", "fixture-key")
+	configure(b, s, Config{Routes: []Route{r}}, map[string]material{"fixture-key": {Value: "fixture-secret"}})
+	token := caller(b, s, r.Name)
+	ar := s.snap.routes[0]
+	b.Run("c=1", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, _, err := s.store.authorizeRoute(token, ar); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("parallel", func(b *testing.B) {
+		b.ReportAllocs()
+		b.RunParallel(func(pb *testing.PB) {
+			for pb.Next() {
+				if _, _, err := s.store.authorizeRoute(token, ar); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	})
 }

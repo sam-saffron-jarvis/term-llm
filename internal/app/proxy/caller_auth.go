@@ -28,6 +28,10 @@ func (s *store) authorize(token string, r activeRoute) (Caller, error) {
 
 func (s *store) authorizeRoute(token string, r activeRoute) (Caller, grantscope.Values, error) {
 	hash, tag := callerTokenHash(token)
+	return s.authorizeRouteHashed(hash, tag, r)
+}
+
+func (s *store) authorizeRouteHashed(hash, tag string, r activeRoute) (Caller, grantscope.Values, error) {
 	caller := Caller{Tag: tag}
 	var raw string
 	err := s.authorizeStmt.QueryRow(hash, r.Name, r.authority).Scan(&caller.ID, &caller.Name, &raw)

@@ -59,6 +59,7 @@ type Service struct {
 	snap              *snapshot
 	opts              Options
 	adminHash         string
+	adminHashBytes    []byte
 	passkey           *proxyPasskeys
 	transport         *http.Transport
 	copyBuffers       *copybuf.Pool
@@ -134,7 +135,7 @@ func Open(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("load proxy admin API keys: %w", err), st.close())
 	}
-	s := &Service{store: st, opts: opts, adminHash: adminHash, copyBuffers: copybuf.New(opts.MaxConcurrent), slots: make(chan struct{}, opts.MaxConcurrent), sessions: map[string]session{}, adminKeyUses: adminKeyRegistry{uses: keyUses}}
+	s := &Service{store: st, opts: opts, adminHash: adminHash, adminHashBytes: []byte(adminHash), copyBuffers: copybuf.New(opts.MaxConcurrent), slots: make(chan struct{}, opts.MaxConcurrent), sessions: map[string]session{}, adminKeyUses: adminKeyRegistry{uses: keyUses}}
 	s.transport = &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext, DisableCompression: true, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: opts.MaxConcurrent, MaxResponseHeaderBytes: 1 << 20}
 	s.payloadDebug, err = openPayloadDebugger(opts)
 	if err != nil {
@@ -337,12 +338,17 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := callerCredential(r.Header, route.CallerAuth.Header, route.CallerAuth.Prefix)
-	if token == "" || subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(s.adminHash)) == 1 {
+	tokenHash, tokenTag := callerTokenHash(token)
+	adminCandidate := tokenHash
+	if tokenTag != "" {
+		adminCandidate = hashToken(token)
+	}
+	if token == "" || subtle.ConstantTimeCompare([]byte(adminCandidate), s.adminHashBytes) == 1 {
 		s.mu.RUnlock()
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	caller, values, err := s.store.authorizeRoute(token, *route)
+	caller, values, err := s.store.authorizeRouteHashed(tokenHash, tokenTag, *route)
 	if err != nil {
 		s.mu.RUnlock()
 		http.Error(w, "unauthorized or route not granted", 401)
@@ -430,6 +436,9 @@ func (s *Service) finishRefusal(w http.ResponseWriter, ar activeRoute, rec *Reco
 }
 
 func (s *Service) redactPath(path, token string, snap *snapshot) string {
+	if path == "" {
+		return ""
+	}
 	decoded, _ := url.PathUnescape(path)
 	for _, value := range []string{token, distinctCallerSecret(token)} {
 		if value != "" {

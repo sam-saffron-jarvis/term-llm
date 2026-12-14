@@ -205,7 +205,7 @@ func assertStoreResourcesClosed(t *testing.T, s *store) {
 	if n := s.db.Stats().OpenConnections; n != 0 {
 		t.Fatalf("closed database retained %d connections", n)
 	}
-	for name, stmt := range map[string]*sql.Stmt{"authorization": s.authorizeStmt, "stream authorization": s.streamGrantStmt, "settings": s.settingsStmt, "start": s.startStmt, "finish": s.finishStmt, "money history": s.moneyStmt} {
+	for name, stmt := range map[string]*sql.Stmt{"authorization": s.authorizeStmt, "stream authorization": s.streamGrantStmt, "settings": s.settingsStmt, "start": s.startStmt, "finish": s.finishStmt, "finish by sequence": s.finishBySeqStmt, "money history": s.moneyStmt} {
 		if stmt == nil {
 			continue
 		}
@@ -280,5 +280,38 @@ func TestProxyReadersFollowCommittedWAL(t *testing.T) {
 	}
 	if _, err = st.authorize(token, s.snap.routes[0]); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("revoked grant: %v", err)
+	}
+}
+
+func TestExternalDBRevocationIsImmediatelyObserved(t *testing.T) {
+	s := testService(t)
+	r := route("r", "/r/", "https://example.test/base/", "X-Local", "key")
+	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, r.Upstream, "real")})
+	c, token, err := s.store.createCaller("external", []string{"r"}, s.snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Warm multiple readDB connections before an external connection revokes the caller.
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
+				t.Errorf("initial authorize: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	extDB, err := sql.Open("sqlite", filepath.Join(s.opts.StateDir, "proxy.db")+"?_pragma=busy_timeout(3000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extDB.Close()
+	if _, err := extDB.Exec("UPDATE callers SET revoked=1 WHERE id=?", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 16 {
+		if _, err := s.store.authorize(token, s.snap.routes[0]); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("expected immediate denial after external DB revocation, got %v", err)
+		}
 	}
 }

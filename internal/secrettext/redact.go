@@ -113,9 +113,12 @@ var numericUser = regexp.MustCompile(`^\d+:\d+$`)
 // Redact unions matches from every detector against ORIGINAL text. Matched
 // spans alone are replaced, once; no replacement can hide another rule's context.
 func (r *Redactor) Redact(text string) (string, []string) {
+	if text == "" {
+		return "", nil
+	}
 	var spans []span
 	var hits []string
-	seen := map[string]bool{}
+	var seen map[string]bool
 	for _, d := range r.detectors {
 		for _, m := range d.re.FindAllStringSubmatchIndex(text, -1) {
 			for _, group := range d.groups {
@@ -129,6 +132,9 @@ func (r *Redactor) Redact(text string) (string, []string) {
 				}
 				spans = append(spans, span{a, b})
 				if !seen[d.Name] {
+					if seen == nil {
+						seen = map[string]bool{}
+					}
 					hits = append(hits, d.Name)
 					seen[d.Name] = true
 				}

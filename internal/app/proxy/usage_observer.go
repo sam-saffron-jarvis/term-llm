@@ -101,12 +101,14 @@ func (b *usageObserverBody) feed(data []byte) {
 	}()
 	b.tap.Feed(data)
 }
-func unknownUsage() usagetap.Usage { return usagetap.New("", usagetap.JSON).Finish(false) }
+
+var unknownUsageValue = usagetap.New("", usagetap.JSON).Finish(false)
+
 func (b *usageObserverBody) finish() (u usagetap.Usage) {
-	u = unknownUsage()
+	u = unknownUsageValue
 	defer func() {
 		if recover() != nil {
-			u = unknownUsage()
+			u = unknownUsageValue
 		}
 	}()
 	if !b.disabled {

@@ -39,7 +39,12 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return st
 	}
-	s := &fixture{Writer: New(db, prep("INSERT INTO requests(id,started,caller,route,method,path,outcome,data) VALUES(?,?,?,?,?,?,?,?)"), prep("UPDATE requests SET outcome=?,data=? WHERE id=?"), prep("INSERT INTO money_history VALUES(?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET data=excluded.data"))}
+	s := &fixture{Writer: New(db,
+		prep("INSERT INTO requests(id,started,caller,route,method,path,outcome,data) VALUES(?,?,?,?,?,?,?,?)"),
+		prep("UPDATE requests SET outcome=?,data=? WHERE id=?"),
+		prep("UPDATE requests SET outcome=?,data=? WHERE seq=? AND id=?"),
+		prep("INSERT INTO money_history VALUES(?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET data=excluded.data"),
+	)}
 	t.Cleanup(func() { s.close() })
 	return s
 }
@@ -229,5 +234,44 @@ func TestLedgerClaimedMiddleCanceled(t *testing.T) {
 	}
 	if batch[0].seq <= 0 || batch[2].seq <= batch[0].seq || count(t, s, "SELECT count(*) FROM requests JOIN money_history ON request_id=id WHERE id IN ('first','last')") != 2 || count(t, s, "SELECT count(*) FROM requests WHERE id='middle'") != 0 || count(t, s, "SELECT count(*) FROM money_history WHERE request_id='middle'") != 0 {
 		t.Fatal("canceled middle operation corrupted batch")
+	}
+}
+
+func TestLedgerFinishBySeqAndFallback(t *testing.T) {
+	s := newFixture(t)
+	ctx := t.Context()
+	first := record{Pair: Pair{ID: "by-seq", Path: "/v1/chat/completions"}}
+	if err := s.start(ctx, &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Seq <= 0 {
+		t.Fatalf("expected positive seq, got %d", first.Seq)
+	}
+	// Wrong seq with valid ID must fail closed instead of updating an unexpected row.
+	mismatch := first.Pair
+	mismatch.Seq = first.Seq + 999
+	mismatch.Outcome = "complete"
+	if err := s.Finish(ctx, mismatch); err == nil {
+		t.Fatal("expected finish with mismatched seq to fail")
+	}
+	// Matching seq + ID commits via finishBySeqStmt.
+	first.Pair.Seq = first.Seq
+	first.Pair.Outcome = "complete"
+	first.Pair.Data = `{"ok":true}`
+	if err := s.Finish(ctx, first.Pair); err != nil {
+		t.Fatal(err)
+	}
+	// Zero seq falls back to finishStmt (WHERE id=?).
+	second := record{Pair: Pair{ID: "by-id", Path: "/v1/messages"}}
+	if err := s.start(ctx, &second); err != nil {
+		t.Fatal(err)
+	}
+	second.Pair.Seq = 0
+	second.Pair.Outcome = "complete"
+	if err := s.Finish(ctx, second.Pair); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, s, "SELECT count(*) FROM requests WHERE outcome='complete'") != 2 {
+		t.Fatal("expected both terminal writes to commit")
 	}
 }

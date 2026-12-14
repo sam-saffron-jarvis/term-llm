@@ -2,6 +2,7 @@ package usagetap
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"strings"
 )
@@ -101,6 +102,8 @@ type Parser struct {
 	transportComplete                      bool
 	venice                                 *veniceCharge
 	copilot                                *copilotCharge
+	jsReader                               bytes.Reader
+	jsDec                                  *jsontext.Decoder
 }
 
 func emptyUsage() Usage {
@@ -294,7 +297,10 @@ func (p *Parser) resetEvent() {
 func (p *Parser) dispatch() {
 	data := bytes.TrimSpace(p.event)
 	if !p.skip && len(data) > 0 {
-		if p.protocol != Responses || p.wsStarts != nil || !ordinaryResponseEvent(data) {
+		switch {
+		case p.protocol == Responses && p.wsStarts == nil && ordinaryResponseEvent(data):
+		case p.tryOrdinaryChatCompletionEvent(data):
+		default:
 			p.FeedEvent(p.event)
 		}
 	}
@@ -370,6 +376,8 @@ func (p *Parser) Finish(complete bool) Usage {
 	}
 	p.buf = nil
 	p.event = nil
+	p.jsDec = nil
+	p.jsReader.Reset(nil)
 	p.transportComplete = complete
 	p.finished = true
 	return p.Snapshot()

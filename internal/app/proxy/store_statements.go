@@ -18,6 +18,7 @@ type store struct {
 	authorizeStmt                 *sql.Stmt
 	startStmt                     *sql.Stmt
 	finishStmt                    *sql.Stmt
+	finishBySeqStmt               *sql.Stmt
 	moneyStmt                     *sql.Stmt
 	ledger                        *ledger.Writer
 	closeOnce                     sync.Once
@@ -44,6 +45,7 @@ func (s *store) prepareStatements() error {
 		{read, "stream authorization", "SELECT c.id FROM callers c JOIN grants g ON c.id=g.caller WHERE c.id=? AND c.revoked=0 AND g.route=? AND g.authority=?", &s.streamGrantStmt},
 		{s.db, "request start", "INSERT INTO requests(id,started,caller,route,method,path,outcome,data) VALUES(?,?,?,?,?,?,?,?)", &s.startStmt},
 		{s.db, "request finish", "UPDATE requests SET outcome=?,data=? WHERE id=?", &s.finishStmt},
+		{s.db, "request finish by sequence", "UPDATE requests SET outcome=?,data=? WHERE seq=? AND id=?", &s.finishBySeqStmt},
 		{s.db, "money history", "INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?) ON CONFLICT(request_id) DO UPDATE SET data=excluded.data", &s.moneyStmt},
 	} {
 		stmt, err := item.pool.Prepare(item.query)
@@ -52,7 +54,7 @@ func (s *store) prepareStatements() error {
 		}
 		*item.dest = stmt
 	}
-	s.ledger = ledger.New(s.db, s.startStmt, s.finishStmt, s.moneyStmt)
+	s.ledger = ledger.New(s.db, s.startStmt, s.finishStmt, s.finishBySeqStmt, s.moneyStmt)
 	return nil
 }
 
@@ -73,6 +75,7 @@ func (s *store) close() error {
 			{"stream authorization", s.streamGrantStmt},
 			{"request start", s.startStmt},
 			{"request finish", s.finishStmt},
+			{"request finish by sequence", s.finishBySeqStmt},
 			{"money history", s.moneyStmt},
 		} {
 			if item.stmt != nil {
