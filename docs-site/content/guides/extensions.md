@@ -375,7 +375,7 @@ One server owns each database under `$XDG_DATA_HOME/term-llm/extension-data/<sto
 
 Open the current web URL with **`?safe-mode=1`**, preferably in a fresh tab if JavaScript has frozen the original page. Safe mode skips all extension CSS and JS. It stays on for that tab until you explicitly exit it, including across session navigation.
 
-The stock settings panel remains available for repair or disabling extensions. Saving configuration does not exit safe mode automatically. To disable extensions for the whole process, restart with `--disable-extensions` or remove the enabled list from config.
+The stock settings panel remains available for repair or disabling extensions. Saving configuration does not exit safe mode automatically. To disable extensions for the whole process, restart with `--disable-extensions`. To disable them through configuration, set `enabled: []` in the active extension directory’s `extensions.yaml` and restart without the `--extensions` flag.
 
 **Extensions are trusted application code, not sandboxed widgets.** They can read displayed conversations and act with the browser's authenticated access. Safe mode recovers UI breakage; it does not undo network requests, data disclosure or malicious persistent changes. Only enable code you trust.
 
