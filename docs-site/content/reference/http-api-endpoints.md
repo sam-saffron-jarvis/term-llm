@@ -38,9 +38,11 @@ search:
   same-named **native inference** `providers.<name>.base_url`, then the original public
   default. Only registered native inference types share roots: Flux, ElevenLabs,
   Jina and Voyage use their feature knobs and defaults, not dummy chat entries.
-  Provider entries of another type are not reused. Venice embeddings retain
-  their existing `providers.venice` root and credentials rather than a separate
-  `embed.venice` block.
+  Provider entries of another type are not reused. Venice embeddings can override
+  the API root, key and headers with `embed.venice.base_url`, `embed.venice.api_key`
+  and `embed.venice.headers`. Without a root override, the native `providers.venice`
+  connection can supply the root, key and headers. A different custom embedding
+  root does not inherit the native key or headers.
   Ollama embeddings retain their pre-existing independent
   `embed.ollama.base_url` and local default; they do not inherit the inference
   root or `OLLAMA_HOST`. Video retains its
@@ -131,7 +133,7 @@ certification. Existing provider tests continue to cover protocol features.
 | Venice video quote / queue / retrieve / complete | `image.venice.base_url` (shared media settings) | Offline lifecycle fixtures; retrieve never deletes. Opt-in complete follows durable local save. No live-provider certification. |
 | OpenAI embeddings | `embed.openai.base_url`; `/embeddings` | Shared endpoint existed; feature override and factory success/precedence tests added. |
 | ChatGPT OAuth embeddings | `embed.chatgpt.base_url`; `/embeddings` | Changed dedicated override, isolated from Platform environment settings and Codex root; OAuth embedding tests. |
-| Venice embeddings | `providers.venice.base_url`; `/embeddings` | Existing constructor supported root, factory normalization hardened; embedding factory success test. |
+| Venice embeddings | `embed.venice.base_url`, then native `providers.venice.base_url`; `/embeddings` | `TestVeniceEmbeddingOverrideUsesOnlyItsOwnKeyAndHeaders` verifies separate routing and credentials. |
 | Gemini embeddings | `embed.gemini.base_url`; `/models/MODEL:batchEmbedContents` | Changed; embedding factory success test. |
 | Jina / Voyage embeddings | `embed.jina.base_url`, `embed.voyage.base_url`; `/embeddings` | Changed; embedding factory success tests. |
 | Ollama embeddings | `embed.ollama.base_url`; `/api/embed` | Existing independent lazy endpoint and local default; normalize trailing slash. Factory success test; explicit inference root does not silently change embedding destination. |
