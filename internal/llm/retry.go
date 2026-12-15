@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"math/rand"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -544,8 +545,28 @@ func isRetryable(err error) bool {
 		return true
 	}
 
-	errStr := strings.ToLower(err.Error())
+	// Pre-header HTTP transport EOFs (e.g. dropped keep-alive connection or
+	// truncated response headers on POST /chat/completions) are transient;
+	// bare or non-transport EOFs must not be retried.
+	if isRetryableTransportEOF(err) {
+		return true
+	}
 
+	return isRetryableErrorMessage(strings.ToLower(err.Error()))
+}
+
+func isRetryableTransportEOF(err error) bool {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) || urlErr == nil {
+		return false
+	}
+	if urlErr.Op == "" || strings.EqualFold(urlErr.Op, "parse") {
+		return false
+	}
+	return errors.Is(urlErr.Err, io.EOF) || errors.Is(urlErr.Err, io.ErrUnexpectedEOF)
+}
+
+func isRetryableErrorMessage(errStr string) bool {
 	// HTTP status codes and rate limit messages
 	if strings.Contains(errStr, "429") ||
 		strings.Contains(errStr, "rate limit") ||
