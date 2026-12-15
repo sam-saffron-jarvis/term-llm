@@ -193,9 +193,11 @@ func RetryAttemptLabel(attempt, max int) string {
 	return fmt.Sprintf("attempt %d", attempt)
 }
 
-// FormatRetryStatus returns a consistent retry status string for CLI/TUI
-// surfaces. precision controls the wait seconds decimal places; suffix is often
-// "..." for live terminal status messages.
+// FormatRetryStatus returns a consistent, cause-neutral retry status string for
+// CLI/TUI surfaces (retries cover rate limits, transient server errors, and
+// transport drops). Empty label defaults to "Retrying". precision controls the
+// wait seconds decimal places; suffix is often "..." for live terminal status
+// messages.
 func FormatRetryStatus(label string, attempt, max int, waitSecs float64, precision int, suffix string) string {
 	if label == "" {
 		label = "Retrying"

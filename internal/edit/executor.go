@@ -91,7 +91,7 @@ type ExecutorConfig struct {
 	// Provides full context for diagnostics.
 	OnRetry func(diag RetryDiagnostic)
 
-	// OnAPIRetry is called when the API returns a rate limit error and will be retried.
+	// OnAPIRetry is called when a transient API error will be retried.
 	OnAPIRetry func(attempt, maxAttempts int, waitSecs float64)
 
 	// Debug enables debug output.

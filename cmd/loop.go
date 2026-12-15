@@ -545,7 +545,7 @@ func runLoopIteration(ctx context.Context, engine *engine.Engine, req core.Reque
 			}
 
 		case core.EventRetry:
-			fmt.Fprintf(stderr, "  %s\n", ui.FormatRetryStatus("Rate limited", event.RetryAttempt, event.RetryMaxAttempts, event.RetryWaitSecs, 0, "..."))
+			fmt.Fprintf(stderr, "  %s\n", ui.FormatRetryStatus("Retrying", event.RetryAttempt, event.RetryMaxAttempts, event.RetryWaitSecs, 0, "..."))
 
 		case core.EventError:
 			if event.Err != nil {

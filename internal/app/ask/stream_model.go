@@ -57,7 +57,7 @@ type askStreamModel struct {
 	done bool // True when streaming is complete (prevents spinner from showing)
 
 	// Status display
-	retryStatus string    // Retry status (e.g., "Rate limited (2/5), waiting 5s...")
+	retryStatus string    // Retry status (e.g., "Retrying (2/5), waiting 5s...")
 	startTime   time.Time // For elapsed time display
 	totalTokens int       // Total tokens (input + output) used
 	phase       string    // Current engine phase (Thinking, Searching, etc.)
@@ -564,7 +564,7 @@ func (m askStreamModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.tickEvery()
 
 	case askRetryMsg:
-		m.retryStatus = ui.FormatRetryStatus("Rate limited", msg.Attempt, msg.MaxAttempts, msg.WaitSecs, 0, "...")
+		m.retryStatus = ui.FormatRetryStatus("Retrying", msg.Attempt, msg.MaxAttempts, msg.WaitSecs, 0, "...")
 		return m, m.tickEvery()
 
 	case askPhaseMsg:

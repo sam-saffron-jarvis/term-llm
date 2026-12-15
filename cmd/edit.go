@@ -411,8 +411,8 @@ func runStreamEdit(ctx context.Context, cfg *config.Config, provider core.Provid
 			}
 		},
 		OnAPIRetry: func(attempt, maxAttempts int, waitSecs float64) {
-			// Send rate limit retry progress to spinner
-			msg := fmt.Sprintf("⏳ Rate limited, retrying (%d/%d) in %.0fs...", attempt+1, maxAttempts, waitSecs)
+			// Send API retry progress to spinner
+			msg := "⏳ " + ui.FormatRetryStatus("Retrying", attempt, maxAttempts, waitSecs, 0, "...")
 			select {
 			case progressCh <- ui.ProgressUpdate{Milestone: msg}:
 			default:

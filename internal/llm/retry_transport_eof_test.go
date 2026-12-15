@@ -52,9 +52,15 @@ func TestIsRetryable_TransportEOF(t *testing.T) {
 func TestRetryProvider_OpenAICompatTransportEOF(t *testing.T) {
 	hijackClose := func(t *testing.T, w http.ResponseWriter, raw string) {
 		t.Helper()
-		conn, buf, err := w.(http.Hijacker).Hijack()
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Errorf("ResponseWriter %T does not implement http.Hijacker", w)
+			return
+		}
+		conn, buf, err := hj.Hijack()
 		if err != nil {
-			t.Fatalf("hijack: %v", err)
+			t.Errorf("hijack: %v", err)
+			return
 		}
 		if raw != "" {
 			_, _ = buf.WriteString(raw)

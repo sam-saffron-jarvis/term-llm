@@ -259,3 +259,17 @@ func TestStreamPlainTextSanitizesTerminalControls(t *testing.T) {
 		t.Fatalf("plain output = %q", output)
 	}
 }
+
+func TestStreamPlainText_RetryStatusIsCauseNeutral(t *testing.T) {
+	stderr := captureStreamPlainTextStderr(t, []ui.StreamEvent{
+		ui.RetryEvent(1, 0, 1.0),
+		ui.DoneEvent(0),
+	}, true)
+
+	if !strings.Contains(stderr, "Retrying (attempt 1), waiting 1s...") {
+		t.Fatalf("stderr = %q, want cause-neutral retry status", stderr)
+	}
+	if strings.Contains(stderr, "Rate limited") {
+		t.Fatalf("stderr = %q, should not hardcode rate-limit wording", stderr)
+	}
+}

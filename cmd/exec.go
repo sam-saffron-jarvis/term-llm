@@ -439,7 +439,7 @@ func (s *execRunSink) Event(event core.Event) {
 		if s.stats != nil {
 			s.stats.ScheduleRetryStart(event.RetryWaitSecs)
 		}
-		status := ui.FormatRetryStatus("Rate limited", event.RetryAttempt, event.RetryMaxAttempts, event.RetryWaitSecs, 0, "...")
+		status := ui.FormatRetryStatus("Retrying", event.RetryAttempt, event.RetryMaxAttempts, event.RetryWaitSecs, 0, "...")
 		s.sendProgress(ui.ProgressUpdate{Status: status})
 		return
 	}
