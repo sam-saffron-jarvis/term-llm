@@ -139,10 +139,10 @@ term-llm memory fragments list --agent assistant --limit 20
 term-llm memory fragments list --filter-path preferences
 ```
 
-Show a fragment by numeric ID or path:
+Show a fragment by numeric ID or path. Numeric IDs are database-wide: `show` ignores `--agent` for numeric IDs and uses it only to scope path lookups.
 
 ```bash
-term-llm memory fragments show 42 --agent assistant
+term-llm memory fragments show 42
 term-llm memory fragments show fragments/preferences/editor.md --agent assistant
 ```
 
