@@ -50,9 +50,18 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+async function revealPreset(picker: Locator, name: string) {
+  const family = picker.getByRole('region').filter({
+    has: picker.page().getByRole('button', { name, exact: true, includeHidden: true }),
+  });
+  const toggle = family.getByRole('button', { expanded: false });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 async function choosePreset(page: Page, name: string) {
   await page.getByRole('button', { name: 'Add provider', exact: true }).click();
   const picker = page.locator('.route-picker');
+  await revealPreset(picker, name);
   await picker.getByRole('button', { name, exact: true }).click();
 }
 
@@ -125,6 +134,7 @@ for (const scheme of ['light', 'dark'] as const) {
     // The standalone proxy deliberately keeps its existing light palette.
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     const picker = page.locator('.route-picker');
+    await revealPreset(picker, 'Relay to an HTTPS API');
     const relay = picker.getByRole('button', { name: 'Relay to an HTTPS API' });
     const custom = picker.getByRole('button', { name: 'Custom endpoint' });
     await expect(relay).toBeVisible();

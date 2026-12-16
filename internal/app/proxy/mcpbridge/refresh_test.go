@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,10 @@ func connectedFixture(t *testing.T, handler http.HandlerFunc) (*Controller, Bind
 	if _, err := db.Exec(`CREATE TABLE callers(id TEXT PRIMARY KEY, revoked INTEGER); INSERT INTO callers VALUES ('first',0),('second',0);` + SchemaV15); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp(t.TempDir(), "state-")
+	if err != nil {
+		t.Fatal(err)
+	}
 	lease, err := OpenLease(dir)
 	if err != nil {
 		t.Fatal(err)
