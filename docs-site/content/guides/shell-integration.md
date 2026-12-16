@@ -16,12 +16,15 @@ Add to `~/.zshrc`:
 
 ```zsh
 tl() {
-  local cmd
+  local cmd reply
   cmd=$(command term-llm exec --print-only "$@") || return
-  if [[ -n "$cmd" ]]; then
-    print -s "$cmd"  # add to history
-    eval "$cmd"
-  fi
+  [[ -n "$cmd" ]] || return 0
+  {
+    printf '%s\nRun this command? [y/N] ' "$cmd" && IFS= read -r reply
+  } </dev/tty >/dev/tty || return 1
+  [[ "$reply" == [yY] ]] || return 0
+  print -sr -- "$cmd"  # add to history
+  eval "$cmd"
 }
 ```
 
@@ -31,16 +34,19 @@ Add to `~/.bashrc`:
 
 ```bash
 tl() {
-  local cmd
+  local cmd reply
   cmd=$(command term-llm exec --print-only "$@") || return
-  if [[ -n "$cmd" ]]; then
-    history -s "$cmd"  # add to history
-    eval "$cmd"
-  fi
+  [[ -n "$cmd" ]] || return 0
+  {
+    printf '%s\nRun this command? [y/N] ' "$cmd" && IFS= read -r reply
+  } </dev/tty >/dev/tty || return 1
+  [[ "$reply" == [yY] ]] || return 0
+  history -s "$cmd"  # add to history
+  eval "$cmd"
 }
 ```
 
-This `tl` function is an **exec-only helper**, not a general alias for `term-llm`. Use `tl "list files"` for the picker; continue to use `term-llm ask`, `term-llm chat`, and other full commands normally:
+This `tl` function is an **exec-only helper**, not a general alias for `term-llm`. Use `tl "list files"` to get a command suggestion; continue to use `term-llm ask`, `term-llm chat`, and other full commands normally:
 
 ```bash
 tl "find large files"
@@ -48,4 +54,6 @@ tl "install latest docker" -s      # with web search
 tl "compress this folder"
 ```
 
-The selected command is evaluated by your current shell, so shell state changes such as `cd` can persist and the command is added to history. Review the selection before pressing Enter. Adding `--auto-pick`/`-a` to this helper bypasses the picker and immediately evaluates the generated command; the outer `eval` is not protected by term-llm’s direct-execution autorun gate.
+`--print-only` can return the top suggestion without showing a picker when the terminal UI is unavailable (for example, with `CI=1`). Adding `--auto-pick`/`-a` skips the picker even when it is available.
+
+Either way, `tl` shows the command on the controlling terminal and asks for confirmation. Type `y` and press Enter to add the command to history and run it in your current shell, where changes such as `cd` can persist. If you decline or the helper can't read confirmation from the terminal, it does neither. This check is in the helper; `term-llm`'s direct-execution autorun gate does not protect the shell's `eval`.
