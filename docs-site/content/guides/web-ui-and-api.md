@@ -510,7 +510,7 @@ If you omit `--token`, term-llm can generate one automatically.
 
 ### Persist the token across restarts
 
-Without `--token`, a fresh bearer token is generated on every start, which means any saved client config (browser tabs, scripts, API clients) breaks after a restart. Set `TERM_LLM_SERVE_TOKEN` in your environment to keep the same token across restarts.
+With bearer auth, a fresh launch generates a new token if neither `--token` nor `TERM_LLM_SERVE_TOKEN` supplies one. An [in-place reload](/guides/process-reload/), such as `term-llm process restart PID`, preserves the generated token, so clients can reconnect with the same credentials. Set `TERM_LLM_SERVE_TOKEN` in your environment to keep saved browser and API client credentials working across full stop/start cycles.
 
 Note that `export FOO=...` only persists for the current shell session — close the terminal or reboot and the value is gone. To survive across sessions, add it to your shell's startup file:
 
@@ -531,7 +531,7 @@ Then start the server in a new shell:
 term-llm serve web
 ```
 
-Precedence: `--token` > `$TERM_LLM_SERVE_TOKEN` > auto-generated.
+Precedence: `--token` > `$TERM_LLM_SERVE_TOKEN` > token preserved by an in-place reload > newly generated token.
 
 You can disable auth only on loopback hosts:
 
