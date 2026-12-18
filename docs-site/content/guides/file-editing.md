@@ -37,12 +37,14 @@ term-llm edit "refactor to use the client" -f handler.go -c api/client.go -c typ
 
 Context files are shown to the AI as read-only references. This is useful when your edit depends on types, interfaces, or patterns defined elsewhere.
 
-You can also pipe stdin as context, which is handy for git diffs:
+You can also pipe stdin as context, which is handy for Git diffs. Use `--dry-run` to preview changes without writing them:
 
 ```bash
-git diff | term-llm edit "apply these changes" -f main.go
-git show HEAD~1 | term-llm edit "undo this change" -f handler.go
+git diff | term-llm edit "apply these changes" -f main.go --dry-run
+git show HEAD~1 | term-llm edit "undo this change" -f handler.go --dry-run
 ```
+
+Without `--dry-run`, `edit` applies changes from these pipelines without waiting for confirmation. To review and approve changes interactively, save the diff to a file and pass it with `-c` from an interactive terminal instead of piping it.
 
 ### Line Range Syntax
 
