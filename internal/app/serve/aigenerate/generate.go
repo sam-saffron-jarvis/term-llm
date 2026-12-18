@@ -11,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 )
 
 const (
@@ -85,8 +87,9 @@ func NewFastProvider(cfg *config.Config) (core.Provider, string, error) {
 }
 
 // Generate runs one ephemeral turn without tools, search, session or history.
-// Provider errors are wrapped in ErrFailed; callers shouldn't reveal them. A
-// provider-side cancellation while ctx is live is also a failure.
+// Output-limit errors become ErrTruncated; other provider errors are wrapped
+// in ErrFailed, and callers shouldn't reveal them. A provider-side
+// cancellation while ctx is live is also a failure.
 func Generate(ctx context.Context, provider core.Provider, req Request) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -98,9 +101,19 @@ func Generate(ctx context.Context, provider core.Provider, req Request) (string,
 		return "", ErrTimeout
 	case ctx.Err() != nil:
 		return "", ctx.Err()
+	case outputLimited(err):
+		return "", ErrTruncated
 	default:
 		return "", fmt.Errorf("%w: %w", ErrFailed, err)
 	}
+}
+
+// outputLimited recognizes providers that report an exhausted output budget
+// as a typed stream error rather than a Done termination reason.
+func outputLimited(err error) bool {
+	var incomplete *corestream.ResponsesIncompleteError
+	var limit *opencompat.OutputLimitError
+	return errors.As(err, &incomplete) && truncated(incomplete.Reason) || errors.As(err, &limit)
 }
 
 func stream(ctx context.Context, provider core.Provider, req Request) (string, error) {

@@ -3,6 +3,7 @@ package aigenerate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 )
 
 func validRequest() Request {
@@ -47,10 +50,11 @@ func TestRequestValidate(t *testing.T) {
 }
 
 // scripted replays events and records Close, like a provider holding a
-// subprocess or connection.
+// subprocess or connection. A non-nil end replaces the final io.EOF.
 type scripted struct {
 	events []core.Event
 	err    error
+	end    error
 	closed bool
 }
 
@@ -59,14 +63,20 @@ func (p *scripted) Credential() string              { return "none" }
 func (p *scripted) Capabilities() core.Capabilities { return core.Capabilities{} }
 func (p *scripted) Close() error                    { p.closed = true; return nil }
 func (p *scripted) Stream(context.Context, core.Request) (core.Stream, error) {
-	return &sliceStream{events: p.events}, p.err
+	return &sliceStream{events: p.events, end: p.end}, p.err
 }
 
-type sliceStream struct{ events []core.Event }
+type sliceStream struct {
+	events []core.Event
+	end    error
+}
 
 func (s *sliceStream) Close() error { return nil }
 func (s *sliceStream) Recv() (core.Event, error) {
 	if len(s.events) == 0 {
+		if s.end != nil {
+			return core.Event{}, s.end
+		}
 		return core.Event{}, io.EOF
 	}
 	event := s.events[0]
@@ -95,6 +105,49 @@ func TestGenerateRejectsTruncationAndProviderTools(t *testing.T) {
 		if !errors.Is(err, tc.want) || (err == nil) != (got == "partial") {
 			t.Fatalf("%s %q = %q, %v", tc.event.Type, tc.event.TerminationReason, got, err)
 		}
+	}
+}
+
+// Responses and OpenAI-compatible providers report an exhausted output budget
+// as a typed stream error rather than a Done termination reason.
+func TestGenerateMapsProviderOutputLimitErrors(t *testing.T) {
+	responsesLimit := &corestream.ResponsesIncompleteError{Reason: "max_output_tokens"}
+	compatLimit := &opencompat.OutputLimitError{Provider: "deepseek-secret", Limit: 2048}
+	partial := []core.Event{{Type: core.EventTextDelta, Text: "partial"}}
+	for _, tc := range []struct {
+		name     string
+		provider *scripted
+		want     error
+	}{
+		{"responses max_output_tokens", &scripted{events: partial, end: responsesLimit}, ErrTruncated},
+		{"wrapped responses", &scripted{events: partial, end: fmt.Errorf("Responses SSE: %w", responsesLimit)}, ErrTruncated},
+		{"compat output limit", &scripted{events: partial, end: compatLimit}, ErrTruncated},
+		{"wrapped compat", &scripted{events: partial, end: fmt.Errorf("stream: %w", compatLimit)}, ErrTruncated},
+		{"compat limit opening the stream", &scripted{err: compatLimit}, ErrTruncated},
+		{"other incomplete reason", &scripted{events: partial, end: &corestream.ResponsesIncompleteError{Reason: "content_filter"}}, ErrFailed},
+		{"incomplete without reason", &scripted{events: partial, end: &corestream.ResponsesIncompleteError{}}, ErrFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Generate(context.Background(), tc.provider, validRequest())
+			if !errors.Is(err, tc.want) || got != "" {
+				t.Fatalf("Generate() = %q, %v; want %v", got, err, tc.want)
+			}
+			if tc.want == ErrTruncated && err.Error() != ErrTruncated.Error() {
+				t.Fatalf("truncation error reveals provider detail: %v", err)
+			}
+		})
+	}
+
+	// A cancelled or expired request keeps its context semantics.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Generate(cancelled, &scripted{events: partial, end: compatLimit}, validRequest()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled = %v", err)
+	}
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	if _, err := Generate(expired, &scripted{events: partial, end: responsesLimit}, validRequest()); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("expired = %v", err)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +14,9 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 )
 
 func postAIGenerate(ctx context.Context, body string, linked bool) *httptest.ResponseRecorder {
@@ -137,6 +140,36 @@ func TestHandlerLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	postAIGenerate(ctx, aiGenerateBody, false)
+}
+
+func TestHandlerReportsTypedOutputLimitsAsTruncation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		end    error
+		status int
+		kind   string
+	}{
+		{"responses", &corestream.ResponsesIncompleteError{Reason: "max_output_tokens"}, http.StatusUnprocessableEntity, "output_truncated"},
+		{"compat", fmt.Errorf("sk-secret: %w", &opencompat.OutputLimitError{Provider: "secret-provider", Limit: 2048}), http.StatusUnprocessableEntity, "output_truncated"},
+		{"other incomplete", &corestream.ResponsesIncompleteError{Reason: "secret_filter"}, http.StatusBadGateway, "generation_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &scripted{events: []core.Event{{Type: core.EventTextDelta, Text: "half-draft"}}, end: tc.end}
+			useProvider(t, func(*config.Config) (core.Provider, string, error) { return provider, "fake:cheap", nil })
+			w := postAIGenerate(context.Background(), aiGenerateBody, false)
+			var body struct {
+				Error struct{ Type, Message string }
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.status || body.Error.Type != tc.kind || !provider.closed {
+				t.Fatalf("response = %d %s, closed %v", w.Code, w.Body, provider.closed)
+			}
+			for _, leak := range []string{"secret", "Responses API", "half-draft"} {
+				if strings.Contains(w.Body.String(), leak) {
+					t.Fatalf("response reveals %q: %s", leak, w.Body)
+				}
+			}
+		})
+	}
 }
 
 func TestHandlerGeneratesWithTheDebugProvider(t *testing.T) {
