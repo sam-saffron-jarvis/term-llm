@@ -34,6 +34,7 @@ type Registry struct {
 	// ordinary skill add/remove/edit changes.
 	listCache            []*Skill
 	listCacheFingerprint string
+	cacheGeneration      uint64
 
 	// Pre-built sets for O(1) lookup
 	neverAutoSet     map[string]bool
@@ -44,6 +45,7 @@ type searchPath struct {
 	path          string
 	source        SkillSource
 	userInstalled bool
+	editable      bool // the term-llm user skill root, writable through the files API
 }
 
 // RegistryConfig configures the skill registry.
@@ -112,6 +114,8 @@ func NewRegistry(cfg RegistryConfig) (*Registry, error) {
 // This avoids a full catalog scan during startup when callers only need to know
 // whether the skills system should be enabled at all.
 func (r *Registry) HasAnySkill() (bool, error) {
+	skillFilesMu.RLock()
+	defer skillFilesMu.RUnlock()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -122,7 +126,7 @@ func (r *Registry) HasAnySkill() (bool, error) {
 		}
 
 		for _, entry := range entries {
-			if !entry.IsDir() {
+			if !entry.IsDir() || isRemovedSkill(entry.Name()) {
 				continue
 			}
 
@@ -154,8 +158,11 @@ func (r *Registry) Get(name string) (*Skill, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, fmt.Errorf("invalid skill lookup name %q: %w", name, err)
 	}
+	skillFilesMu.RLock()
+	defer skillFilesMu.RUnlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncFilesGenerationLocked()
 
 	if skill, ok := r.cache[name]; ok {
 		// If we have metadata only, load full content. If that cached path went
@@ -236,8 +243,11 @@ func (r *Registry) Get(name string) (*Skill, error) {
 // List returns all available skills (metadata only).
 // Each skill appears only once, with first-found taking precedence.
 func (r *Registry) List() ([]*Skill, error) {
+	skillFilesMu.RLock()
+	defer skillFilesMu.RUnlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncFilesGenerationLocked()
 
 	if r.listCache != nil {
 		fingerprint := r.searchPathsFingerprint()
@@ -364,6 +374,8 @@ func (r *Registry) ModelInvocationEnabled() bool {
 // ListAll returns all skills from all paths without shadowing.
 // Use this when you want to see every installed copy of a skill.
 func (r *Registry) ListAll() ([]*Skill, error) {
+	skillFilesMu.RLock()
+	defer skillFilesMu.RUnlock()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -577,7 +589,7 @@ func (r *Registry) scanDirWithFingerprint(sp searchPath, fingerprint *strings.Bu
 
 	var skills []*Skill
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || isRemovedSkill(entry.Name()) {
 			continue
 		}
 
@@ -621,6 +633,8 @@ type ValidationResult struct {
 // ListForValidation inspects discovered manifests without hiding parse or
 // validation failures. Unlike List, this intentionally does not cache results.
 func (r *Registry) ListForValidation() []ValidationResult {
+	skillFilesMu.RLock()
+	defer skillFilesMu.RUnlock()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -633,7 +647,7 @@ func (r *Registry) ListForValidation() []ValidationResult {
 			continue // Match List's handling of unavailable search paths.
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() {
+			if !entry.IsDir() || isRemovedSkill(entry.Name()) {
 				continue
 			}
 			path := filepath.Join(sp.path, entry.Name())

@@ -140,45 +140,39 @@ func yamlMappingHasKey(node *yaml.Node, key string) bool {
 // splitFrontmatter extracts YAML frontmatter and Markdown body.
 // Frontmatter must be delimited by --- on its own lines.
 func splitFrontmatter(content string, loadBody bool) (frontmatter, body string, err error) {
-	scanner := bufio.NewScanner(strings.NewReader(content))
-
-	// Look for opening ---
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "---" {
-			break
-		}
-		// Skip any leading whitespace/blank lines before frontmatter
-		if strings.TrimSpace(line) != "" {
-			return "", "", fmt.Errorf("SKILL.md must start with YAML frontmatter (---)")
-		}
-	}
-
-	// Read frontmatter until closing ---
-	var fmLines []string
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "---" {
-			break
-		}
-		fmLines = append(fmLines, line)
-	}
-
-	if len(fmLines) == 0 {
-		return "", "", fmt.Errorf("empty frontmatter in SKILL.md")
-	}
-
+	frontmatter, body, _, err = splitFrontmatterClosed(content)
 	if !loadBody {
-		return strings.Join(fmLines, "\n"), "", nil
+		body = ""
 	}
+	return frontmatter, body, err
+}
 
-	// Rest is body
-	var bodyLines []string
-	for scanner.Scan() {
-		bodyLines = append(bodyLines, scanner.Text())
+// splitFrontmatterClosed also reports whether the closing --- was found;
+// discovery tolerates a missing one. Lines are unbounded so long lines
+// aren't silently dropped.
+func splitFrontmatterClosed(content string) (frontmatter, body string, closed bool, err error) {
+	opened := false
+	var fmLines, bodyLines []string
+	for line := range strings.Lines(content) {
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		switch {
+		case closed:
+			bodyLines = append(bodyLines, line)
+		case opened && strings.TrimSpace(line) == "---":
+			closed = true
+		case opened:
+			fmLines = append(fmLines, line)
+		case strings.TrimSpace(line) == "---":
+			opened = true
+		case strings.TrimSpace(line) != "":
+			// Skip any leading whitespace/blank lines before frontmatter
+			return "", "", false, fmt.Errorf("SKILL.md must start with YAML frontmatter (---)")
+		}
 	}
-
-	return strings.Join(fmLines, "\n"), strings.Join(bodyLines, "\n"), nil
+	if len(fmLines) == 0 {
+		return "", "", false, fmt.Errorf("empty frontmatter in SKILL.md")
+	}
+	return strings.Join(fmLines, "\n"), strings.Join(bodyLines, "\n"), closed, nil
 }
 
 func readSkillMDFrontmatter(path string) (string, error) {

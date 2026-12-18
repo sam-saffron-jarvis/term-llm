@@ -19,7 +19,7 @@ term-llm chat --skills git,docker                    # preload several skills
 term-llm ask --skills git,+ "how to squash commits"  # preload git, keep discovery
 ```
 
-Naming skills without `+` injects their full instructions into the starting prompt and disables model-driven discovery and activation for that run. The `,+` suffix keeps discovery and activation enabled for other skills while still preloading the named ones. `--skills all` is not a preload of every skill: it enables discovery and on-demand `activate_skill` calls instead.
+Naming skills without `+` injects their full instructions into the starting prompt and disables model-driven discovery and activation for that run. The `,+` suffix preloads the named skills and keeps discovery and activation for others. `--skills all` preloads nothing: it enables discovery and on-demand `activate_skill` calls.
 
 ### Managing Skills
 
@@ -39,7 +39,7 @@ term-llm skills path                         # Print skills directory
 term-llm skills add owner/repo               # Add skill source from GitHub
 ```
 
-Use a name from `term-llm skills` as the source for `skills copy`; no built-in skills ship with term-llm. `skills validate` takes a directory path, not a discovered skill name. Use `term-llm skills validate --all` to validate every discovered skill.
+Use a name from `term-llm skills` as the source for `skills copy`; no built-in skills ship with term-llm. `skills validate` takes a directory path, not a skill name; `--all` validates every discovered skill.
 
 ### Skill Configuration
 
@@ -117,11 +117,11 @@ Listings open in a scrollable panel; press Esc to close it. `/skills` commands a
 
 A normal skill runs in the current conversation. Its expanded body is stored as hidden developer context while the concise slash invocation remains visible; `/undo` and `/redo` remove and restore that context together with the turn. A `context: fork` skill starts an isolated child with no parent transcript, displays independent progress, and returns a linked result block. Forked skills can run while the parent is streaming; Esc still targets the parent response, while the skill-run cancel action or `/skills cancel` targets the child.
 
-The browser uses the same server-owned catalog and activation service. A new chat lists the skills for the project or worktree selected for it, and running a skill from it starts the conversation. Reloading or switching sessions reconnects to active isolated runs instead of converting skill files into client-side prompt text.
+The browser uses the same server-owned catalog and activation service. A new chat lists skills for its selected project or worktree; running one starts the conversation. Reloading or switching sessions reconnects to active isolated runs instead of converting skill files into client-side prompt text.
 
 ### Invocation metadata
 
-`name` and `description` are portable Agent Skills fields. The fields below are optional **client extensions** supported for compatibility with Claude-style skill clients; they are not part of the portable Agent Skills core format:
+`name` and `description` are portable Agent Skills fields. The optional fields below are **client extensions** for compatibility with Claude-style skill clients, not part of the portable core format:
 
 | Field | Default | Meaning |
 |---|---:|---|
@@ -134,7 +134,7 @@ The browser uses the same server-owned catalog and activation service. A new cha
 
 Unknown extension fields remain available to compatible clients. Known fields are validated strictly: booleans must be booleans, strings must be strings, and `context` must be `main` or `fork`.
 
-Arguments use deterministic shell-like tokenization: whitespace separates values, single and double quotes group values, and backslashes escape characters. There is no shell, environment-variable, tilde, command, or glob expansion. `$ARGUMENTS` expands to the original raw argument text and zero-based `$ARGUMENTS[N]` expands to one parsed value. Expansion is one pass, so placeholder-looking text supplied by a user is not expanded again. If the body contains no placeholder, non-empty arguments are appended under an `Invocation arguments` heading.
+Arguments use deterministic shell-like tokenization: whitespace separates values, single and double quotes group values, and backslashes escape characters. There is no shell, environment-variable, tilde, command, or glob expansion. `$ARGUMENTS` expands to the original raw argument text and zero-based `$ARGUMENTS[N]` expands to one parsed value. Expansion is one pass: placeholder-like user text isn't expanded again. If the body contains no placeholder, non-empty arguments are appended under an `Invocation arguments` heading.
 
 #### Main-context example
 
@@ -223,7 +223,7 @@ GET    /v1/sessions/{session-id}/skill-runs/{run-id}/events
 DELETE /v1/sessions/{session-id}/skill-runs/{run-id}
 ```
 
-The invocation body is `{"name":"review","arguments":"staged","client_message_id":"<unique-message-id>"}`. A nonblank `client_message_id` is required when the request includes a nonblank `X-Term-LLM-UI-Version` header. The server resolves execution mode and returns either a normal response stream ID or an isolated run ID, child session ID, and event URL. Requests pass the server's normal bearer-token authentication and must send an `X-Term-LLM-Session-ID` header matching the URL; the legacy `session_id` header remains accepted for compatibility. Run lookup also verifies that the run belongs to that session. This is a request-consistency check, not separate per-client authorization: a holder of the server token can access other server sessions by their IDs.
+The invocation body is `{"name":"review","arguments":"staged","client_message_id":"<unique-message-id>"}`. A nonblank `client_message_id` is required when the request includes a nonblank `X-Term-LLM-UI-Version` header. The server resolves execution mode and returns either a normal response stream ID or an isolated run ID, child session ID, and event URL. Requests pass the server's normal bearer-token authentication and must send an `X-Term-LLM-Session-ID` header matching the URL; the legacy `session_id` header remains accepted for compatibility. Run lookup also verifies that the run belongs to that session. This is a request-consistency check, not separate per-client authorization: a holder of the server token can access other server sessions by their IDs. Owner Web extensions can edit skill files with [`ui.skills`](/guides/extensions/#skill-files).
 
 ### Configuration
 
@@ -234,7 +234,7 @@ skills:
   enabled: false
 ```
 
-Supplying skill names or `all` with `--skills` implicitly enables the system for that invocation, so `term-llm ask --skills git,+ "..."` works even when skills are disabled in config. Agents can also enable skills via their `skills` field. Some built-in agents, such as `developer` and `reviewer`, set `skills: "all"` and therefore enable skills even when the global setting is off. Agents without a `skills` override, such as `web-researcher`, inherit the global configuration. An explicit `--skills none` takes precedence over either.
+Naming skills or `all` with `--skills` enables the system for that invocation, so `term-llm ask --skills git,+ "..."` works even when skills are disabled in config. Agents can enable skills via their `skills` field: built-ins such as `developer` and `reviewer` set `skills: "all"`, while agents without an override, such as `web-researcher`, inherit the global setting. An explicit `--skills none` takes precedence over either.
 
 Full configuration reference:
 
@@ -275,7 +275,7 @@ The `--skills` flag overrides config for a single invocation:
 | `--skills all` | Enable discovery and on-demand activation of eligible skills; `always_enabled` still pins catalog metadata but no configured skill bodies are injected |
 | `--skills none` | Disable skills entirely for this command |
 
-A named list preloads only the explicitly named skills for that invocation and replaces the catalog-priority list for that run. The global `always_enabled` setting remains metadata-only; its configured pins are not retained by a named-list override. Bare names disable model-driven discovery and activation, while user-invocable skills remain available through slash commands. With `,+`, skills in `never_auto` or marked `disable-model-invocation: true` are hidden from model discovery. The model can still call `activate_skill` by name for a skill in `never_auto` if model invocation is enabled and the skill does not set `disable-model-invocation: true`. `--skills all` preserves the configured catalog pins but injects no configured skill bodies; `--skills none` disables skills.
+A named list preloads only the explicitly named skills for that invocation and replaces the catalog-priority list for that run. The global `always_enabled` setting remains metadata-only; its configured pins are not retained by a named-list override. Bare names disable model-driven discovery and activation, while user-invocable skills remain available through slash commands. With `,+`, skills in `never_auto` or marked `disable-model-invocation: true` are hidden from model discovery. The model can still call `activate_skill` by name for a skill in `never_auto` if model invocation is enabled and the skill does not set `disable-model-invocation: true`.
 
 ### How auto-loading works
 
@@ -289,11 +289,11 @@ When `skills.enabled` is `true`, this happens at startup:
 6. The `activate_skill` tool is registered. When the model calls it, the full skill body is loaded and returned
 7. If there are more skills than shown, the `search_skills` tool is also registered and a hint is added to the system prompt telling the model to use it
 
-When `auto_invoke` is `false`, model-facing skill metadata and model activation are disabled. Explicitly named preloads still inject their bodies; `always_enabled` only pins catalog metadata. User-invocable skills remain available through slash completion and `/skills run`.
+When `auto_invoke` is `false`, model-facing skill metadata and model activation are disabled. Explicitly named preloads still inject their bodies. User-invocable skills remain available through slash completion and `/skills run`.
 
 ### Skill Tools
 
-Skills can declare script-backed tools in their frontmatter. When the skill is activated via `activate_skill`, those tools are dynamically registered with the engine. The LLM can then call them directly, with no hardcoded paths anywhere.
+Skills can declare script-backed tools in their frontmatter. Activating the skill with `activate_skill` registers them, so the model can call them directly, without hardcoded paths.
 
 #### Project script execution gate
 

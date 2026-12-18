@@ -10,9 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/aigenerate"
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/app/serve/csp"
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
+	"github.com/term-llm/term-llm/internal/app/serve/skillfiles"
 	"github.com/term-llm/term-llm/internal/usage"
 )
 
@@ -152,8 +154,11 @@ func (s *serveServer) httpHandler() http.Handler {
 		s.registerExtensionRoutes(inner)
 	}
 	if s.cfg.ui {
+		skillFiles, aiGenerate := skillfiles.Handler(s.cfgRef), aigenerate.Handler(s.cfgRef)
 		inner.HandleFunc("GET /admin/jobs", s.auth(s.cors(s.handleOwnerJobs)))
 		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleOwnerAgentFiles)))
+		inner.HandleFunc("/admin/skills/files", s.auth(s.cors(skillFiles)))
+		inner.HandleFunc("/admin/ai/generate", s.auth(s.cors(aiGenerate)))
 		inner.HandleFunc("/admin/memory", s.auth(s.cors(s.handleOwnerMemory)))
 	}
 	inner.HandleFunc("/v1/capabilities", s.auth(s.cors(s.handleCapabilities)))

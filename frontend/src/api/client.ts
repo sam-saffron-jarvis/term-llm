@@ -178,7 +178,9 @@ function timeoutSignal(
   if (!timeoutMs) return { signal: parent || undefined, cleanup() {} };
   const controller = new AbortController();
   const abort = () => controller.abort(parent?.reason || new DOMException('Aborted', 'AbortError'));
-  parent?.addEventListener('abort', abort, { once: true });
+  // A parent aborted before the request never fires 'abort' again.
+  if (parent?.aborted) abort();
+  else parent?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(
     () => controller.abort(new DOMException('Request timed out', 'TimeoutError')),
     timeoutMs,

@@ -8,6 +8,8 @@ import type { ExtensionDatabase } from '../api/extension-db';
 import { extensionMemory, type ExtensionMemory } from '../api/extension-memory';
 import type { WebExtension } from './extension-runtime';
 import { extensionJobs, type ExtensionJobs } from '../api/extension-jobs';
+import { extensionSkills, type ExtensionSkills } from '../api/extension-skills';
+import { extensionAI, type ExtensionAI } from '../api/extension-ai';
 
 export async function activateExtension(
   store: AppStore,
@@ -44,6 +46,8 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   /** A line icon drawn like the app's own, including any extension replacement. */
   icon(name: string): SVGSVGElement;
   jobs: ExtensionJobs;
+  skills: ExtensionSkills;
+  ai: ExtensionAI;
 }
 
 export function extensionHost(
@@ -82,5 +86,7 @@ export function extensionHost(
     },
     icon: iconElement,
     jobs: extensionJobs(store),
+    skills: extensionSkills(store),
+    ai: extensionAI(store),
   });
 }

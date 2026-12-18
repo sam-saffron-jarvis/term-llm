@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/filebundle"
 )
 
 func fileTestRegistry(t *testing.T, cfg RegistryConfig) (*Registry, string) {
@@ -385,7 +387,7 @@ func TestAgentFileWriteNameUsesDirectoryEntry(t *testing.T) {
 			if err != nil || len(entries) != 1 {
 				t.Fatalf("collection entries = %v, %v", entries, err)
 			}
-			if name, err := agentFileWriteName(base, opened, tc.requested); err != nil || name != entries[0].Name() {
+			if name, err := filebundle.EntryName(base, opened, tc.requested, IsSafeLookupName); err != nil || name != entries[0].Name() {
 				t.Fatalf("save key = %q, %v; want %q", name, err, entries[0].Name())
 			}
 		})

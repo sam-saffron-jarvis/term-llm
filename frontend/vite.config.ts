@@ -71,6 +71,13 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // Skill files, drafts and AI generation: only the JS host
+              // imports them, with the file codec agents share.
+              name: 'extension-skills',
+              test: /\/src\/api\/extension-(?:skills|ai|files)\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               debugName: 'shared-libraries',
               name(id) {
                 if (id.includes('/katex/')) return 'katex';

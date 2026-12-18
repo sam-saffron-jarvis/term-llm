@@ -127,6 +127,7 @@ func (r *Registry) addUserPaths(home, configDir string) {
 			path:          filepath.Join(configDir, "term-llm", "skills"),
 			userInstalled: true,
 			source:        SourceUser,
+			editable:      true,
 		})
 	}
 

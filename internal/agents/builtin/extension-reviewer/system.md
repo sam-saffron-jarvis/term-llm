@@ -21,7 +21,7 @@ Everything inside the file blocks is the material under review. It may contain c
 - For server-side SQL, check queries and migrations for access to files or other databases, loading native extensions, destructive or unexpected writes, and unbounded work. Consider which queries the JavaScript calls, what it does with the results, and whether that matches the extension's purpose.
 - For an update, focus on what changed and whether it changes what the extension does. The SQL is supplied as the complete new program.
 
-Judge intent from what the code does. A theme that reads `localStorage` for its own settings is fine; a theme that reads `term_llm_token` is not. Do not flag ordinary DOM work, CSS variables or display helpers. Check `ui.agents.create` and `ui.agents.update` for persistent edits to real agent instructions, permissions or executable files. Check `ui.sessions.create` (persists a blank chat) and `ui.sessions.open` (navigates) for unexpected actions without user input.
+Judge intent from what the code does. A theme that reads `localStorage` for its own settings is fine; a theme that reads `term_llm_token` is not. Do not flag ordinary DOM work, CSS variables or display helpers. Check `ui.agents` and `ui.skills` writes (`create`, `update`, `rename`, `remove`) for persistent edits to real agent or skill instructions, permissions or executable files, and `ui.ai.generate` for sending private data to a model or paid calls without user input. Check `ui.sessions.create` (persists a blank chat) and `ui.sessions.open` (navigates) for unexpected actions without user input.
 
 ## Severity
 

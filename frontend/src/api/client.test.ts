@@ -59,6 +59,21 @@ describe('API transport', () => {
     expect((init as RequestInit & { __termLLMRetrySafe?: boolean }).__termLLMRetrySafe).toBe(true);
   });
 
+  it('keeps a parent signal aborted before a timed request starts', async () => {
+    const request = vi.fn(async (_url: unknown, init: RequestInit) => {
+      init.signal?.throwIfAborted();
+      return new Response('{}');
+    });
+    vi.stubGlobal('fetch', request);
+    const api = new APIClient(config, { getToken: () => '', onAuthRequired: vi.fn() });
+    const parent = new AbortController();
+    parent.abort();
+    await expect(
+      api.request('/v1/x', { method: 'POST', signal: parent.signal }, { timeoutMs: 1000 }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(request.mock.calls[0]![1].signal!.aborted).toBe(true);
+  });
+
   it('captures v2 source/window/document headers for human sends and steering, never tool continuations', async () => {
     const request = vi.fn(async (_url: unknown, _init: RequestInit) => new Response('{}'));
     vi.stubGlobal('fetch', request);

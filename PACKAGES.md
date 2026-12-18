@@ -70,6 +70,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/runtime/progressive` — runs the progress-tool loop with work and finalization budgets for ask and serve.
 - `internal/app/serve` — hosts `term-llm serve`: node HTTP routes, the shared runner, children and live runtime.
 - `internal/app/serve/agentcatalog` — exposes native agent summaries and source file operations to the Web UI.
+- `internal/app/serve/aigenerate` — runs bounded, tool-free text generation with the configured fast model for owner Web extensions.
 - `internal/app/serve/approvalprompt` — builds the shared file, shell and cell approval presentation.
 - `internal/app/serve/authorship` — handles display-only proxy identity and author directory caching.
 - `internal/app/serve/autotitle` — bounds background title work across Web clients.
@@ -102,6 +103,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/sharing` — owns point-in-time session sharing HTTP endpoints and publisher caching.
 - `internal/app/serve/shell` — manages per-session PTY shell generations for `term-llm serve`.
 - `internal/app/serve/sideweb` — owns the web side-question lifecycle, action dispatch and in-memory receipts.
+- `internal/app/serve/skillfiles` — exposes native skill catalogs, bundle files, drafts and previews to the owner Web API.
 - `internal/app/serve/uiasset` — serves embedded UI assets using a shared process-wide ETag and gzip cache.
 - `internal/app/serve/webagents` — resolves the Web UI's agent picker defaults and approval capabilities without constructing providers, runtimes, or MCP servers.
 - `internal/app/serve/widgetweb` — serves widget proxy and administrative HTTP endpoints.
@@ -152,6 +154,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/exitcode` — defines term-llm's process exit codes and the error type carrying them.
 - `internal/extensions` — discovers trusted local CSS/JavaScript web extensions.
 - `internal/extensions/extdb` — runs named, operator-approved SQL programs against a web extension's own SQLite database.
+- `internal/filebundle` — edits native source directories, such as agents and skills, by relative path with optimistic revisions.
 - `internal/filelock` — takes cross-process advisory file locks on shared state files.
 - `internal/fileprivacy` — owns owner-only filesystem policy for application state: private file/directory modes, permission checks, and atomic private-file creation.
 - `internal/filetrack` — records file changes made by agent tools so sessions can expose a cumulative diff (baseline = file state at first touch in a session).

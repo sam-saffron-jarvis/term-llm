@@ -254,7 +254,13 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/BranchModals.js":      {raw: 9_500, gzip: 3_650},
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
-		"dist/chunks/extension-host.js": {raw: 1_500, gzip: 850},
+		// Importing the separate skills/AI chunk and exposing ui.skills and ui.ai
+		// takes it from 1.46/0.81 to 1.54/0.84 kB raw/gzip; that import is the
+		// cost of keeping their code out of the host.
+		"dist/chunks/extension-host.js": {raw: 1_600, gzip: 900},
+		// Skill files, drafts, AI generation and the file codec agents share:
+		// measured 1.92/0.99 kB raw/gzip, loaded only by the JS host.
+		"dist/chunks/extension-skills.js": {raw: 2_000, gzip: 1_050},
 		// Session context policy registration and validation is loaded by the JS host only.
 		"dist/chunks/extension-context-policies.js": {raw: 1_300, gzip: 650},
 		// Title watchers, memory and jobs share the lazy extension transport.
@@ -401,7 +407,7 @@ func TestBundlePolicy(t *testing.T) {
 	}
 }
 
-func TestExtensionContextPolicyRemainsLazy(t *testing.T) {
+func TestExtensionChunksRemainLazy(t *testing.T) {
 	body, err := StaticAsset("dist/asset-manifest.json")
 	if err != nil {
 		t.Fatal(err)
@@ -414,7 +420,8 @@ func TestExtensionContextPolicyRemainsLazy(t *testing.T) {
 	if err := json.Unmarshal(body, &graph); err != nil {
 		t.Fatal(err)
 	}
-	// Walk static imports only: the on-demand host may preload its policy chunk.
+	// Walk static imports only: the on-demand host may preload its policy and
+	// skills chunks.
 	var eager []string
 	for key, chunk := range graph {
 		if chunk.IsEntry {
@@ -430,10 +437,25 @@ func TestExtensionContextPolicyRemainsLazy(t *testing.T) {
 		}
 		seen[key] = true
 		chunk := graph[key]
-		if strings.HasPrefix(chunk.File, "chunks/extension-context-policies-") {
+		if strings.HasPrefix(chunk.File, "chunks/extension-context-policies-") || strings.HasPrefix(chunk.File, "chunks/extension-skills-") {
 			t.Fatalf("%s must not load through the eager chat graph", chunk.File)
 		}
 		eager = append(eager, chunk.Imports...)
+	}
+	lazy, err := testBuildAsset("dist/chunks/extension-skills.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []string{"dist/app.js", "dist/chunks/extension-host.js", "dist/chunks/extension-tools.js"} {
+		body, err := testBuildAsset(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, marker := range []string{"/admin/skills/files", "/admin/ai/generate"} {
+			if bytes.Contains(body, []byte(marker)) || !bytes.Contains(lazy, []byte(marker)) {
+				t.Errorf("%s must appear only in the extension-skills chunk, not %s", marker, other)
+			}
+		}
 	}
 }
 

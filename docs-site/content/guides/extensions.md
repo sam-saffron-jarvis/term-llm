@@ -62,13 +62,13 @@ term-llm extensions install owner/repo --provider claude-bin:sonnet
 
 ### Installing from Settings
 
-**Settings → Extensions → Install from GitHub** takes the same sources as the command. **Preview** downloads and validates the extension on the server and shows its source, commit, whether it contains JavaScript, the hosts it declares under `permissions`, its files and the static check's findings. Nothing is written until you install. Extensions with server-side SQL (`database: true`) can only be installed or updated from the command, where you approve the SQL itself.
+**Settings → Extensions → Install from GitHub** accepts the same sources. **Preview** validates the extension on the server and shows its source, commit, JavaScript use, declared `permissions` hosts, files and static findings; nothing is written until you install. Extensions with server-side SQL (`database: true`) install and update only from the command, where you approve the SQL.
 
-For JavaScript from outside the `term-llm` organization, **Scan for safety with the AI reviewer first** is checked by default. With it checked, the button reads **Scan and install**: the review runs first, and if either check reports a high-severity issue, or the review fails, nothing installs. The review stays on screen and **Install** stays disabled until you tick the box that accepts the risk. The review uses the server's default provider and the `extension-reviewer` agent's preferences.
+For JavaScript from outside the `term-llm` organization, **Scan for safety with the AI reviewer first** is checked by default, so the button reads **Scan and install**. If the review fails or either check reports a high-severity issue, nothing installs: the review stays on screen and **Install** stays disabled until you tick the box accepting the risk. The review uses the server's default provider and `extension-reviewer` preferences.
 
-Installed extensions show their source and commit in the list, with **Check for update**, **Roll back** (after an update) and **Remove**. An update shows the files it changes, marks hosts it newly declares as **(new)**, and is checked the same way; one that adds JavaScript to a CSS-only extension needs **Allow this extension to run JavaScript** ticked. Installs start disabled, like from the command line; turn them on in the list and save. **Install under a different ID** picks the ID when the default one is taken. Each preview gets one AI review; preview again for a fresh one. Previews expire after 15 minutes, and the files installed are exactly the ones previewed and reviewed.
+The list shows each installed extension's source and commit, with **Check for update**, **Roll back** (after an update) and **Remove**. Updates show changed files, mark newly declared hosts **(new)** and are checked the same way; adding JavaScript to a CSS-only extension needs **Allow this extension to run JavaScript** ticked. Installs start disabled, as from the command line; enable them in the list and save. **Install under a different ID** avoids a taken default. Each preview gets one AI review; preview again for another. Previews expire after 15 minutes and install exactly the files previewed and reviewed.
 
-These are ordinary signed-in API calls, so an enabled JavaScript extension can make them too, and install and enable more code without asking. That follows from extensions running as you; it is one more reason to enable only JavaScript you trust.
+These are ordinary signed-in API calls, so enabled JavaScript, which runs as you, can also install and enable more code without asking. Enable only JavaScript you trust.
 
 ## Directory and manifest
 
@@ -102,7 +102,7 @@ Specify `css`, `js` or `icons`. Use browser-ready modules, not TypeScript or JSX
 
 ## Network permissions
 
-The web UI sends a Content-Security-Policy (see [Content-Security-Policy](#content-security-policy)). By default the page may only load scripts, styles, fonts and images from its own origin and talk to its own server. An extension that fetches from an API, shows remote images, or loads web fonts or remote stylesheets declares those origins in `extension.yaml`:
+The web UI's [Content-Security-Policy](#content-security-policy) limits scripts, styles, fonts, images and connections to its own origin by default. An extension that fetches from an API, shows remote images, or loads web fonts or remote stylesheets declares those origins in `extension.yaml`:
 
 ```yaml
 permissions:
@@ -112,21 +112,21 @@ permissions:
   style: [https://fonts.googleapis.com]                          # <link rel=stylesheet>, @import
 ```
 
-The `font` and `style` pair above is what Google Fonts needs: the stylesheet comes from `fonts.googleapis.com` and the font files from `fonts.gstatic.com`.
+Google Fonts needs that `font` and `style` pair: the stylesheet from `fonts.googleapis.com`, font files from `fonts.gstatic.com`.
 
 Each entry must be a bare origin:
 
 - `https://host` or `https://host:port`. IPv4 literals such as `https://203.0.113.9` are accepted; IPv6 literals are not.
-- `https://*.example.com` covers subdomains of `example.com` (not `example.com` itself). The part after `*.` must be a registrable domain, not a public suffix: `*.co.uk`, `*.workers.dev`, `*.vercel.app` and `*.ngrok.io` are rejected because they would cover every tenant of a shared hosting domain. Name your own subdomain instead, such as `https://*.my-app.workers.dev`.
+- `https://*.example.com` covers subdomains of `example.com` (not `example.com` itself). The part after `*.` must be a registrable domain, not a public suffix: `*.co.uk`, `*.workers.dev`, `*.vercel.app` and `*.ngrok.io` are rejected as covering every tenant of shared hosting. Name your own subdomain instead, such as `https://*.my-app.workers.dev`.
 - `http://` (and `ws://` for `connect`) only for `localhost` and `127.0.0.1`, for local development.
 - `wss://` origins only under `connect`.
 - No paths, queries, credentials, bare `*`, `data:` or other schemes. At most 16 origins per kind. Unknown kinds such as `image:` are errors.
 
-An invalid `permissions` block makes the extension fail to load with a manifest error, like any other manifest problem. Only **enabled** extensions add origins to the policy, and editing `permissions` produces a new extension generation, so activation reloads open pages with the new policy.
+An invalid `permissions` block is a manifest error, so the extension fails to load. Only **enabled** extensions add origins to the policy. Editing `permissions` creates a new extension generation, so activation reloads open pages with the new policy.
 
-**The policy is page-wide.** A browser applies one policy to the whole document, so an origin declared by one enabled extension is reachable by every extension and by the app itself. Review declared hosts as a property of your whole extension set. Settings → Extensions lists each extension's declared hosts.
+**The policy is page-wide:** an origin declared by one enabled extension is reachable by every extension and the app itself. Review declared hosts as a property of your whole extension set; Settings → Extensions lists each extension's hosts.
 
-Declared hosts are also included in the policy header of pages served before sign-in. A bearer-token page starts extensions as soon as the token is accepted, without reloading, so the policy must already allow their hosts. Anyone who can load the sign-in page can therefore see the list of declared origins (not the extensions' code or settings).
+Pages served before sign-in also include declared hosts in their policy, since a bearer-token page starts extensions without reloading once the token is accepted. Anyone who can load the sign-in page can therefore see declared origins (not extension code or settings).
 
 
 ## Speed badge colors
@@ -140,7 +140,7 @@ Fast and Ultrafast use black text in light mode and light text on near-black in 
 }
 ```
 
-These colors apply to badge text, selected options and the Fast-only knob. Set `--speed-fast-bg` and `--speed-ultrafast-bg` for badge and selection backgrounds. Omit variables to keep defaults.
+These color badge text, selected options and the Fast-only knob; `--speed-fast-bg` and `--speed-ultrafast-bg` set badge and selection backgrounds. Omitted variables keep defaults.
 
 ## Icons
 
@@ -230,6 +230,8 @@ export function activate(ui) {
 - `insertComposerText(text)`: append without sending.
 - `icon(name)`: new `<svg>` including replacements.
 
+Agent, skill, AI, memory, job and title-refresh helpers are owner-only, not for linked devices.
+
 ### Project sidebar and sessions
 
 `ui.projects.mount(render)` adds a slot (`data-extension-slot` = extension ID) above chats in each expanded, available, unarchived project. Return cleanup synchronously for collapse/removal. `mount` returns unregister.
@@ -281,7 +283,7 @@ if (snapshot?.responseId) {
 }
 ```
 
-Owners only. Returns whether saved. With `serve.auto_title`, refresh uses `maxTurns` exchanges after `minNewTurns` prompts (each 1–20, default 2). Optional `lookbackHours` (1–168) excludes older context and permits one exchange after that much inactivity. Manual names stick.
+Returns whether saved. With `serve.auto_title`, refresh uses `maxTurns` exchanges after `minNewTurns` prompts (each 1–20, default 2). Optional `lookbackHours` (1–168) excludes older context and permits one exchange after that much inactivity. Manual names stick.
 
 ### Agent files
 
@@ -306,15 +308,43 @@ await a.update('ada', { [path]: 'Give one example.' }, {
 });
 ```
 
-Await `a.catalog()` for registry summaries, `a.files(name, dir?)` for one directory and `a.read(name, path)` for raw `{content, revision, executable}` (strict UTF-8; specify `{encoding: 'bytes'}` for binary).
+`a.catalog()` returns registry summaries, `a.files(name, dir?)` one directory and `a.read(name, path)` raw `{content, revision, executable}` (strict UTF-8; pass `{encoding: 'bytes'}` for binary).
 
-Map relative paths to strings, `Uint8Array` or `{content, executable}`. Omit unchanged files; `null` deletes. `ifMatch` checks revisions (`null` requires absence). Reload on conflict. Never retry uncertain saves automatically.
+Map relative paths to strings, `Uint8Array` or `{content, executable}`. Omit unchanged files; `null` deletes. `ifMatch` checks revisions (`null` requires absence). On conflict (409) reload; never retry uncertain saves automatically. Saves return `{name, revisions}`, aren't crash-atomic, reject symlinks and need hard links for replacements and deletions.
 
-Saves return `{name, revisions}` and take effect next chat turn. Only owners can edit user agents. `create` can shadow read-only built-ins and search paths. No symlinks. Saves validate `agent.yaml` but aren't crash-atomic. Replacements and deletions require hard links.
+Agent saves validate `agent.yaml` and take effect next chat turn. `create` can shadow read-only built-ins and search paths.
+
+### Skill files
+
+`ui.skills` likewise edits real skills, including scripts, in `~/.config/term-llm/skills`. Other user-scope skills are read-only (409) and `create` can shadow them. Project skills are excluded.
+
+```js
+const s = ui.skills;
+const draft = { 'SKILL.md': text };
+const { valid, error } = await s.validate(draft);
+const { instructions } = await s.preview(draft, 'main.go'); // expanded $ARGUMENTS
+const { files } = await s.files('go-lint');
+const old = files.find((f) => f.path === 'SKILL.md').revision;
+await s.update('go-lint', draft, { ifMatch: { 'SKILL.md': old } });
+```
+
+`catalog()` lists each skill directory (`name`) with `source`, `editable` and invocation metadata such as `modelInvocable`, or `error` for malformed skills, which remain readable and repairable. `files(name)` lists the bundle recursively with file revisions and a bundle `revision`. `update` requires `ifMatch` for every changed path. `rename(name, newName, {revision})` and `remove(name, {revision})` require that bundle revision; rename also rewrites a matching frontmatter `name`. Saves and drafts allow 16 MiB per file and 5,000 entries, and reject a `SKILL.md` over 1 MiB, unclosed, unloadable or mismatching its directory. Previews run no scripts or MCP servers. New chats see changes; running ones aren't interrupted.
+
+### Text generation
+
+```js
+const { text, model } = await ui.ai.generate({
+  instructions: 'Draft a SKILL.md. Reply with the file only.',
+  input: request,
+  signal: controller.signal
+});
+```
+
+One turn on the configured fast model, without tools, chat history or retries; `model` reports which. Limits: instructions 32 KiB, input 256 KiB, `maxOutputTokens` 8,192 (default 2,048), two concurrent requests, two minutes. Truncated output fails (422). Errors omit provider details (see the server log). Treat output as untrusted; review drafts before saving.
 
 ### Native memory fragments
 
-`ui.memory` uses the server's configured `memory.db`, scoped to one agent across projects. Only owners can use it, not linked devices. No extension database grant is needed.
+`ui.memory` uses the server's configured `memory.db`, scoped to one agent across projects, without an extension database grant.
 
 ```js
 const agent = 'ada';
@@ -331,7 +361,7 @@ Pass `nextCursor` back as `cursor`. Lists contain metadata, not bodies. Lists an
 
 `create({agent, path, content})` can initialize a store and returns `{path, revision}`. Updates return the new revision. On conflict (409), retain drafts and reload; never retry blindly.
 
-After confirming deletion with the user, `await ui.memory.delete({...key, ifMatch: note.revision})` removes one fragment, including its index entries, embeddings and source links. It returns `{path}`. This doesn't erase source conversations or regenerate `recent.md`.
+After the user confirms, `await ui.memory.delete({...key, ifMatch: note.revision})` removes one fragment with its index entries, embeddings and source links, returning `{path}`. It doesn't erase source conversations or regenerate `recent.md`.
 
 Writes accept up to 8,192 UTF-8 bytes. Excluded paths stay hidden; redacted, incomplete and oversized fragments can't be edited or deleted. `contentOmitted` means no safe complete body could be returned. The 20 newest recorded sources (`sourcesTruncated` signals omissions) describe origin, not version history. Message ranges are half-open, not UI anchors. Some source chats may be unavailable. Treat returned text as untrusted.
 
@@ -353,7 +383,7 @@ A schedule includes `runnerType`, `triggerType`, the configured `agent` (if any)
 
 Only `run()` includes `response`, `stdout`, `stderr`, and `error`, each capped at 64 KiB. Render this sensitive output as text. `outputTruncated` and `outputUnavailable` describe the preview, not execution (`truncated`). Refresh open running attempts only. Missing records return 404; unavailable sources return 503. Only local runs can link to chats.
 
-Trusted Web owners only, not linked devices. Co-hosted jobs already expose authenticated scheduler controls; this API is read-only, not a sandbox. On split hosts, configuring `TERM_LLM_JOBS_SERVER` and server-side `TERM_LLM_JOBS_TOKEN` grants owners read access to **all** jobs there. Use the exact API base, including any mount prefix. On older jobs servers, large records may exceed the read budget; upgrade the scheduler for bounded previews.
+Co-hosted jobs already expose authenticated scheduler controls; this API is read-only, not a sandbox. On split hosts, configuring `TERM_LLM_JOBS_SERVER` and server-side `TERM_LLM_JOBS_TOKEN` grants owners read access to **all** jobs there. Use the exact API base, including any mount prefix. On older jobs servers, large records may exceed the read budget; upgrade the scheduler for bounded previews.
 
 ## Server-side SQLite
 
@@ -412,15 +442,15 @@ One server owns each database under `$XDG_DATA_HOME/term-llm/extension-data/<sto
 
 ## Recovery
 
-Open the current web URL with **`?safe-mode=1`**, preferably in a fresh tab if JavaScript has frozen the original page. Safe mode skips all extension CSS and JS. It stays on for that tab until you explicitly exit it, including across session navigation.
+Open the current web URL with **`?safe-mode=1`**, in a fresh tab if JavaScript froze the original. Safe mode skips all extension CSS and JS and stays on for that tab, across session navigation, until you exit it.
 
-The stock settings panel remains available for repair or disabling extensions. Saving configuration does not exit safe mode automatically. To disable extensions for the whole process, restart with `--disable-extensions`. To disable them through configuration, set `enabled: []` in the active extension directory’s `extensions.yaml` and restart without the `--extensions` flag.
+The stock settings panel can still repair or disable extensions; saving doesn't exit safe mode. To disable extensions for the whole process, restart with `--disable-extensions`, or set `enabled: []` in the active extension directory’s `extensions.yaml` and restart without `--extensions`.
 
-**Extensions are trusted application code, not sandboxed widgets.** They can read displayed conversations and act with the browser's authenticated access. Safe mode recovers UI breakage; it does not undo network requests, data disclosure or malicious persistent changes. Only enable code you trust. The [Content-Security-Policy](#content-security-policy) limits which hosts the page can contact; it does not isolate extensions from the app or from each other.
+**Extensions are trusted application code, not sandboxed widgets.** They can read displayed conversations and act with the browser's authenticated access. Safe mode recovers UI breakage, not network requests, data disclosure or malicious persistent changes. Only enable code you trust. The [Content-Security-Policy](#content-security-policy) limits which hosts the page can contact; it does not isolate extensions from the app or from each other.
 
 ## Content-Security-Policy
 
-`term-llm serve web` attaches a Content-Security-Policy to the web UI page. It limits where page scripts (including extensions and any injected script) can send data or load resources from:
+`term-llm serve web` gives the web UI page a Content-Security-Policy limiting where page scripts (including extensions and any injected script) can send data or load resources from:
 
 ```text
 default-src 'self'; script-src 'self' blob: 'sha256-…'; style-src 'self' 'unsafe-inline' <style origins>;
@@ -430,9 +460,9 @@ frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self';
 form-action 'self'; frame-ancestors 'self'; report-uri <base>/v1/csp-report
 ```
 
-Inline bootstrap scripts are allowed by hash, not with `'unsafe-inline'`. `blob:` in `script-src` exists only for the live-voice audio worklet, which the page builds from a `blob:` URL; it lets page script run code it constructed itself, which an attacker who can already run script gains little from. Styles keep `'unsafe-inline'` because the startup screen, math and code highlighting use inline styles. Same-origin WebSockets and server-sent events are covered by `'self'`.
+Inline bootstrap scripts are allowed by hash, not with `'unsafe-inline'`. `blob:` in `script-src` exists only for the live-voice audio worklet, built from a `blob:` URL; it lets page script run code it constructed itself, of little use to an attacker who can already run script. Styles keep `'unsafe-inline'` because the startup screen, math and code highlighting use inline styles. Same-origin WebSockets and server-sent events are covered by `'self'`.
 
-External images and media in model replies (`![](https://…)`) are **not** allowed by default. Loading a remote image is the usual way a prompt-injected reply leaks conversation data, so the policy reports it (and blocks it when enforced). The same applies to remote `image_url` inputs sent by API clients and shown in the transcript. The stock UI loads no other remote images: its icons are bundled and uploads, generated images and media are served by term-llm. To allow a trusted image host, declare it in an extension's `img` permission.
+External images and media in model replies (`![](https://…)`) and remote `image_url` inputs from API clients shown in the transcript are **not** allowed by default: loading a remote image is the usual way a prompt-injected reply leaks conversation data, so the policy reports it (and blocks it when enforced). The stock UI loads no other remote images; it bundles icons and serves uploads, generated images and media itself. To allow a trusted image host, declare it in an extension's `img` permission.
 
 Set the mode with `serve.csp` in `config.yaml` or `--csp`:
 
@@ -444,13 +474,13 @@ Set the mode with `serve.csp` in `config.yaml` or `--csp`:
 
 In every mode `frame-src 'self'` stays enforced, so chat HTML previews cannot frame other sites.
 
-Browsers post violation reports to `<base>/v1/csp-report`. Reports carry no custom auth header, so this one endpoint accepts unauthenticated POSTs. It accepts only reports about a page below the base path on the request's own host or the `--public-url` host (behind a reverse proxy that rewrites `Host`, set `--public-url`), limits bodies to 16 KiB, and rate limits each client address with a small global cap on top; each report in a batch counts against the limit. Client addresses honour `X-Forwarded-For` only from `--passkey-trusted-proxy` peers. Only the directive, the blocked origin and the source file path are kept, in a small in-memory list; document URLs, query strings and code samples are discarded, and report bodies are never logged. A request from a script under `extensions/<generation>/<id>/` is attributed to that extension, and Settings → Extensions shows its recent "would be blocked" (or "blocked") requests. Because the endpoint is unauthenticated, treat these warnings as hints: someone who can reach the server could post fake ones.
+Browsers post violation reports without an auth header, so `<base>/v1/csp-report` accepts unauthenticated POSTs, but only reports about a page below the base path on the request's own host or the `--public-url` host (behind a reverse proxy that rewrites `Host`, set `--public-url`), limits bodies to 16 KiB, and rate limits each client address with a small global cap on top; each report in a batch counts against the limit. Client addresses honour `X-Forwarded-For` only from `--passkey-trusted-proxy` peers. Only the directive, blocked origin and source file path are kept, in a small in-memory list; document URLs, query strings and code samples are discarded and report bodies never logged. Requests from scripts under `extensions/<generation>/<id>/` are attributed to that extension; Settings → Extensions shows its recent "would be blocked" (or "blocked") requests. Treat these as hints: anyone who can reach the server could post fake ones.
 
-Through a Hub, the Hub rewrites the node's `report-uri` onto the node mount and adds hashes for the scripts it creates or rewrites. Reports then pass through the Hub's own authentication (browsers that send reports without the Hub session cookie drop them), and the node also accepts reports about the Hub's public host and node mount.
+Through a Hub, the Hub rewrites the node's `report-uri` onto the node mount and hashes the scripts it creates or rewrites. Reports then pass the Hub's own authentication (reports sent without the Hub session cookie are dropped), and the node also accepts reports about the Hub's public host and node mount.
 
-**Upgrade the Hub before switching nodes to `enforce`.** An older Hub rewrites the node's UI-prefix script and injects its own context script without adding their hashes. An enforcing node opened through it then blocks both, and open-via-hub breaks. Report-only nodes keep working through an older Hub, although their reports are not delivered because it does not rebase `report-uri`.
+**Upgrade the Hub before switching nodes to `enforce`.** An older Hub rewrites the node's UI-prefix script and injects its own context script without adding their hashes, so an enforcing node opened through it blocks both and open-via-hub breaks. Report-only nodes keep working, but an older Hub doesn't rebase `report-uri`, so their reports are lost.
 
-A suggested rollout is to leave the default `report-only` running with your usual extensions, check Settings → Extensions for warnings, add any missing `permissions`, then switch to `serve.csp: enforce`.
+To roll out, run the default `report-only` with your usual extensions, check Settings → Extensions for warnings, add missing `permissions`, then set `serve.csp: enforce`.
 
 ## Source inspection and cache
 
