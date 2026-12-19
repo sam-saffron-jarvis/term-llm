@@ -427,6 +427,17 @@ function subagentChildSessionIds(store: AppStore, tool: ToolCall): string[] {
     .filter(Boolean);
 }
 
+/** Spawn titles told apart across one group, keyed by call ID. */
+function groupSpawnTitles(store: AppStore, tools: ToolCall[]): Map<string, string> {
+  const spawns = tools.flatMap((tool) => {
+    const target =
+      tool.name.toLowerCase() === 'spawn_agent' && subagentChildTargets(store, tool)[0];
+    return target ? [{ id: tool.id, target }] : [];
+  });
+  const titles = subagentTitles(spawns.map((spawn) => spawn.target));
+  return new Map(spawns.map((spawn, index) => [spawn.id, titles[index]]));
+}
+
 /** Header text for lifecycle calls: assignments, never handles or IDs. */
 function lifecycleToolSummary(store: AppStore, tool: ToolCall): string | undefined {
   const name = tool.name.toLowerCase();
@@ -480,13 +491,13 @@ function SubagentProgressLine({
   tool,
   labelled = false,
   tickElapsed = true,
-  siblings,
+  spawnTitle,
 }: {
   tool: ToolCall;
   labelled?: boolean;
   tickElapsed?: boolean;
-  /** The group's calls, so repeated spawn titles are told apart. */
-  siblings?: ToolCall[];
+  /** Group-disambiguated spawn title; a scalar so memoized rows stay stable. */
+  spawnTitle?: string;
 }) {
   const store = useStore();
   const name = tool.name.toLowerCase();
@@ -551,13 +562,7 @@ function SubagentProgressLine({
   if (name === 'spawn_agent') {
     // Assignment first, then the real template, model and progress.
     const target = targets[0];
-    const spawns = (siblings || [tool]).filter((peer) => peer.name.toLowerCase() === name);
-    const peers = spawns.map((peer) =>
-      peer === tool ? target : subagentChildTargets(store, peer)[0],
-    );
-    const title =
-      (target && subagentTitles(peers.filter(Boolean))[peers.filter(Boolean).indexOf(target)]) ||
-      'Subagent';
+    const title = spawnTitle || subagentTitles(targets)[0] || 'Subagent';
     const meta = [target?.agentName, target?.model, ...parts].filter(Boolean);
     return (
       <div class="tool-progress subagent-row">
@@ -607,10 +612,10 @@ const Tool = memo(function Tool({
   onToggle,
   tickElapsed = true,
   resolveMedia,
-  siblings,
+  spawnTitle,
 }: {
   tool: ToolCall;
-  siblings?: ToolCall[];
+  spawnTitle?: string;
   expanded?: boolean;
   onToggle?: () => void;
   tickElapsed?: boolean;
@@ -710,7 +715,7 @@ const Tool = memo(function Tool({
             {status}
           </span>
         </button>
-        <SubagentProgressLine tool={tool} tickElapsed={tickElapsed} siblings={siblings} />
+        <SubagentProgressLine tool={tool} tickElapsed={tickElapsed} spawnTitle={spawnTitle} />
         {!outputInDetails && <OrderedToolOutput tool={tool} />}
         {expanded && (
           <div class="tool-details open">
@@ -815,6 +820,7 @@ function ToolGroup({
   const stopped = !running && visible.some((tool) => tool.status === 'cancelled');
   const runningTools = visible.filter((tool) => tool.status === 'running');
   // Delegation progress must remain visible when the ordinary tool group is collapsed.
+  const spawnTitles = groupSpawnTitles(store, visible);
   const delegations = visible.filter((tool) => {
     const name = tool.name.toLowerCase();
     return (
@@ -874,7 +880,12 @@ function ToolGroup({
       </button>
       {!expanded &&
         previews.map((tool) => (
-          <SubagentProgressLine key={tool.id} tool={tool} labelled siblings={visible} />
+          <SubagentProgressLine
+            key={tool.id}
+            tool={tool}
+            labelled
+            spawnTitle={spawnTitles.get(tool.id)}
+          />
         ))}
       {!expanded && hiddenPreviews.length > 0 && (
         <div class="tool-progress">
@@ -895,7 +906,7 @@ function ToolGroup({
               <div class="tool-group-entry-body">
                 <Tool
                   tool={tool}
-                  siblings={visible}
+                  spawnTitle={spawnTitles.get(tool.id)}
                   tickElapsed={expanded}
                   resolveMedia={resolveMedia}
                 />
