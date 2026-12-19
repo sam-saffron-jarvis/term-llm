@@ -53,6 +53,7 @@ type SpawnAgentRunner struct {
 	warnFunc          func(format string, args ...any)
 	enginesMu         sync.Mutex
 	engines           map[string]*engine.Engine
+	steerAcks         map[steerAckKey]func() // guarded by enginesMu
 	lifecycle         *tools.SpawnAgentTool
 	runMu             sync.Mutex
 	draining          bool
@@ -544,7 +545,7 @@ func (r *SpawnAgentRunner) runChildInternal(ctx context.Context, request runpkg.
 	if callback != nil {
 		sinkCallback = func(runID string, event tools.SubagentEvent) { callback(runID, event) }
 	}
-	sink := &spawnRunSink{callID: request.RunID, cb: sinkCallback, provider: providerName, model: modelName}
+	sink := &spawnRunSink{callID: request.RunID, cb: sinkCallback, provider: providerName, model: modelName, onSteeringCommitted: func(id string) { r.ackSteering(childSessionID, id) }}
 	sink.Start()
 	defer sink.Done()
 
@@ -645,6 +646,7 @@ func (r *SpawnAgentRunner) prepareLifecycleChildRequest(ctx context.Context, req
 			r.enginesMu.Lock()
 			delete(r.engines, childSessionID)
 			r.enginesMu.Unlock()
+			r.discardSteerAcks(childSessionID)
 		}
 	}
 
@@ -677,6 +679,8 @@ type spawnRunSink struct {
 	// handle is the host's view of this run. It is assigned once before the
 	// engine starts and read-only thereafter.
 	handle childRunSession
+	// onSteeringCommitted acknowledges a specific committed steering ID.
+	onSteeringCommitted func(string)
 
 	mu             sync.Mutex
 	output         runtime.RunnerOutput
@@ -796,6 +800,7 @@ func (s *spawnRunSink) Event(event core.Event) {
 		return
 	}
 	s.Start()
+	s.observeSteeringCommit(event)
 	s.mu.Lock()
 	s.output.Event(event)
 	var pending []tools.SubagentEvent

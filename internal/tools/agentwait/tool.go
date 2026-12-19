@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
@@ -24,6 +25,8 @@ const (
 	DefaultWaitSeconds = 240
 )
 
+const childRefDescription = "Exact child session ID or handle from a receipt or list_agents, in this parent session. Never infer it from a label."
+
 // Spec returns the schema for one agent lifecycle control tool.
 func Spec(name string) core.ToolSpec {
 	props := map[string]any{}
@@ -31,7 +34,7 @@ func Spec(name string) core.ToolSpec {
 	description := ""
 	switch name {
 	case WaitToolName:
-		props["agent_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Child session IDs"}
+		props["agent_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Exact child session IDs or handles from a receipt or list_agents, in this parent session; each must name a distinct child. Never infer one from a label."}
 		props["mode"] = map[string]any{"type": "string", "enum": []string{"collect", "peek", "watch"}, "description": "collect (default) returns results and media; peek returns status only; watch registers the current generations for a host lifecycle wake without collecting"}
 		props["return_when"] = map[string]any{"type": "string", "enum": []string{"all", "any"}, "description": "all (default) waits for all targets; any waits for an eligible result, skipping already-collected targets. In collect mode, any collects one result and previews the other targets. Not used by peek."}
 		props["max_wait"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 3600, "description": fmt.Sprintf("Collect budget in seconds: omitted or null uses %d, explicit 0 collects ready results immediately. Omit or use null/0 for peek/watch.", DefaultWaitSeconds)}
@@ -40,14 +43,15 @@ func Spec(name string) core.ToolSpec {
 		required = []string{"agent_ids"}
 		description = "Collect child results, peek at status, or register a durable watch. Collect blocks by default; peek never collects. For an earlier or subset wake on supported hosts, watch and yield if pending or ready, then collect the listed results. Do not sleep, repeatedly poll, or duplicate child work. No mode cancels children."
 	case ContinueToolName:
-		props["agent_id"] = map[string]any{"type": "string"}
+		props["agent_id"] = map[string]any{"type": "string", "description": childRefDescription}
 		props["instructions"] = map[string]any{"type": "string", "description": "New instruction for a stopped agent, or steering for a running agent"}
 		props["force"] = map[string]any{"type": "boolean", "description": "Force resumption despite possible concurrent work on another host; may duplicate side effects"}
 		props["wait"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 3600}
+		props["label"] = map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Update the user-visible assignment when resuming or steering. Omit or pass null to keep it; an empty string clears it. Does not change identity."}
 		required = []string{"agent_id"}
 		description = "Steer a running agent or resume a stopped agent with a fresh turn budget."
 	case CancelToolName:
-		props["agent_id"] = map[string]any{"type": "string"}
+		props["agent_id"] = map[string]any{"type": "string", "description": childRefDescription}
 		required = []string{"agent_id"}
 		description = "Cancel an agent and its active descendants; it may be resumed later."
 	case ListToolName:
@@ -83,11 +87,12 @@ type Host interface {
 
 // ControlArgs are the arguments shared by the agent lifecycle control tools.
 type ControlArgs struct {
-	AgentID      string `json:"agent_id"`
-	Instructions string `json:"instructions"`
-	Force        bool   `json:"force"`
-	Wait         *int   `json:"wait"`
-	Status       string `json:"status"`
+	AgentID      string  `json:"agent_id"`
+	Instructions string  `json:"instructions"`
+	Force        bool    `json:"force"`
+	Wait         *int    `json:"wait"`
+	Status       string  `json:"status"`
+	Label        *string `json:"label"` // nil keeps the label; "" clears it
 }
 
 // WaitArgs are the arguments to wait_agent.

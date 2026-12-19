@@ -24,6 +24,7 @@ func applyAgentReceiptMetadata(result *SpawnAgentResult, record session.AgentRun
 		return
 	}
 	result.Label = record.Label
+	result.Handle = record.Handle
 	result.RunGeneration = record.RunGeneration
 	result.ConfiguredModel = record.Model
 	result.CWD = record.BaseDir

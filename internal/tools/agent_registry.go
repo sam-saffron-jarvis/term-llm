@@ -80,6 +80,7 @@ var processAgentEntries sync.Map // agent_id -> *agentEntry, across host-owned t
 var processAgentAdmission sync.Mutex
 
 var errAgentCancelled = errors.New("agent cancelled by user")
+var errAgentNotFound = errors.New("agent not found")
 
 // AgentCancelled reports cancellation propagated by cancel_agent, not host exit.
 func AgentCancelled(ctx context.Context) bool {
@@ -104,6 +105,12 @@ func (m *agentManager) save(record session.AgentRun) bool {
 }
 
 func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun) (*agentEntry, error) {
+	return m.launch(ctx, name, prompt, requestedModel, callID, cb, external, runner, depth, resume, instructions, existing, nil)
+}
+
+// launch starts a generation. A non-nil label is the assignment for the new
+// generation; existing stays the admission-rollback state.
+func (m *agentManager) launch(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun, label *string) (*agentEntry, error) {
 	id := existing.ID
 	if id == "" {
 		id = session.NewID()
@@ -122,7 +129,10 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 	}
 	now := time.Now()
 	grant := resolveAgentTurnGrant(runner, name)
-	record := session.AgentRun{ID: id, ParentSessionID: parent, AgentName: name, Label: existing.Label, Prompt: prompt, Model: cmp.Or(requestedModel, existing.Model), BaseDir: existing.BaseDir, RunGeneration: existing.RunGeneration + 1, NotifyWhenDone: existing.NotifyWhenDone, NotifyOrigin: existing.NotifyOrigin, Status: "queued", TurnsGranted: grant, OwnerInstanceID: m.owner, UpdatedAt: now}
+	record := session.AgentRun{ID: id, ParentSessionID: parent, AgentName: name, Label: existing.Label, Handle: existing.Handle, Prompt: prompt, Model: cmp.Or(requestedModel, existing.Model), BaseDir: existing.BaseDir, RunGeneration: existing.RunGeneration + 1, NotifyWhenDone: existing.NotifyWhenDone, NotifyOrigin: existing.NotifyOrigin, Status: "queued", TurnsGranted: grant, OwnerInstanceID: m.owner, UpdatedAt: now}
+	if label != nil {
+		record.Label = *label
+	}
 	origin, _ := QueueAgentOriginFromContext(ctx)
 	if parent != "" && origin.SessionID == parent {
 		record.ParentResponseID = origin.ResponseID
@@ -205,7 +215,11 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 	m.agents[id] = e
 	processAgentEntries.Store(id, e)
 	m.mu.Unlock()
-	m.save(record)
+	if existing.ID == "" {
+		m.saveInitial(e, record)
+	} else {
+		m.save(record)
+	}
 	go func() {
 		defer releaseReload()
 		m.run(detached, e, runner, depth, requestedModel, resume, instructions)
@@ -320,6 +334,9 @@ func (m *agentManager) finish(e *agentEntry, result SpawnAgentRunResult, err err
 		record := e.record
 		m.mu.Unlock()
 		saved := m.save(record)
+		if saved {
+			persistLabel(m.store, record) // the launch already wrote this generation's label
+		}
 		m.mu.Lock()
 		e.terminalUnsaved = m.store != nil && !saved
 		m.mu.Unlock()
@@ -385,13 +402,13 @@ func lookupAgentRun(ctx context.Context, store session.AgentRunStore, owner, id,
 		record, err = store.GetAgentRun(ctx, id)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return record, nil, fmt.Errorf("agent not found")
+				return record, nil, errAgentNotFound
 			}
 			return record, nil, err
 		}
 	}
 	if record.ID == "" || record.ParentSessionID != parent {
-		return record, nil, fmt.Errorf("agent not found for this parent session")
+		return record, nil, fmt.Errorf("%w for this parent session", errAgentNotFound)
 	}
 	if e == nil && (record.Status == "queued" || record.Status == "running" || record.Status == "awaiting_approval") {
 		if record.OwnerInstanceID == owner || agentrun.OwnerTerminated(record.OwnerInstanceID) {

@@ -51,6 +51,9 @@ func ReceiptMetadataMap(record session.AgentRun) map[string]any {
 	if record.Label != "" {
 		fields["label"] = record.Label
 	}
+	if record.Handle != "" {
+		fields["handle"] = record.Handle
+	}
 	if record.RunGeneration != 0 {
 		fields["run_generation"] = record.RunGeneration
 	}

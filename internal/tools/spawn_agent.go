@@ -33,6 +33,7 @@ type SpawnAgentResult struct {
 	Duration        int64     `json:"duration_ms,omitempty"`
 	SessionID       string    `json:"session_id,omitempty"` // Child session ID for inspector integration
 	AgentID         string    `json:"agent_id,omitempty"`
+	Handle          string    `json:"handle,omitempty"` // Compact address in the parent's namespace; never a canonical ID
 	Label           string    `json:"label,omitempty"`
 	RunGeneration   int64     `json:"run_generation,omitempty"`
 	ConfiguredModel string    `json:"configured_model,omitempty"` // Configured override only; never a fabricated effective model
@@ -349,7 +350,7 @@ Guidelines:
 				"wait":             map[string]any{"type": "integer", "description": "Seconds to wait before detaching; 0 returns immediately (default 300)", "minimum": 0, "maximum": 3600},
 				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent eagerly on supported web and terminal-chat hosts, even while siblings run. Persists across continuation; ignored on other hosts."},
 				"cwd":              map[string]any{"type": "string", "description": "Optional existing child working directory; relative paths resolve against the parent's current working directory. Access still requires normal workspace approval."},
-				"label":            map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Optional short presentation label shown on lifecycle receipts and metadata notices; never identity or an instruction."},
+				"label":            map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Optional short user-visible assignment describing the work, not the template or model. Labels can repeat; address children only by returned handles or IDs."},
 				"model": map[string]any{
 					"type":        "string",
 					"description": "Optional model override in provider:model format. Use an exact model ID or a supported provider shorthand. If omitted, the sub-agent uses its configured/default model.",
