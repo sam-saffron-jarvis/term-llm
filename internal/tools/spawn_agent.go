@@ -373,7 +373,7 @@ Guidelines:
 					"maximum":     3600,
 				},
 				"wait":             map[string]any{"type": "integer", "description": "Seconds to wait before detaching; 0 returns immediately (default 300)", "minimum": 0, "maximum": 3600},
-				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent agent loop as soon as this child finishes; web host only, ignored elsewhere"},
+				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent agent loop eagerly when this child finishes on supported interactive hosts (web and terminal chat); ignored elsewhere"},
 				"cwd":              map[string]any{"type": "string", "description": "Optional existing child working directory; relative paths resolve against the parent's current working directory. Access still requires normal workspace approval."},
 				"label":            map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Optional short presentation label shown on lifecycle receipts and metadata notices; never identity or an instruction."},
 				"model": map[string]any{
@@ -655,8 +655,12 @@ func resolveAgentCWD(runner SpawnAgentRunner, cwd string) (string, error) {
 func (t *SpawnAgentTool) trustedCompletionOrigin(ctx context.Context) string {
 	parent := core.SessionIDFromContext(ctx)
 	origin, ok := QueueAgentOriginFromContext(ctx)
-	if parent != "" && ok && origin.Origin == QueueAgentOriginWeb && origin.SessionID == parent && agentCompletionWake(ctx) != nil && t.manager.store != nil {
-		return QueueAgentOriginWeb
+	if parent == "" || !ok || origin.SessionID != parent || agentCompletionWake(ctx) == nil || t.manager.store == nil {
+		return ""
+	}
+	switch origin.Origin {
+	case QueueAgentOriginWeb, QueueAgentOriginTUI:
+		return origin.Origin
 	}
 	return ""
 }

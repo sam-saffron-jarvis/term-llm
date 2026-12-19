@@ -155,7 +155,11 @@ func agentEventPending(record session.AgentRun) bool {
 	return record.CollectedAt.IsZero() && record.NotifiedAt.IsZero() && !record.WakeSuppressed && record.StopReason != "parent_stopped"
 }
 
-// PendingAgentEvents retains the web-only eager notify_when_done behavior.
+func agentEagerNotifyOrigin(origin string) bool {
+	return origin == QueueAgentOriginWeb || origin == QueueAgentOriginTUI
+}
+
+// PendingAgentEvents returns eager notify_when_done events for interactive hosts.
 // Unlike the unconditional barrier, this can offer one child while siblings run.
 func PendingAgentEvents(ctx context.Context, store session.AgentRunDeliveryStore, parent string) ([]session.AgentRun, error) {
 	if store == nil || parent == "" {
@@ -167,7 +171,7 @@ func PendingAgentEvents(ctx context.Context, store session.AgentRunDeliveryStore
 	}
 	var pending []session.AgentRun
 	for _, record := range rows {
-		if record.ParentSessionID != parent || record.NotifyOrigin != QueueAgentOriginWeb || !agentEventPending(record) {
+		if record.ParentSessionID != parent || !agentEagerNotifyOrigin(record.NotifyOrigin) || !agentEventPending(record) {
 			continue
 		}
 		if !agentTerminal(record.Status) {

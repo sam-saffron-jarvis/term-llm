@@ -32,8 +32,11 @@ func agentLifecyclePolicyFor(ctx context.Context, store session.AgentRunStore, r
 		policy.CanSteer = !policy.restricted
 	case "running_elsewhere":
 		policy.CanContinue = !policy.restricted && !policy.recovery
+		policy.Resumable = false
 	}
-	policy.Resumable = policy.CanContinue
+	if record.Status != "running_elsewhere" {
+		policy.Resumable = policy.CanContinue
+	}
 	return policy
 }
 

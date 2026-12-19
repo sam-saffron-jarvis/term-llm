@@ -26,7 +26,7 @@ func StopRequested(ctx context.Context) (bool, bool) {
 // RunContext preserves human authority and lifecycle routing across view changes.
 func RunContext(ctx context.Context, sessionID string, stopped *atomic.Bool, barrier bool, wake func(string)) context.Context {
 	ctx = ContextWithStop(core.ContextWithSessionID(ctx, sessionID), stopped)
-	ctx = tools.ContextWithQueueAgentOrigin(ctx, tools.QueueAgentOriginContext{Origin: "tui", SessionID: sessionID, ResponseID: parentResponseID(ctx)})
+	ctx = tools.ContextWithQueueAgentOrigin(ctx, tools.QueueAgentOriginContext{Origin: tools.QueueAgentOriginTUI, SessionID: sessionID, ResponseID: parentResponseID(ctx)})
 	ctx = tools.ContextWithAgentCompletionWake(ctx, wake)
 	if barrier {
 		ctx, _ = tools.WithAgentCollectionScope(ctx)
@@ -37,14 +37,33 @@ func RunContext(ctx context.Context, sessionID string, stopped *atomic.Bool, bar
 
 // Pending excludes deleted/archived parents before reconciling child state.
 func Pending(ctx context.Context, store session.Store, parentID string) ([]session.AgentRun, error) {
+	events, _, err := PendingWake(ctx, store, parentID)
+	return events, err
+}
+
+// PendingWake prefers the unconditional all-children barrier, then eager
+// notify_when_done events. The bool reports whether the barrier is ready.
+func PendingWake(ctx context.Context, store session.Store, parentID string) ([]session.AgentRun, bool, error) {
 	parent, err := store.Get(ctx, parentID)
 	if errors.Is(err, session.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil || parent == nil || parent.Archived {
-		return nil, err
+		return nil, false, err
 	}
-	return tools.PendingAgentBarrier(ctx, session.AsAgentRunDeliveryStore(store), parentID)
+	delivery := session.AsAgentRunDeliveryStore(store)
+	barrier, err := tools.PendingAgentBarrier(ctx, delivery, parentID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(barrier) > 0 {
+		return barrier, true, nil
+	}
+	eager, err := tools.PendingAgentEvents(ctx, delivery, parentID)
+	if err != nil {
+		return nil, false, err
+	}
+	return eager, false, nil
 }
 
 // ProviderSettings restores durable selection, falling back for older sessions.

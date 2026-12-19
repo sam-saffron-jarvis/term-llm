@@ -31,6 +31,7 @@ type agentBarrierCoordinator struct {
 type agentBarrierTurn struct {
 	coordinator *agentBarrierCoordinator
 	events      []session.AgentRun
+	barrier     bool
 	background  bool
 }
 
@@ -41,6 +42,7 @@ type AgentBarrierMsg struct {
 	periodic    bool
 	checked     bool
 	events      []session.AgentRun
+	barrier     bool
 	result      tea.Msg
 	err         error
 	prepared    *agentBarrierPrepared
@@ -202,7 +204,7 @@ func (msg AgentBarrierMsg) Update(visible *Model) tea.Cmd {
 			}
 			c.model.pendingTurnLease.Store(msg.prepared.lease)
 			c.checking = true
-			turn := &agentBarrierTurn{coordinator: c, events: msg.events, background: c.model != visible}
+			turn := &agentBarrierTurn{coordinator: c, events: msg.events, barrier: msg.barrier, background: c.model != visible}
 			_, cmd := c.model.beginResponse("", agentBarrierNotice, nil, turn, nil)
 			cmds = append(cmds, cmd)
 			if c.model == visible {
@@ -214,7 +216,7 @@ func (msg AgentBarrierMsg) Update(visible *Model) tea.Cmd {
 		case msg.checked && len(msg.events) > 0 && c.idle(manager, visible):
 			c.checking = true
 			c.model.agentBarrierAdmitting.Store(true)
-			cmds = append(cmds, c.prepareCmd(manager, msg.events))
+			cmds = append(cmds, c.prepareWakeCmd(manager, msg.events, msg.barrier))
 		}
 	}
 
@@ -250,7 +252,7 @@ func (c *agentBarrierCoordinator) checkCmd(manager *MainRunManager) tea.Cmd {
 		ctx, cancel := context.WithTimeout(manager.ctx, turnLeaseAdmitTimeout)
 		defer cancel()
 		result := AgentBarrierMsg{manager: manager, coordinator: c, checked: true, stop: stop}
-		result.events, result.err = agentbarrier.Pending(ctx, c.model.store, c.sessionID)
+		result.events, result.barrier, result.err = agentbarrier.PendingWake(ctx, c.model.store, c.sessionID)
 		return result
 	}
 }
@@ -294,6 +296,10 @@ func (msg AgentBarrierMsg) releasePrepared() {
 }
 
 func (c *agentBarrierCoordinator) prepareCmd(manager *MainRunManager, events []session.AgentRun) tea.Cmd {
+	return c.prepareWakeCmd(manager, events, true)
+}
+
+func (c *agentBarrierCoordinator) prepareWakeCmd(manager *MainRunManager, events []session.AgentRun, barrier bool) tea.Cmd {
 	// Capture settings on Update; the worker never mutates the Tea model.
 	m := c.model
 	store, providerKey, model := m.store, m.providerKey, m.modelName
@@ -306,8 +312,8 @@ func (c *agentBarrierCoordinator) prepareCmd(manager *MainRunManager, events []s
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(manager.ctx, turnLeaseAdmitTimeout)
 		defer cancel()
-		result := AgentBarrierMsg{manager: manager, coordinator: c, events: events, stop: stop}
-		lease, admitErr := m.acquireAgentTurnLease(ctx, c.sessionID, events)
+		result := AgentBarrierMsg{manager: manager, coordinator: c, events: events, barrier: barrier, stop: stop}
+		lease, admitErr := m.acquireAgentTurnLeaseMode(ctx, c.sessionID, events, barrier)
 		if admitErr != nil && !errors.Is(admitErr, errTranscriptStale) {
 			result.err = admitErr
 			return result

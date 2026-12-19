@@ -92,19 +92,23 @@ func TestPendingAgentEventsRecoverSameProcessReloadWithoutResumingChild(t *testi
 	}
 }
 
-// An untrusted or non-web host ignores notify_when_done instead of refusing
-// the spawn; only a detached, still-running child gets a wait_agent notice.
+// An unsupported or mismatched host ignores notify_when_done instead of
+// refusing the spawn; only a detached, still-running child gets a wait_agent
+// notice. Web and terminal chat accept the trusted interactive origin.
 func TestAgentNotifyIgnoredOnUntrustedHost(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		origin QueueAgentOriginContext
-		inline bool
+		name     string
+		origin   QueueAgentOriginContext
+		accepted bool
+		inline   bool
 	}{
-		{"none", QueueAgentOriginContext{}, false},
-		{"tui", QueueAgentOriginContext{Origin: "tui", SessionID: "parent"}, false},
-		{"tui inline", QueueAgentOriginContext{Origin: "tui", SessionID: "parent"}, true},
-		{"other web session", QueueAgentOriginContext{Origin: QueueAgentOriginWeb, SessionID: "other"}, false},
-		{"telegram", QueueAgentOriginContext{Origin: QueueAgentOriginTelegram, SessionID: "parent"}, false},
+		{"none", QueueAgentOriginContext{}, false, false},
+		{"tui", QueueAgentOriginContext{Origin: QueueAgentOriginTUI, SessionID: "parent"}, true, false},
+		{"tui inline", QueueAgentOriginContext{Origin: QueueAgentOriginTUI, SessionID: "parent"}, true, true},
+		{"web", QueueAgentOriginContext{Origin: QueueAgentOriginWeb, SessionID: "parent"}, true, false},
+		{"nested tui runner", QueueAgentOriginContext{Origin: QueueAgentOriginTUI, SessionID: "root-parent"}, false, false},
+		{"other web session", QueueAgentOriginContext{Origin: QueueAgentOriginWeb, SessionID: "other"}, false, false},
+		{"telegram", QueueAgentOriginContext{Origin: QueueAgentOriginTelegram, SessionID: "parent"}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
@@ -124,8 +128,17 @@ func TestAgentNotifyIgnoredOnUntrustedHost(t *testing.T) {
 			}
 			out := lifecycleCall(t, tool, ctx, args)
 			result := lifecycleResult(t, out)
-			if out.IsError || result.AgentID == "" || strings.Contains(result.Notice, "wait_agent") == tc.inline {
+			if out.IsError || result.AgentID == "" {
 				t.Fatalf("output=%+v", out)
+			}
+			if tc.accepted {
+				if strings.Contains(result.Notice, "notify_when_done was ignored") || (result.WakePolicy != "eager" && !tc.inline) {
+					t.Fatalf("accepted notify receipt = %+v", result)
+				}
+			} else if !tc.inline && !strings.Contains(result.Notice, "wait_agent") {
+				t.Fatalf("ignored notify missing wait_agent notice: %+v", result)
+			} else if tc.inline && strings.Contains(result.Notice, "notify_when_done was ignored") {
+				t.Fatalf("inline child got detached ignore notice: %+v", result)
 			}
 			<-child.entered
 			if !tc.inline {
@@ -137,8 +150,15 @@ func TestAgentNotifyIgnoredOnUntrustedHost(t *testing.T) {
 				t.Fatal(err)
 			}
 			stored, err := store.GetAgentRun(context.Background(), result.AgentID)
-			if err != nil || stored.NotifyWhenDone || stored.NotifyOrigin != "" {
-				t.Fatalf("stored run = %+v, %v", stored, err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.accepted {
+				if !stored.NotifyWhenDone || stored.NotifyOrigin != tc.origin.Origin {
+					t.Fatalf("accepted stored run = %+v", stored)
+				}
+			} else if stored.NotifyWhenDone || stored.NotifyOrigin != "" {
+				t.Fatalf("ignored stored run = %+v", stored)
 			}
 		})
 	}

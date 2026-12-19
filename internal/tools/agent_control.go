@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -32,9 +33,11 @@ func (t *agentControlTool) Spec() core.ToolSpec {
 	switch t.name {
 	case WaitAgentToolName:
 		props["agent_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Child session IDs to wait for"}
-		props["max_wait"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 3600, "description": "Wait budget in seconds; 0 takes a snapshot"}
+		props["max_wait"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 3600, "description": "Overall wait budget in seconds; 0 takes a snapshot"}
+		props["return_when"] = map[string]any{"type": "string", "enum": []string{"all", "any"}, "description": "all waits for every requested agent (default); any returns when the first requested agent is terminal regardless of input order"}
+		props["peek"] = map[string]any{"type": "boolean", "description": "Return current status metadata without waiting, collecting results, or returning media"}
 		required = []string{"agent_ids"}
-		description = "Wait for agents without cancelling them; returns their current status."
+		description = "Wait for agents without cancelling them; returns their current status. Use return_when any for the first terminal child, or peek for non-destructive status."
 	case ContinueAgentToolName:
 		props["agent_id"] = map[string]any{"type": "string"}
 		props["instructions"] = map[string]any{"type": "string", "description": "New instruction for a stopped agent, or steering for a running agent"}
@@ -79,6 +82,8 @@ type agentControlArgs struct {
 	Force        bool     `json:"force"`
 	Wait         *int     `json:"wait"`
 	MaxWait      int      `json:"max_wait"`
+	ReturnWhen   string   `json:"return_when"`
+	Peek         bool     `json:"peek"`
 	Status       string   `json:"status"`
 }
 
@@ -149,11 +154,14 @@ func (t *agentControlTool) wait(ctx context.Context, parent string, a agentContr
 	if a.MaxWait < 0 || a.MaxWait > 3600 {
 		return agentControlError("max_wait must be between 0 and 3600")
 	}
+	returnWhen := strings.TrimSpace(a.ReturnWhen)
+	if returnWhen == "" {
+		returnWhen = "all"
+	}
+	if returnWhen != "all" && returnWhen != "any" {
+		return agentControlError("return_when must be all or any")
+	}
 	m := t.spawn.manager
-	results := make([]json.RawMessage, 0, len(a.AgentIDs))
-	// Media produced by detached children is only delivered when collected;
-	// releaseCollected drops it afterwards, so carry it on this tool result.
-	var media []core.MediaArtifact
 	// Resolve every ID before waiting or collecting anything: an unknown ID
 	// must not discard results (and media) already collected for earlier IDs,
 	// which cannot be delivered again once their entries are released.
@@ -162,6 +170,16 @@ func (t *agentControlTool) wait(ctx context.Context, parent string, a agentContr
 			return agentControlError(fmt.Sprintf("%s: %v", id, err))
 		}
 	}
+	if a.Peek {
+		return m.peek(ctx, parent, a.AgentIDs)
+	}
+	if returnWhen == "any" {
+		return m.waitAny(ctx, parent, a.AgentIDs, a.MaxWait)
+	}
+	results := make([]json.RawMessage, 0, len(a.AgentIDs))
+	// Media produced by detached children is only delivered when collected;
+	// releaseCollected drops it afterwards, so carry it on this tool result.
+	var media []core.MediaArtifact
 	deadline := time.Now().Add(time.Duration(a.MaxWait) * time.Second)
 	for _, id := range a.AgentIDs {
 		record, e, err := m.get(ctx, id, parent)
@@ -190,6 +208,167 @@ func (t *agentControlTool) wait(ctx context.Context, parent string, a agentContr
 	out := core.TextOutput(string(data))
 	out.Media = core.NormalizeMedia(media, nil)
 	return out
+}
+
+func (m *agentManager) peek(ctx context.Context, parent string, ids []string) core.ToolOutput {
+	results := make([]json.RawMessage, 0, len(ids))
+	for _, id := range ids {
+		record, _, err := m.get(ctx, id, parent)
+		if err != nil {
+			failure, _ := json.Marshal(map[string]string{"agent_id": id, "error": err.Error()})
+			results = append(results, failure)
+			continue
+		}
+		out := m.output(ctx, record, nil)
+		var payload SpawnAgentResult
+		if json.Unmarshal([]byte(out.Content), &payload) != nil {
+			payload = SpawnAgentResult{AgentID: id, Status: record.Status}
+			applyAgentReceiptMetadata(&payload, record)
+		}
+		// Peek is status-only: no output, error text, or media are delivered and
+		// nothing is collected or released.
+		payload.Output = ""
+		payload.Error = ""
+		payload.Type = ""
+		data, _ := json.Marshal(payload)
+		results = append(results, json.RawMessage(data))
+	}
+	encoded, _ := json.Marshal(results)
+	return core.TextOutput(string(encoded))
+}
+
+func (m *agentManager) waitAny(ctx context.Context, parent string, ids []string, maxWait int) core.ToolOutput {
+	attachments := make(map[*agentEntry]*agentAttachment)
+	detachAll := func() {
+		for e, attached := range attachments {
+			m.detach(e, attached)
+		}
+		attachments = make(map[*agentEntry]*agentAttachment)
+	}
+	defer detachAll()
+	type waitAnyState struct {
+		id     string
+		record session.AgentRun
+		entry  *agentEntry
+		err    error
+	}
+	states := func() []waitAnyState {
+		out := make([]waitAnyState, 0, len(ids))
+		for _, id := range ids {
+			record, e, err := m.get(ctx, id, parent)
+			out = append(out, waitAnyState{id: id, record: record, entry: e, err: err})
+		}
+		return out
+	}
+	tryAttach := func(list []waitAnyState) {
+		cb := SubagentEventCallbackFromContext(ctx)
+		callID := core.CallIDFromContext(ctx)
+		for _, state := range list {
+			if state.err != nil || state.entry == nil || state.entry.finished() {
+				continue
+			}
+			if _, exists := attachments[state.entry]; !exists {
+				attachments[state.entry] = m.attach(state.entry, cb, callID)
+			}
+		}
+	}
+	selectTerminal := func(list []waitAnyState) (waitAnyState, bool) {
+		var chosen waitAnyState
+		found := false
+		for _, state := range list {
+			if state.err != nil || !agentTerminal(state.record.Status) {
+				continue
+			}
+			if !found || state.record.UpdatedAt.Before(chosen.record.UpdatedAt) {
+				chosen, found = state, true
+			}
+		}
+		return chosen, found
+	}
+	deliverOne := func(state waitAnyState) core.ToolOutput {
+		if state.err != nil {
+			failure, _ := json.Marshal(map[string]string{"agent_id": state.id, "error": state.err.Error()})
+			data, _ := json.Marshal([]json.RawMessage{failure})
+			return core.TextOutput(string(data))
+		}
+		out := m.deliver(ctx, state.record, state.entry)
+		data, _ := json.Marshal([]json.RawMessage{json.RawMessage(out.Content)})
+		result := core.TextOutput(string(data))
+		result.Media = core.NormalizeMedia(out.Media, nil)
+		return result
+	}
+	deliverSnapshot := func(list []waitAnyState) core.ToolOutput {
+		results := make([]json.RawMessage, 0, len(list))
+		var media []core.MediaArtifact
+		for _, state := range list {
+			if state.err != nil {
+				failure, _ := json.Marshal(map[string]string{"agent_id": state.id, "error": state.err.Error()})
+				results = append(results, failure)
+				continue
+			}
+			agentwait.Observe(ctx, state.record, maxWait > 0)
+			out := m.deliver(ctx, state.record, state.entry)
+			results = append(results, json.RawMessage(out.Content))
+			media = append(media, out.Media...)
+		}
+		data, _ := json.Marshal(results)
+		result := core.TextOutput(string(data))
+		result.Media = core.NormalizeMedia(media, nil)
+		return result
+	}
+	if maxWait == 0 {
+		list := states()
+		if chosen, ok := selectTerminal(list); ok {
+			return deliverOne(chosen)
+		}
+		return deliverSnapshot(list)
+	}
+	timer := time.NewTimer(time.Duration(maxWait) * time.Second)
+	defer timer.Stop()
+	for {
+		list := states()
+		tryAttach(list)
+		if chosen, ok := selectTerminal(list); ok {
+			// A satisfied any-wait returns only its first terminal child. The
+			// caller did not miss a wait on active siblings, so do not register
+			// them as continuation/join evidence.
+			detachAll()
+			return deliverOne(chosen)
+		}
+		cases := []reflect.SelectCase{
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(timer.C)},
+			{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())},
+		}
+		seen := make(map[*agentEntry]bool)
+		for _, state := range list {
+			if state.err != nil || state.entry == nil || seen[state.entry] {
+				continue
+			}
+			seen[state.entry] = true
+			// Always select on done, even if it just closed between the record
+			// snapshot and this select; a closed channel resnapshots immediately
+			// instead of blocking behind slower siblings.
+			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(state.entry.done)})
+		}
+		if len(cases) == 2 {
+			// Only remote or already-terminal records exist: never invent a blocking wait.
+			detachAll()
+			return deliverSnapshot(list)
+		}
+		chosen, _, _ := reflect.Select(cases)
+		if chosen == 0 || chosen == 1 {
+			list = states()
+			if picked, ok := selectTerminal(list); ok {
+				detachAll()
+				return deliverOne(picked)
+			}
+			// Timeout without any terminal result is an unresolved explicit
+			// wait: deliverSnapshot records the still-running watched
+			// generations as continuation evidence for the enclosing turn.
+			detachAll()
+			return deliverSnapshot(list)
+		}
+	}
 }
 
 func agentTerminal(status string) bool { return agentrun.Terminal(status) }

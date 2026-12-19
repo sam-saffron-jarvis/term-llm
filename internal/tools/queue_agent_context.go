@@ -7,6 +7,7 @@ import (
 
 const (
 	QueueAgentOriginWeb      = "web"
+	QueueAgentOriginTUI      = "tui"
 	QueueAgentOriginTelegram = "telegram"
 
 	QueueAgentNotifyOriginHeader         = "X-Term-LLM-Queue-Agent-Origin"

@@ -108,12 +108,17 @@ func parentResponseID(ctx context.Context) string {
 	return fence.ResponseID
 }
 
-// PersistNotice writes synthetic input only after run admission.
-func PersistNotice(ctx context.Context, store session.Store, events []session.AgentRun, messages []core.Message, boundary *runboundary.Tracker) ([]core.Message, *session.Message, error) {
+// PersistNotice writes synthetic input only after run admission. allDone
+// defaults to true for the unconditional barrier notice.
+func PersistNotice(ctx context.Context, store session.Store, events []session.AgentRun, messages []core.Message, boundary *runboundary.Tracker, allDone ...bool) ([]core.Message, *session.Message, error) {
 	if err := CheckRun(ctx); err != nil {
 		return nil, nil, err
 	}
-	notice := tools.AgentLifecycleMessage(events, true)
+	complete := true
+	if len(allDone) > 0 {
+		complete = allDone[0]
+	}
+	notice := tools.AgentLifecycleMessage(events, complete)
 	if len(messages) > 0 && sameNotice(messages[len(messages)-1], notice) {
 		rows, err := store.GetMessages(ctx, core.SessionIDFromContext(ctx), 0, 0)
 		if err != nil {

@@ -27,7 +27,7 @@ func (turn *agentBarrierTurn) offeredEvents() []session.AgentRun {
 }
 
 func (m *Model) persistAgentBarrierNotice(ctx context.Context, runID string, barrier *agentBarrierTurn, messages []core.Message, boundary *runboundary.Tracker) ([]core.Message, error) {
-	messages, row, err := agentbarrier.PersistNotice(ctx, m.store, barrier.events, messages, boundary)
+	messages, row, err := agentbarrier.PersistNotice(ctx, m.store, barrier.events, messages, boundary, barrier.barrier)
 	if err == nil {
 		m.setStreamingContextMessages(messages)
 		if row != nil {
