@@ -15,7 +15,7 @@ import (
 // Increment when adding new migrations.
 const (
 	projectSchemaVersion = 47
-	schemaVersion        = 78
+	schemaVersion        = 79
 )
 
 var recentSessionMigrations = []migration{
@@ -24,6 +24,7 @@ var recentSessionMigrations = []migration{
 	{version: 76, description: "persist response and session active time", up: activetimedb.MigrateV76},
 	{version: 77, description: "repair missing active turn fence on pre-release databases", up: activetimedb.MigrateV77},
 	{version: 78, description: "persist last resolved main model selection", up: modelevidence.MigrateV78},
+	{version: 79, description: "persist delegated agent presentation label", up: MigrateAgentRunLabelV79},
 }
 
 // migration represents a schema migration.

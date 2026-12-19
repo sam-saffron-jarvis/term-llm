@@ -95,6 +95,18 @@ func (s *SQLiteStore) FinalizeResponseRun(ctx context.Context, terminal Response
  (SELECT 1 FROM notification_incorporated_agents i WHERE i.response_id=? AND i.child_session_id=session_agent_runs.child_session_id AND i.run_generation=session_agent_runs.run_generation)`, now, terminal.ResponseID); err != nil {
 			return AttentionState{}, fmt.Errorf("acknowledge incorporated agent generations: %w", err)
 		}
+		// Lifecycle-turn collections are provisional until this successful
+		// settlement. Commit exact generations before awaiting join cleanup so
+		// a result delivered in a successful turn is neither re-woken nor left
+		// as `waiting_join`.
+		for _, event := range terminal.CollectedAgents {
+			if event.ID == "" || (event.ParentSessionID != "" && event.ParentSessionID != sessionID) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE session_agent_runs SET collected_at=COALESCE(collected_at,?) WHERE child_session_id=? AND parent_session_id=? AND run_generation=?`, now, event.ID, sessionID, event.RunGeneration); err != nil {
+				return AttentionState{}, fmt.Errorf("commit lifecycle agent collection: %w", err)
+			}
+		}
 	}
 	intermediate, err := notificationdb.PrepareTerminalTx(ctx, tx, notification)
 	if err != nil {

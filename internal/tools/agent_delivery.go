@@ -189,13 +189,14 @@ func AgentLifecycleMessage(events []session.AgentRun, allDone bool) core.Message
 	type event struct {
 		ID         string `json:"agent_id"`
 		Name       string `json:"agent_name"`
+		Label      string `json:"label,omitempty"`
 		Generation int64  `json:"run_generation"`
 		Status     string `json:"status"`
 		Reason     string `json:"reason,omitempty"`
 	}
 	items := make([]event, 0, len(events))
 	for _, run := range events {
-		items = append(items, event{run.ID, run.AgentName, run.RunGeneration, run.Status, run.StopReason})
+		items = append(items, event{run.ID, run.AgentName, run.Label, run.RunGeneration, run.Status, run.StopReason})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	encoded, _ := json.Marshal(items)

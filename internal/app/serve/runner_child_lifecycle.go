@@ -223,14 +223,15 @@ func (env *cmdRunEnvironment) deliverChildLifecycleNotice(ctx context.Context, s
 			boundary.BeginChildTurn()
 		}
 		env.resetChildOutputCapture()
-		result := env.runChildLifecycleTurn(env.childLifecycleTurnContext(ctx, restricted), false, sink, turn, notice, env.childLifecycleRequest(limit))
+		attemptCtx, _ := tools.WithAgentCollectionScope(env.childLifecycleTurnContext(ctx, restricted))
+		result := env.runChildLifecycleTurn(attemptCtx, false, sink, turn, notice, env.childLifecycleRequest(limit))
 		budget.spend(childLifecycleCharge(result.outcome.turns, limit, result.err))
 		outcome.adopt(result.outcome)
 		switch {
 		case result.err == nil:
 			// The results have been delivered to the child: only the durable
 			// acknowledgement is retried, never another inference.
-			if env.acknowledgeChildBarrier(ctx, events) {
+			if env.acknowledgeChildBarrier(attemptCtx, events) {
 				return outcome, true, nil
 			}
 			return outcome, false, ctx.Err()
@@ -239,7 +240,7 @@ func (env *cmdRunEnvironment) deliverChildLifecycleNotice(ctx context.Context, s
 			// on it and its tool calls and results are persisted. Acknowledge the
 			// offered generations, keep the typed limit as the run's outcome, and
 			// let the next pass wait for any child this turn started.
-			if env.acknowledgeChildBarrier(ctx, events) {
+			if env.acknowledgeChildBarrier(attemptCtx, events) {
 				return outcome, true, result.err
 			}
 			return outcome, false, result.err
@@ -408,6 +409,9 @@ func (env *cmdRunEnvironment) acknowledgeChildBarrier(ctx context.Context, event
 	for attempt := 0; ; attempt++ {
 		ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		err := tools.AcknowledgeAgentEvents(ackCtx, env.agentRunDelivery(), events)
+		if err == nil {
+			err = tools.CommitAgentCollections(ackCtx, session.AsAgentRunStore(env.store))
+		}
 		cancel()
 		if err == nil {
 			return true

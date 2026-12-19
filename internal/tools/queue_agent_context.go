@@ -96,6 +96,11 @@ func ContextWithAgentRecoveryNotice(ctx context.Context) context.Context {
 	return context.WithValue(ctx, agentRecoveryNoticeKey{}, true)
 }
 
+func agentRecoveryNotice(ctx context.Context) bool {
+	notice, _ := ctx.Value(agentRecoveryNoticeKey{}).(bool)
+	return notice
+}
+
 // ContextWithAgentLifecycleWake installs the unconditional lifecycle signal.
 // The callback must only schedule host reconciliation, never run a turn inline.
 func ContextWithAgentLifecycleWake(ctx context.Context, wake func(string)) context.Context {

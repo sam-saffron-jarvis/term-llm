@@ -173,6 +173,19 @@ func (r *SpawnAgentRunner) AgentRunStore() session.AgentRunStore {
 	return session.AsAgentRunStore(r.store)
 }
 
+// SpawnAgentMaxTurns reports the effective configured turn grant for one child
+// definition, falling back to the subagent default when unset.
+func (r *SpawnAgentRunner) SpawnAgentMaxTurns(name string) int {
+	agent, err := r.resolveSpawnAgent(name)
+	if err != nil || agent == nil {
+		return 0
+	}
+	if agent.MaxTurns > 0 {
+		return agent.MaxTurns
+	}
+	return tools.DefaultSubagentMaxTurns
+}
+
 func (r *SpawnAgentRunner) SetAgentLifecycleTool(tool *tools.SpawnAgentTool) { r.lifecycle = tool }
 
 func (r *SpawnAgentRunner) OutstandingAgentIDs() []string {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
 
 // AgentRunDeliveryStore is implemented by durable stores able to reconcile
@@ -114,6 +115,7 @@ type AgentRun struct {
 	ParentSessionID  string               `json:"parent_session_id"`
 	ParentResponseID string               `json:"parent_response_id,omitempty"`
 	AgentName        string               `json:"agent_name"`
+	Label            string               `json:"label,omitempty"`
 	Prompt           string               `json:"prompt"`
 	Model            string               `json:"model,omitempty"`
 	BaseDir          string               `json:"base_dir,omitempty"`
@@ -162,6 +164,7 @@ CREATE TABLE IF NOT EXISTS session_agent_runs (
  child_session_id TEXT PRIMARY KEY,
  parent_session_id TEXT NOT NULL,
  agent_name TEXT NOT NULL,
+ label TEXT NOT NULL DEFAULT '',
  prompt TEXT NOT NULL,
  model TEXT NOT NULL DEFAULT '',
  base_dir TEXT NOT NULL DEFAULT '',
@@ -199,22 +202,22 @@ func (s *SQLiteStore) PutAgentRun(ctx context.Context, a AgentRun) error {
 	if err != nil {
 		return fmt.Errorf("encode agent media: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO session_agent_runs (child_session_id,parent_session_id,agent_name,prompt,model,base_dir,parent_response_id,run_generation,notify_when_done,notify_origin,media_json,notified_at,wake_suppressed,started,run_status,stop_reason,turns_used,turns_granted,output,error,owner_instance_id,updated_at,collected_at)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(child_session_id) DO UPDATE SET model=excluded.model,base_dir=excluded.base_dir,parent_response_id=excluded.parent_response_id,run_generation=excluded.run_generation,notify_when_done=excluded.notify_when_done,notify_origin=excluded.notify_origin,media_json=excluded.media_json,notified_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.notified_at ELSE COALESCE(excluded.notified_at,session_agent_runs.notified_at) END,started=excluded.started,run_status=excluded.run_status,stop_reason=excluded.stop_reason,wake_suppressed=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.wake_suppressed ELSE MAX(excluded.wake_suppressed,session_agent_runs.wake_suppressed) END,turns_used=excluded.turns_used,turns_granted=excluded.turns_granted,output=excluded.output,error=excluded.error,owner_instance_id=excluded.owner_instance_id,updated_at=excluded.updated_at,collected_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.collected_at ELSE COALESCE(excluded.collected_at,session_agent_runs.collected_at) END WHERE excluded.run_generation>=session_agent_runs.run_generation AND (excluded.run_generation!=session_agent_runs.run_generation OR session_agent_runs.run_status NOT IN ('completed','turn_limit','cancelled','interrupted','failed') OR excluded.run_status NOT IN ('queued','running','awaiting_approval'))`,
-		a.ID, a.ParentSessionID, a.AgentName, a.Prompt, a.Model, a.BaseDir, a.ParentResponseID, a.RunGeneration, a.NotifyWhenDone, a.NotifyOrigin, string(media), notified, a.WakeSuppressed, a.Started, a.Status, a.StopReason, a.TurnsUsed, a.TurnsGranted, a.Output, a.Error, a.OwnerInstanceID, a.UpdatedAt, collected)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO session_agent_runs (child_session_id,parent_session_id,agent_name,label,prompt,model,base_dir,parent_response_id,run_generation,notify_when_done,notify_origin,media_json,notified_at,wake_suppressed,started,run_status,stop_reason,turns_used,turns_granted,output,error,owner_instance_id,updated_at,collected_at)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(child_session_id) DO UPDATE SET label=excluded.label,model=excluded.model,base_dir=excluded.base_dir,parent_response_id=excluded.parent_response_id,run_generation=excluded.run_generation,notify_when_done=excluded.notify_when_done,notify_origin=excluded.notify_origin,media_json=excluded.media_json,notified_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.notified_at ELSE COALESCE(excluded.notified_at,session_agent_runs.notified_at) END,started=excluded.started,run_status=excluded.run_status,stop_reason=excluded.stop_reason,wake_suppressed=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.wake_suppressed ELSE MAX(excluded.wake_suppressed,session_agent_runs.wake_suppressed) END,turns_used=excluded.turns_used,turns_granted=excluded.turns_granted,output=excluded.output,error=excluded.error,owner_instance_id=excluded.owner_instance_id,updated_at=excluded.updated_at,collected_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.collected_at ELSE COALESCE(excluded.collected_at,session_agent_runs.collected_at) END WHERE excluded.run_generation>=session_agent_runs.run_generation AND (excluded.run_generation!=session_agent_runs.run_generation OR session_agent_runs.run_status NOT IN ('completed','turn_limit','cancelled','interrupted','failed') OR excluded.run_status NOT IN ('queued','running','awaiting_approval'))`,
+		a.ID, a.ParentSessionID, a.AgentName, a.Label, a.Prompt, a.Model, a.BaseDir, a.ParentResponseID, a.RunGeneration, a.NotifyWhenDone, a.NotifyOrigin, string(media), notified, a.WakeSuppressed, a.Started, a.Status, a.StopReason, a.TurnsUsed, a.TurnsGranted, a.Output, a.Error, a.OwnerInstanceID, a.UpdatedAt, collected)
 	if err != nil {
 		return fmt.Errorf("save agent run: %w", err)
 	}
 	return nil
 }
 
-const agentRunColumns = `child_session_id,parent_session_id,agent_name,prompt,model,base_dir,parent_response_id,run_generation,notify_when_done,notify_origin,media_json,notified_at,wake_suppressed,started,run_status,stop_reason,turns_used,turns_granted,output,error,owner_instance_id,updated_at,collected_at`
+const agentRunColumns = `child_session_id,parent_session_id,agent_name,label,prompt,model,base_dir,parent_response_id,run_generation,notify_when_done,notify_origin,media_json,notified_at,wake_suppressed,started,run_status,stop_reason,turns_used,turns_granted,output,error,owner_instance_id,updated_at,collected_at`
 
 func scanAgentRun(row interface{ Scan(...any) error }) (AgentRun, error) {
 	var a AgentRun
 	var collected, notified sql.NullTime
 	var media string
-	err := row.Scan(&a.ID, &a.ParentSessionID, &a.AgentName, &a.Prompt, &a.Model, &a.BaseDir, &a.ParentResponseID, &a.RunGeneration, &a.NotifyWhenDone, &a.NotifyOrigin, &media, &notified, &a.WakeSuppressed, &a.Started, &a.Status, &a.StopReason, &a.TurnsUsed, &a.TurnsGranted, &a.Output, &a.Error, &a.OwnerInstanceID, &a.UpdatedAt, &collected)
+	err := row.Scan(&a.ID, &a.ParentSessionID, &a.AgentName, &a.Label, &a.Prompt, &a.Model, &a.BaseDir, &a.ParentResponseID, &a.RunGeneration, &a.NotifyWhenDone, &a.NotifyOrigin, &media, &notified, &a.WakeSuppressed, &a.Started, &a.Status, &a.StopReason, &a.TurnsUsed, &a.TurnsGranted, &a.Output, &a.Error, &a.OwnerInstanceID, &a.UpdatedAt, &collected)
 	if err != nil {
 		return a, err
 	}
@@ -344,6 +347,20 @@ func (s *SQLiteStore) SuppressAgentEvents(ctx context.Context, events []AgentRun
 	for _, event := range events {
 		if _, err := s.db.ExecContext(ctx, `UPDATE session_agent_runs SET wake_suppressed=1 WHERE child_session_id=? AND parent_session_id=? AND run_generation=?`, event.ID, event.ParentSessionID, event.RunGeneration); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// MigrateAgentRunLabelV79 adds the optional presentation label to durable runs.
+func MigrateAgentRunLabelV79(db sqliteutil.Executor) error {
+	exists, err := sqliteutil.ColumnExists(db, "session_agent_runs", "label")
+	if err != nil {
+		return fmt.Errorf("inspect session_agent_runs.label: %w", err)
+	}
+	if !exists {
+		if _, err := db.Exec(`ALTER TABLE session_agent_runs ADD COLUMN label TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add session_agent_runs.label: %w", err)
 		}
 	}
 	return nil

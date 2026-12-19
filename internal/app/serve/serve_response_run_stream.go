@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
 	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
+	"github.com/term-llm/term-llm/internal/tools"
 )
 
 type responseRunStreamState struct {
@@ -665,6 +666,9 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 	}()
 	run.agentEvents = append([]session.AgentRun(nil), options.agentEvents...)
 	run.recoverableNotification = options.agentCompletion
+	if options.agentCompletion {
+		runCtx, run.agentCollectionScope = tools.WithAgentCollectionScope(runCtx)
+	}
 	run.rushStateful = stateful && (options.firstParty || !replaceHistory)
 	run.rushRequest = llmReq
 	run.recoverUnsent = options.recoverUnsent

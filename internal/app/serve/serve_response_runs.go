@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/notificationdb"
+	"github.com/term-llm/term-llm/internal/tools"
 )
 
 type responseRunEvent struct {
@@ -119,6 +120,7 @@ type responseRun struct {
 	activeParent            *responseRun       // immutable after admission
 	linkedDeviceID          string             // immutable verified origin, empty for owner runs
 	agentEvents             []session.AgentRun // immutable host-offered lifecycle generations
+	agentCollectionScope    *tools.AgentCollectionScope
 	typedClientTools        *typedClientToolRunner
 	clientToolLease         *core.ClientToolLease
 	reloadContinuation      *webRunContinuation

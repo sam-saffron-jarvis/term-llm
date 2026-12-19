@@ -125,15 +125,18 @@ func (t *agentControlTool) list(ctx context.Context, parent string, a agentContr
 		if a.Status != "" && a.Status != "all" && r.Status != a.Status {
 			continue
 		}
-		resumable := session.AgentRunResumable(ctx, t.spawn.manager.store, r) && !agentLifecycleRestricted(ctx)
-		if notice, _ := ctx.Value(agentRecoveryNoticeKey{}).(bool); notice && r.Status == "failed" {
-			resumable = false
-		}
-		filtered = append(filtered, map[string]any{
+		entry := map[string]any{
 			"agent_id": r.ID, "agent_name": r.AgentName, "prompt_summary": session.TruncateSummary(r.Prompt),
-			"status": r.Status, "stop_reason": r.StopReason, "resumable": resumable, "turns_used": r.TurnsUsed,
-			"turns_granted": r.TurnsGranted, "last_activity": r.UpdatedAt, "collected": !r.CollectedAt.IsZero(), "current_tool": r.CurrentTool,
-		})
+			"status": r.Status, "stop_reason": r.StopReason,
+			"resumable":  agentLifecyclePolicyFor(ctx, t.spawn.manager.store, r).Resumable,
+			"turns_used": r.TurnsUsed, "last_activity": r.UpdatedAt,
+			"collected": !r.CollectedAt.IsZero(), "current_tool": r.CurrentTool,
+		}
+		for key, value := range agentReceiptMetadataMap(r) {
+			entry[key] = value
+		}
+		entry["turns_granted"] = r.TurnsGranted
+		filtered = append(filtered, entry)
 	}
 	data, _ := json.Marshal(filtered)
 	return core.TextOutput(string(data))
@@ -205,18 +208,19 @@ func (t *agentControlTool) cancel(ctx context.Context, parent string, a agentCon
 	return m.output(ctx, record, e)
 }
 
+const agentRecoveryRestartPolicy = "A host lifecycle notice may continue only completed or turn_limit children; obtain explicit user confirmation in a subsequent turn to restart interrupted, cancelled, or failed work."
+
 func (t *agentControlTool) continueRun(ctx context.Context, parent string, a agentControlArgs) core.ToolOutput {
-	if notice, _ := ctx.Value(agentRecoveryNoticeKey{}).(bool); notice {
-		record, _, err := t.spawn.manager.get(ctx, a.AgentID, parent)
-		if err != nil || (record.Status != "completed" && record.Status != "turn_limit") {
-			return agentControlError("A host lifecycle notice may continue only completed or turn_limit children; obtain explicit user confirmation in a subsequent turn to restart interrupted, cancelled, or failed work.")
-		}
-	}
 	m := t.spawn.manager
 	record, e, err := m.get(ctx, a.AgentID, parent)
+	recovery := agentRecoveryNotice(ctx)
 	if err != nil {
+		if recovery {
+			return agentControlError(agentRecoveryRestartPolicy)
+		}
 		return agentControlError(err.Error())
 	}
+	policy := agentLifecyclePolicyFor(ctx, m.store, record)
 	if e != nil {
 		switch record.Status {
 		case "queued":
@@ -224,16 +228,26 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 			var result SpawnAgentResult
 			_ = json.Unmarshal([]byte(out.Content), &result)
 			result.Next = "agent not started yet; retry continue_agent once running or wait_agent for completion"
+			applyAgentReceiptPolicy(policy, record, &result)
 			out.Content = marshalAgentResult(result)
 			return out
 		case "running", "awaiting_approval":
+			if !policy.CanSteer {
+				return agentControlError(agentRecoveryRestartPolicy)
+			}
 			return t.steer(record, e, a)
 		}
+	}
+	if policy.restricted {
+		return agentControlError(agentRecoveryRestartPolicy)
+	}
+	if recovery && !policy.CanContinue {
+		return agentControlError(agentRecoveryRestartPolicy)
 	}
 	if record.Status == "running_elsewhere" && !a.Force {
 		return agentControlError("agent may still be running on another process; pass force:true to risk duplicate side effects")
 	}
-	if record.Status == "failed" && !session.AgentRunResumable(ctx, m.store, record) {
+	if record.Status == "failed" && !policy.CanContinue {
 		return agentControlError("failed agent has no saved assistant/tool history; call spawn_agent again")
 	}
 	budget := t.spawn.config.DefaultTimeout
@@ -251,8 +265,8 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 	// Continuation uses this control's configured runner and depth, not mutable
 	// manager fields: a script cell binds a frozen view of the shared service and
 	// a later host rewiring must not retarget it.
-	policy := t.spawn.snapshotLocalSpawnPolicy()
-	runner, depth := policy.runner, policy.depth
+	spawnPolicy := t.spawn.snapshotLocalSpawnPolicy()
+	runner, depth := spawnPolicy.runner, spawnPolicy.depth
 	if runner == nil {
 		return agentControlError("agent runner unavailable")
 	}
@@ -290,6 +304,9 @@ func (t *agentControlTool) steer(record session.AgentRun, e *agentEntry, a agent
 		"agent_id": a.AgentID, "status": record.Status, "steering_id": id,
 		"intervention_disposition": disposition, "resumable": false,
 		"next": fmt.Sprintf("wait_agent({\"agent_ids\":[%q]})", a.AgentID),
+	}
+	for key, value := range agentReceiptMetadataMap(record) {
+		result[key] = value
 	}
 	if disposition == "undelivered" {
 		result["next"] = fmt.Sprintf("instruction was NOT delivered; call continue_agent({\"agent_id\":%q,\"instructions\":%q}) again after the agent stops", a.AgentID, a.Instructions)

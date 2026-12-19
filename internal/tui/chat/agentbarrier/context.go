@@ -29,6 +29,7 @@ func RunContext(ctx context.Context, sessionID string, stopped *atomic.Bool, bar
 	ctx = tools.ContextWithQueueAgentOrigin(ctx, tools.QueueAgentOriginContext{Origin: "tui", SessionID: sessionID, ResponseID: parentResponseID(ctx)})
 	ctx = tools.ContextWithAgentCompletionWake(ctx, wake)
 	if barrier {
+		ctx, _ = tools.WithAgentCollectionScope(ctx)
 		ctx = tools.ContextWithAgentRecoveryNotice(ctx)
 	}
 	return ctx

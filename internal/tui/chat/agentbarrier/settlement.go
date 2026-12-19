@@ -52,6 +52,9 @@ func Complete(ctx, settlementCtx, shutdownCtx context.Context, store session.Age
 			// suppressed or superseded events are successful no-ops, not retries
 			// of provider execution; newly offered generations remain pending.
 			err = tools.AcknowledgeAgentEvents(attemptCtx, store, events)
+			if err == nil {
+				err = tools.CommitAgentCollections(attemptCtx, store)
+			}
 		}
 		cancel()
 		if err == nil {

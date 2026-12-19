@@ -28,6 +28,13 @@ func withNotificationWaitObserver(ctx context.Context, run *responseRun) context
 	})
 }
 
+func (run *responseRun) collectedAgentEvents() []session.AgentRun {
+	if run == nil || run.agentCollectionScope == nil {
+		return nil
+	}
+	return run.agentCollectionScope.Provisional()
+}
+
 // Called under run.mu by the existing fenced lifecycle finalizer.
 func notificationTerminal(run *responseRun, outcome session.ResponseRunState, finalRev int64, count int, owner string, fence int64) session.ResponseRunTerminal {
 	anchor, _ := parseDurableResponseMessageID(run.continuationResponseID)

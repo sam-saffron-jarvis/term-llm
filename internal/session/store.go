@@ -315,6 +315,10 @@ type ResponseRunTerminal struct {
 	FinalRev                   int64
 	DurableOutputCount         int
 	EndedAt                    time.Time
+	// CollectedAgents are generations observed during a lifecycle turn. They
+	// become durable only when that turn completes successfully, before
+	// notification join ownership is settled.
+	CollectedAgents []AgentRun
 }
 
 // AttentionState is the authoritative per-session terminal-attention watermark.

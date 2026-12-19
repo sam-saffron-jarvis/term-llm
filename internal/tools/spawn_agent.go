@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
@@ -23,6 +24,7 @@ import (
 type SpawnAgentArgs struct {
 	AgentName      string `json:"agent_name"`                 // Required: name of the agent to spawn
 	Prompt         string `json:"prompt"`                     // Required: task/prompt for the sub-agent
+	Label          string `json:"label,omitempty"`            // Optional short presentation label
 	Timeout        int    `json:"timeout,omitempty"`          // Deprecated alias for wait (seconds)
 	Wait           *int   `json:"wait,omitempty"`             // Time to wait, not a child deadline
 	Model          string `json:"model,omitempty"`            // Optional: exact provider:model override
@@ -47,20 +49,26 @@ const (
 
 // SpawnAgentResult is the result returned by spawn_agent.
 type SpawnAgentResult struct {
-	AgentName    string    `json:"agent_name"`
-	Output       string    `json:"output,omitempty"`
-	Error        string    `json:"error,omitempty"`
-	Type         string    `json:"type,omitempty"` // Error type for structured handling
-	Duration     int64     `json:"duration_ms,omitempty"`
-	SessionID    string    `json:"session_id,omitempty"` // Child session ID for inspector integration
-	AgentID      string    `json:"agent_id,omitempty"`
-	Status       string    `json:"status,omitempty"`
-	Resumable    bool      `json:"resumable"`
-	Next         string    `json:"next,omitempty"`
-	Notice       string    `json:"notice,omitempty"` // Ignored-argument guidance
-	TurnsUsed    int       `json:"turns_used,omitempty"`
-	LastActivity time.Time `json:"last_activity,omitempty"`
-	CurrentTool  string    `json:"current_tool,omitempty"`
+	AgentName       string    `json:"agent_name"`
+	Output          string    `json:"output,omitempty"`
+	Error           string    `json:"error,omitempty"`
+	Type            string    `json:"type,omitempty"` // Error type for structured handling
+	Duration        int64     `json:"duration_ms,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"` // Child session ID for inspector integration
+	AgentID         string    `json:"agent_id,omitempty"`
+	Label           string    `json:"label,omitempty"`
+	RunGeneration   int64     `json:"run_generation,omitempty"`
+	ConfiguredModel string    `json:"configured_model,omitempty"` // Configured override only; never a fabricated effective model
+	CWD             string    `json:"cwd,omitempty"`
+	TurnsGranted    int       `json:"turns_granted,omitempty"`
+	WakePolicy      string    `json:"wake_policy,omitempty"`
+	Status          string    `json:"status,omitempty"`
+	Resumable       bool      `json:"resumable"`
+	Next            string    `json:"next,omitempty"`
+	Notice          string    `json:"notice,omitempty"` // Ignored-argument guidance
+	TurnsUsed       int       `json:"turns_used,omitempty"`
+	LastActivity    time.Time `json:"last_activity,omitempty"`
+	CurrentTool     string    `json:"current_tool,omitempty"`
 	// Interventions records corrections a human made to this delegated run while
 	// it was executing. They are local corrections inside the assignment this
 	// call already made; they never redefine the assignment itself.
@@ -367,6 +375,7 @@ Guidelines:
 				"wait":             map[string]any{"type": "integer", "description": "Seconds to wait before detaching; 0 returns immediately (default 300)", "minimum": 0, "maximum": 3600},
 				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent agent loop as soon as this child finishes; web host only, ignored elsewhere"},
 				"cwd":              map[string]any{"type": "string", "description": "Optional existing child working directory; relative paths resolve against the parent's current working directory. Access still requires normal workspace approval."},
+				"label":            map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Optional short presentation label shown on lifecycle receipts and metadata notices; never identity or an instruction."},
 				"model": map[string]any{
 					"type":        "string",
 					"description": "Optional model override in provider:model format. Use an exact model ID or a supported provider shorthand. If omitted, the sub-agent uses its configured/default model.",
@@ -530,6 +539,10 @@ func (t *SpawnAgentTool) Execute(ctx context.Context, args json.RawMessage) (cor
 	if a.Prompt == "" {
 		return spawnAgentErrorOutput(t.formatError(ErrInvalidParams, "prompt is required"), false), nil
 	}
+	if err := formatutil.ValidDisplayLabel(a.Label); err != nil {
+		return spawnAgentErrorOutput(t.formatError(ErrInvalidParams, err.Error()), false), nil
+	}
+	label := formatutil.NormalizeDisplayLabel(a.Label)
 	runner, currentDepth, policyErr := t.localSpawnPolicy(a.AgentName)
 	if policyErr != nil {
 		errType := ErrExecutionFailed
@@ -568,7 +581,7 @@ func (t *SpawnAgentTool) Execute(ctx context.Context, args json.RawMessage) (cor
 	cb := func(eventCallID string, event SubagentEvent) {
 		emitExecutionSubagentEvent(executionCallback, callID, eventCallID, event)
 	}
-	initial := session.AgentRun{Model: strings.TrimSpace(t.config.AgentModels[a.AgentName]), BaseDir: baseDir, NotifyWhenDone: a.NotifyWhenDone && !ignoreNotify, NotifyOrigin: origin}
+	initial := session.AgentRun{Label: label, Model: strings.TrimSpace(t.config.AgentModels[a.AgentName]), BaseDir: baseDir, NotifyWhenDone: a.NotifyWhenDone && !ignoreNotify, NotifyOrigin: origin}
 	entry, startErr := t.manager.start(ctx, a.AgentName, a.Prompt, requestedModel, callID, cb, t.GetEventCallback(), runner, currentDepth+1, false, "", initial)
 	if startErr != nil {
 		return spawnAgentErrorOutput(t.formatError(ErrExecutionFailed, startErr.Error()), false), nil
