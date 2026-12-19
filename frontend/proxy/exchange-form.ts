@@ -39,7 +39,7 @@ export interface ExchangeFormOptions {
   context: UIContext;
   mode: 'create' | 'edit';
   existingName?: string;
-  existingConfig?: ProxyExchange;
+  existingConfig?: Extract<ProxyExchange, { type: 'oauth2_jwt_bearer' }>;
   template?: ExchangeTemplate;
   lockedOrigin?: string;
   embedded?: boolean;

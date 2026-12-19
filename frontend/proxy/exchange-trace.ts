@@ -55,8 +55,8 @@ export function renderExchangeTestResult(
     return box;
   }
   const ttl = exchange.assertion_lifetime_seconds ?? DEFAULT_LIFETIME_SECONDS;
-  const keyDesc = exchange.signing.key_field
-    ? `${exchange.secret} → ${exchange.signing.key_field}`
+  const keyDesc = exchange.signing?.key_field
+    ? `${exchange.secret} → ${exchange.signing?.key_field}`
     : `${exchange.secret} · PEM`;
 
   box.append(header);
@@ -96,8 +96,8 @@ export function renderLiveExchangeError(
 
   const header = el('div', el('strong', 'Last exchange error'));
   header.className = 'exchange-flex';
-  const keyDesc = exchange.signing.key_field
-    ? `${exchange.secret} → ${exchange.signing.key_field}`
+  const keyDesc = exchange.signing?.key_field
+    ? `${exchange.secret} → ${exchange.signing?.key_field}`
     : `${exchange.secret} · PEM`;
 
   box.append(

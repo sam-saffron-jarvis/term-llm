@@ -203,8 +203,6 @@ describe('exchangesView', () => {
             secret: 'colab-oauth',
             token_url: 'https://oauth2.googleapis.com/token',
             allowed_origin: 'https://colab.research.google.com',
-            signing: { algorithm: '' },
-            claims: { aud: '' },
           },
         },
       }),

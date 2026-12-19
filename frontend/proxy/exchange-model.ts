@@ -364,6 +364,7 @@ export function resolvedIssuer(
   exchange: ProxyExchange,
   status?: ProxyExchangeStatus,
 ): { value: string; fromField?: string; unresolved?: boolean } {
+  if (exchange.type === 'oauth2_refresh_token') return { value: status?.issuer || 'Not set' };
   if (status?.issuer) return { value: status.issuer, fromField: exchange.claims.iss_field };
   if (exchange.claims.iss) return { value: exchange.claims.iss };
   if (exchange.claims.iss_field) {
@@ -379,7 +380,7 @@ export function resolvedIssuer(
 export function exchangeScopeInfo(
   exchange: ProxyExchange,
 ): { value: string; placement: ScopePlacement } | null {
-  if (exchange.claims.scope) return { value: exchange.claims.scope, placement: 'claim' };
+  if (exchange.claims?.scope) return { value: exchange.claims.scope, placement: 'claim' };
   if (exchange.scope) return { value: exchange.scope, placement: 'form' };
   return null;
 }
@@ -460,7 +461,7 @@ export interface ExchangeDraftInput {
 }
 
 export type ValidationResult =
-  | { ok: true; name: string; config: ProxyExchange }
+  | { ok: true; name: string; config: Extract<ProxyExchange, { type: 'oauth2_jwt_bearer' }> }
   | { ok: false; message: string; field: ValidationField };
 
 export function validateExchangeDraft(
@@ -585,6 +586,7 @@ export function validateExchangeDraft(
 }
 
 function canonicalExchange(config: ProxyExchange): ProxyExchange {
+  if (config.type === 'oauth2_refresh_token') return config;
   return {
     type: config.type,
     secret: config.secret,

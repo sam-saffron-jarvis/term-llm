@@ -107,16 +107,25 @@ export interface ProxyNativeConnection {
 }
 /** Shared sign-in arms an existing client or creates one with this name. */
 export type ProxyNativeSignInClient = { caller: string } | { name: string };
-export interface ProxyExchange {
-  type: 'oauth2_jwt_bearer' | 'oauth2_refresh_token';
+export type ProxyExchange = {
   secret: string;
   token_url: string;
   allowed_origin: string;
-  signing: { algorithm: 'RS256' | ''; key_field?: string; kid?: { field: string } };
-  assertion_lifetime_seconds?: number;
   scope?: string;
-  claims: { iss?: string; iss_field?: string; aud: string; sub?: string; scope?: string };
-}
+} & (
+  | {
+      type: 'oauth2_jwt_bearer';
+      signing: { algorithm: 'RS256'; key_field?: string; kid?: { field: string } };
+      assertion_lifetime_seconds?: number;
+      claims: { iss?: string; iss_field?: string; aud: string; sub?: string; scope?: string };
+    }
+  | {
+      type: 'oauth2_refresh_token';
+      signing?: never;
+      assertion_lifetime_seconds?: never;
+      claims?: never;
+    }
+);
 export interface ProxyExchangeStatus {
   issuer: string;
   cached: boolean;

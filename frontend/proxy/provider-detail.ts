@@ -368,8 +368,8 @@ export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): 
           const label = exchangeCfg.type === 'oauth2_refresh_token' ? 'OAuth client ID' : 'Issuer';
           const issuer =
             status?.issuer ||
-            exchangeCfg.claims.iss ||
-            (exchangeCfg.claims.iss_field ? `field ${exchangeCfg.claims.iss_field}` : '');
+            exchangeCfg.claims?.iss ||
+            (exchangeCfg.claims?.iss_field ? `field ${exchangeCfg.claims?.iss_field}` : '');
           const summary = el(
             'p',
             `Allowed origin: ${exchangeCfg.allowed_origin}${issuer ? ` · ${label}: ${issuer}` : ''}`,

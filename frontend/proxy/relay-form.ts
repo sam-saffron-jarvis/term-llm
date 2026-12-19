@@ -349,10 +349,11 @@ function upstreamKey(
         return;
       }
       const status = state.exchange_status?.[selectedExchange];
+      const issuerLabel = cfg.type === 'oauth2_refresh_token' ? 'OAuth client ID' : 'Issuer';
       const issuer =
         status?.issuer ||
-        cfg.claims.iss ||
-        (cfg.claims.iss_field ? `field ${cfg.claims.iss_field}` : '');
+        cfg.claims?.iss ||
+        (cfg.claims?.iss_field ? `field ${cfg.claims?.iss_field}` : '');
       const summary = el(
         'div',
         el(
@@ -360,7 +361,10 @@ function upstreamKey(
           'Header sent upstream: ',
           el('code', `Authorization: Bearer <exchange: ${selectedExchange}>`),
         ),
-        el('p', `Allowed origin: ${cfg.allowed_origin}${issuer ? ` · Issuer: ${issuer}` : ''}`),
+        el(
+          'p',
+          `Allowed origin: ${cfg.allowed_origin}${issuer ? ` · ${issuerLabel}: ${issuer}` : ''}`,
+        ),
       );
       summary.className = 'relay-exchange-summary';
       if (status?.last_error) {

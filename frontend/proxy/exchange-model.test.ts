@@ -328,6 +328,7 @@ describe('status, YAML, and affected clients helpers', () => {
     expect(affected.uniqueClients.map((c) => c.name)).toEqual(['analytics-tool']);
 
     const a: ProxyExchange = baseState.exchanges!['analytics-reader'];
+    if (a.type !== 'oauth2_jwt_bearer') throw new Error('expected JWT fixture');
     const b: ProxyExchange = {
       ...a,
       assertion_lifetime_seconds: undefined,

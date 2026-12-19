@@ -90,8 +90,8 @@ function buildFlow(
   const secretNote = !secret
     ? 'Missing secret'
     : secret.format === 'json'
-      ? exchange.signing.key_field
-        ? `JSON · ${exchange.signing.key_field}`
+      ? exchange.signing?.key_field
+        ? `JSON · ${exchange.signing?.key_field}`
         : 'JSON secret'
       : secret.format === 'pem'
         ? 'PEM · RSA private key'
@@ -420,8 +420,8 @@ export function exchangesView(
       const missing = el('span', 'Missing secret');
       missing.className = 'route-fact-missing';
       signingKeyValue.append(missing);
-    } else if (secret.format === 'json' && exchange.signing.key_field) {
-      signingKeyValue.append(el('code', `→ ${exchange.signing.key_field}`));
+    } else if (secret.format === 'json' && exchange.signing?.key_field) {
+      signingKeyValue.append(el('code', `→ ${exchange.signing?.key_field}`));
     } else if (secret.format === 'pem') {
       signingKeyValue.append(el('span', 'PEM'));
     } else if (!isStructuredSecret(secret)) {
@@ -461,10 +461,10 @@ export function exchangesView(
         [refresh ? 'Credential' : 'Signing key', signingKeyValue],
         [
           'Key ID (kid)',
-          exchange.signing.kid?.field ? el('code', exchange.signing.kid.field) : null,
+          exchange.signing?.kid?.field ? el('code', exchange.signing?.kid.field) : null,
         ],
         [refresh ? 'OAuth client ID' : 'Issuer (iss)', issuerNode],
-        ['Subject (sub)', exchange.claims.sub ? el('code', exchange.claims.sub) : null],
+        ['Subject (sub)', exchange.claims?.sub ? el('code', exchange.claims?.sub) : null],
         ['Audience (aud)', refresh ? null : el('code', exchange.claims.aud)],
         ['Token endpoint', el('code', exchange.token_url)],
         ['Scope', scopeNode],

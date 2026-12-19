@@ -424,8 +424,11 @@ and remove the temporary copy:
 (umask 077; set -C; keyring get google-colab-cli oauth_token > colab-token.json)
 ```
 
-Alternatively, store that JSON as `colab-oauth` under **Credentials
-→ Secrets**, substitute `stored: colab-oauth` for `file`, then **Import
+Use the `keyring` executable beside `colab` in its virtual environment
+if it's not on `PATH`.
+
+For a UI-managed proxy, store that JSON as `colab-oauth` under
+**Credentials → Secrets**, substitute `stored: colab-oauth` for `file`, then **Import
 configuration → Merge**. The refresh grant pins Google's token endpoint and
 Colab origin. Changing credentials requires reapproval. **Usage** shows
 account balance, hourly rate and active assignments.
