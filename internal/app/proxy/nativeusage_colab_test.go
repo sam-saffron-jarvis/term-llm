@@ -32,6 +32,18 @@ func TestNativeUsageColabRelay(t *testing.T) {
 	if _, err := s.requestNativeUsage(t.Context(), func() bool { return true }, "colab", "test-access", ""); err != nil {
 		t.Fatal(err)
 	}
+	// A JWT relay targeting the same origin must not start minting on a timer.
+	refresh := cfg.Exchanges["colab"]
+	cfg.Exchanges["colab"] = exchange.Config{
+		Type: exchange.TypeJWTBearer, Secret: "google", TokenURL: "https://issuer.example/token", AllowedOrigin: origin,
+		Signing: exchange.Signing{Algorithm: "RS256", KeyField: "rsa"},
+		Claims:  exchange.Claims{IssuerField: "issuer", Audience: "https://issuer.example/token"},
+	}
+	configure(t, s, cfg, map[string]material{"google": {Format: "json", Value: exchangeTestKey(t, "example")}})
+	if len(s.nativeUsageSources()) != 0 {
+		t.Fatal("polling an unrelated exchange")
+	}
+	cfg.Exchanges["colab"] = refresh
 	cfg.Routes[0].Allow = []string{"GET =/tun/m/assignments"}
 	configure(t, s, cfg, secrets)
 	if len(s.nativeUsageSources()) != 0 {

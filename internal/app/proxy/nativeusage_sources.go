@@ -127,7 +127,7 @@ func usageBinding(r activeRoute, a accountRecord) (nativeUsageBinding, bool) {
 	}
 	if r.exchange != nil {
 		// A relay may be deliberately limited to a subset of control calls.
-		if r.origin != "https://colab.research.google.com:443" || root != "" || !policyAllows(r.Route, http.MethodGet, colabUsagePath) {
+		if !r.exchange.Colab() || r.origin != "https://colab.research.google.com:443" || root != "" || !policyAllows(r.Route, http.MethodGet, colabUsagePath) {
 			return b, false
 		}
 		b.kind = "colab"

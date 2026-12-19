@@ -275,7 +275,6 @@ func compileRefresh(c Config, format, value string) (*Source, error) {
 		config:      c,
 		issuer:      issuer,
 		refreshCred: s.refresh,
-		credDigest:  digest,
 		fingerprint: authority(c, issuer+":"+digest),
 		client:      newClient(),
 	}, nil
@@ -298,9 +297,6 @@ func authority(c Config, issuer string) string {
 // HealthFingerprint invalidates old diagnostic evidence on key or credential
 // rotation, even when the approved principal and its grant fingerprint remain the same.
 func (s *Source) HealthFingerprint() string {
-	if s.refreshCred != nil {
-		return s.Fingerprint() + ":" + s.credDigest
-	}
 	if s.key == nil {
 		return s.Fingerprint()
 	}

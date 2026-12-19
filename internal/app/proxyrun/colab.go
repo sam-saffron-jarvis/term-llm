@@ -92,7 +92,7 @@ func RunColab(ctx context.Context, opts ColabOptions) error {
 	if baseEnv == nil {
 		baseEnv = os.Environ()
 	}
-	env := buildColabEnv(baseEnv, root, tokenPath, stateDir)
+	env := buildColabEnv(baseEnv, root, tokenPath, stateDir, token)
 	args := make([]string, 0, len(opts.Args)+3)
 	args = append(args, "-I", adapterPath, "--")
 	args = append(args, opts.Args...)
@@ -197,11 +197,11 @@ func readPrivateTokenFile(path string) (string, error) {
 	return tok, nil
 }
 
-func buildColabEnv(base []string, root, tokenPath, stateDir string) []string {
+func buildColabEnv(base []string, root, tokenPath, stateDir, token string) []string {
 	env := make([]string, 0, len(base)+3)
 	for _, entry := range base {
 		key, _, ok := strings.Cut(entry, "=")
-		if !ok || colabStrippedEnv[key] {
+		if !ok || colabStrippedEnv[strings.ToUpper(key)] || strings.Contains(entry, token) {
 			continue
 		}
 		env = append(env, entry)

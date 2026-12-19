@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,6 +95,15 @@ func TestColabProxyURLAndTokenValidation(t *testing.T) {
 	}
 }
 
+func TestColabChildEnvironment(t *testing.T) {
+	const token = "sk-tlp-example"
+	env := buildColabEnv([]string{"USER_SUPPLIED_ALIAS=" + token, "HOME=/original", "GOOGLE_APPLICATION_CREDENTIALS=/original/adc", "LANG=C"}, "https://example.test/colab", "/private/token", "/isolated", token)
+	got := strings.Join(env, "\n")
+	if strings.Contains(got, token) || strings.Contains(got, "/original") || !strings.Contains(got, "HOME=/isolated") || !strings.Contains(got, "LANG=C") {
+		t.Fatal("unexpected Colab child environment")
+	}
+}
+
 func TestResolveColabTokenFileAndEnv(t *testing.T) {
 	dir := t.TempDir()
 	goodTok := "sk-tlp-" + strings.Repeat("b", 64)
@@ -110,7 +120,10 @@ func TestResolveColabTokenFileAndEnv(t *testing.T) {
 	if err := os.WriteFile(badFile, []byte(goodTok), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveColabToken(ColabOptions{TokenFile: badFile}); err == nil {
+	if err := os.Chmod(badFile, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveColabToken(ColabOptions{TokenFile: badFile}); runtime.GOOS != "windows" && err == nil {
 		t.Fatal("accepted non-private token file")
 	}
 	// Env file fallback works.
@@ -145,11 +158,16 @@ func TestRunColabWithInstalledCLIAgainstMockProxy(t *testing.T) {
 	}
 	const proxyToken = "sk-tlp-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	var redirectMode atomic.Bool
+	var deny atomic.Bool
 	var seenAuth atomic.Value
 	seenAuth.Store("")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seenAuth.Store(r.Header.Get("Authorization"))
+		if deny.Load() {
+			http.Error(w, "private-error-fixture", http.StatusForbidden)
+			return
+		}
 		if redirectMode.Load() {
 			http.Redirect(w, r, "https://evil.example/steal", http.StatusFound)
 			return
@@ -217,6 +235,15 @@ func TestRunColabWithInstalledCLIAgainstMockProxy(t *testing.T) {
 		t.Fatalf("unexpected sessions output: %s", out.String())
 	}
 
+	// A revoked client should see the status, never the response body.
+	deny.Store(true)
+	errBuf.Reset()
+	err = RunColab(t.Context(), ColabOptions{URL: srv.URL + "/colab", TokenFile: tokFile, Command: colabBin, Args: []string{"sessions"}, StateDir: stateDir, Out: &out, Err: &errBuf})
+	if err == nil || !strings.Contains(errBuf.String(), "403") || strings.Contains(errBuf.String()+out.String(), "private-error-fixture") {
+		t.Fatalf("expected safe HTTP 403 error, got %q", errBuf.String())
+	}
+	deny.Store(false)
+
 	// Redirect from proxy is refused without following and never leaks token.
 	redirectMode.Store(true)
 	out.Reset()
@@ -242,13 +269,12 @@ func TestRunColabWithInstalledCLIAgainstMockProxy(t *testing.T) {
 }
 
 func TestColabAdapterControlPolicyAndHeaderScrub(t *testing.T) {
-	colabBin, err := exec.LookPath("colab")
-	if err != nil {
-		t.Skip("google-colab-cli not installed on PATH")
+	pyBin, err := exec.LookPath("python3")
+	if colabBin, e := exec.LookPath("colab"); e == nil {
+		pyBin, err = resolveColabPython(colabBin)
 	}
-	pyBin, err := resolveColabPython(colabBin)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || exec.Command(pyBin, "-I", "-c", "import requests").Run() != nil {
+		t.Skip("requires Python 3 and requests")
 	}
 	const proxyToken = "sk-tlp-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -306,6 +332,18 @@ for method, url, params in [
         raise AssertionError(f"expected block for {method} {url}")
     except mod.AdapterError:
         pass
+# Also verify captured imports in the official commands if installed.
+from importlib.util import find_spec
+if find_spec("colab_cli") is not None:
+    mod.prepare_cli(sess)
+    from colab_cli import auth, common
+    from colab_cli.commands import automation
+    assert common.state.client.session is sess
+    for module in (auth, common, automation):
+        assert module.get_credentials is mod.no_login, module.__name__
+    assert auth._get_google_auth_credentials is auth._get_adc_credentials is mod.no_login
+    import os
+    assert os.environ["PYTHON_KEYRING_BACKEND"] == "keyring.backends.null.Keyring"
 print("OK")
 `
 	cmd := exec.Command(pyBin, "-I", "-c", testScript, adapterPath, srv.URL+"/colab", proxyToken)

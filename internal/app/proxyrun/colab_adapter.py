@@ -109,6 +109,29 @@ class ControlSession(requests.Session):
         return resp
 
 
+def no_login(*args, **kwargs):
+    raise AdapterError("direct Google authentication is disabled")
+
+
+def prepare_cli(control):
+    # Patch before importing the commands: automation imports get_credentials
+    # by value. A private HOME alone doesn't isolate the 0.8.1 OS keyring.
+    os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
+    from colab_cli import auth
+    auth.get_credentials = no_login
+    auth._get_google_auth_credentials = auth._get_adc_credentials = no_login
+
+    from colab_cli import cli, common
+    from colab_cli.client import Client, Prod
+    from colab_cli.commands import automation
+
+    common.get_credentials = automation.get_credentials = no_login
+    common.state._client = Client(Prod(), control)
+    cli.setup_logging = lambda *_: None
+    cli.auto_update.run_background_check = lambda: None
+    return cli
+
+
 def main():
     from importlib.metadata import version
     from pathlib import Path
@@ -124,21 +147,18 @@ def main():
     # 0.7.4 logs complete request headers and runtime tokens at DEBUG.
     logging.disable(logging.CRITICAL)
     (Path.home() / ".config" / "colab-cli").mkdir(mode=0o700, parents=True, exist_ok=True)
-    from colab_cli import auth, cli, common
-    from colab_cli.client import Client, Prod
+    cli = prepare_cli(control)
+    from colab_cli.client import ColabRequestError
 
-    def no_login(*args, **kwargs):
-        raise AdapterError("direct Google authentication is disabled")
-
-    # Go supplies an isolated HOME and validates the subcommand. Keep the
-    # official CLI's session store, runtime transport and command handling.
-    common.state._client = Client(Prod(), control)
-    auth.get_credentials = common.get_credentials = no_login
-    cli.setup_logging = lambda *_: None
-    cli.auto_update.run_background_check = lambda: None
     sys.argv = ["colab", *sys.argv[2:]]
     try:
         cli.main()
+    except AdapterError:
+        raise
+    except ColabRequestError as exc:
+        status = exc.response.status_code
+        hint = "; check the proxy token and client approval" if status in (401, 403) else ""
+        raise AdapterError(f"Colab control request failed (HTTP {status}){hint}") from None
     except Exception as exc:
         # Do not dump response bodies or traceback locals on control errors.
         raise AdapterError(f"Colab request failed ({type(exc).__name__})") from None

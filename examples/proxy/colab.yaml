@@ -1,21 +1,5 @@
-# Minimal Google Colab control relay for `term-llm serve proxy`.
-#
-# Operator setup (--config mode):
-#   1. Copy a private Google authorized-user JSON file (such as Colab CLI's
-#      token.json) to a 0600 file outside the proxy state directory.
-#   2. Start `term-llm serve proxy --config examples/proxy/colab.yaml` (updating
-#      the file path below), then approve a scoped client token for route `colab`.
-#
-# UI-managed proxy (Admin -> Import configuration -> Merge):
-#   1. Store the JSON credential under Credentials -> Secrets as `colab-oauth`
-#      (format: json).
-#   2. Replace `file: /run/secrets/colab-token.json` with `stored: colab-oauth`
-#      below and merge it via Import configuration.
-#
-# Only the four Colab control endpoints are allowlisted; Drive credential
-# propagation (/tun/m/credentials-propagation/*) and all other Google APIs
-# remain blocked.
-
+# Trusted devices only: clients can spend units and control all runtimes.
+# Use a 0600 file or, for UI import, replace file with stored: colab-oauth.
 secrets:
   colab-oauth:
     format: json

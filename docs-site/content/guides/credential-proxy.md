@@ -325,15 +325,11 @@ redacted managed headers without contacting upstream or consuming quota.
   1–100000 requests per minute. Over-limit requests return `429` with
   `Retry-After` and are not sent upstream. The limit is in memory and separate
   from any quota imposed by the service on the shared key.
-- **Requests** shows the actual request path (redacted and capped at 2 KiB,
-  without the query) and the matched allow rule separately. The UI includes
-  the local mount in both; the exported path and rule are relative to that mount.
-  When no rule matches, the UI shows that the request was denied. It also shows
-  the per-client header values applied after admission, with recognized secrets redacted. These are
-  the values in the approval at request time, not arbitrary request headers.
-  Older relay records contain only the rule; their original paths cannot be
-  recovered, and path filters still match the patterns stored in those rows.
-  Relay details show HTTP and transfer metadata, not model usage or pricing.
+- **Requests** shows the redacted path (2 KiB maximum, no query), matched rule
+  or denial, and approved per-client header values with recognized secrets
+  redacted. UI paths and rules include the mount; exports omit it. Older rows
+  retain only the rule, so path filters match that pattern. Relay records show
+  HTTP and transfer metadata, not model usage or pricing.
 
 Use a narrowly scoped upstream key. Endpoints that mint credentials can let a
 client keep access after you revoke its proxy token. Path rules cannot see
@@ -419,8 +415,16 @@ all active runtimes. Runtime tokens go directly to clients and can outlive
 proxy revocation. Drive credential propagation and SSH aren't supported.
 
 Use [colab.yaml](https://github.com/term-llm/term-llm/blob/main/examples/proxy/colab.yaml).
-Point `file` at a private (0600) copy of `~/.config/colab-cli/token.json` on
-the proxy. Alternatively, store that JSON as `colab-oauth` under **Credentials
+Point `file` at a private (0600) copy of the authorized-user JSON on the proxy.
+Colab CLI 0.7.4 uses `~/.config/colab-cli/token.json`. With 0.8.1, export
+from the signed-in machine's keyring to a new private file, transfer securely
+and remove the temporary copy:
+
+```sh
+(umask 077; set -C; keyring get google-colab-cli oauth_token > colab-token.json)
+```
+
+Alternatively, store that JSON as `colab-oauth` under **Credentials
 → Secrets**, substitute `stored: colab-oauth` for `file`, then **Import
 configuration → Merge**. The refresh grant pins Google's token endpoint and
 Colab origin. Changing credentials requires reapproval. **Usage** shows
