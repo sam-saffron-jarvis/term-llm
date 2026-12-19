@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -16,36 +15,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools/agentdto"
+	"github.com/term-llm/term-llm/internal/tools/agentpolicy"
 	"github.com/term-llm/term-llm/internal/tools/agentwait"
 	"github.com/term-llm/term-llm/internal/tools/spawnmodel"
 )
 
 // SpawnAgentArgs are the arguments for the spawn_agent tool.
-type SpawnAgentArgs struct {
-	AgentName      string `json:"agent_name"`                 // Required: name of the agent to spawn
-	Prompt         string `json:"prompt"`                     // Required: task/prompt for the sub-agent
-	Label          string `json:"label,omitempty"`            // Optional short presentation label
-	Timeout        int    `json:"timeout,omitempty"`          // Deprecated alias for wait (seconds)
-	Wait           *int   `json:"wait,omitempty"`             // Time to wait, not a child deadline
-	Model          string `json:"model,omitempty"`            // Optional: exact provider:model override
-	CWD            string `json:"cwd,omitempty"`              // Optional: existing child working directory
-	NotifyWhenDone bool   `json:"notify_when_done,omitempty"` // Reactivate parent session after completion
-}
-
-// Interventions carry a delivery disposition because queue acceptance is not
-// proof of consumption. A child can finish, fail, or be cancelled between the
-// moment a correction is accepted and the moment the agent could act on it.
-const (
-	// InterventionQueued means accepted by the child engine but not yet observed
-	// entering the conversation.
-	InterventionQueued = "queued"
-	// InterventionConsumed means the child engine committed it into the run.
-	InterventionConsumed = "consumed"
-	// InterventionUndelivered means the run ended before the child could act.
-	InterventionUndelivered = "undelivered"
-	// InterventionMixed means some corrections were consumed and some were not.
-	InterventionMixed = "mixed"
-)
+type SpawnAgentArgs = agentdto.SpawnAgentArgs
 
 // SpawnAgentResult is the result returned by spawn_agent.
 type SpawnAgentResult struct {
@@ -84,19 +61,25 @@ type SpawnAgentResult struct {
 // decide whether content belongs to spawn_agent; this parser intentionally does
 // not accept arbitrary plain text as a legacy result.
 func ParseSpawnAgentResult(content string) (SpawnAgentResult, error) {
-	content = strings.TrimSpace(content)
-	if content == "" {
-		return SpawnAgentResult{}, errors.New("empty spawn_agent result")
-	}
-	var result SpawnAgentResult
-	if err := json.Unmarshal([]byte(content), &result); err != nil {
-		return SpawnAgentResult{}, fmt.Errorf("decode spawn_agent result: %w", err)
-	}
-	if result.AgentName == "" && result.Output == "" && result.Error == "" && result.Type == "" && result.Duration == 0 && result.SessionID == "" && result.AgentID == "" && result.Status == "" {
-		return SpawnAgentResult{}, errors.New("spawn_agent result has no recognized fields")
-	}
-	return result, nil
+	return agentdto.Parse(content, func(result *SpawnAgentResult) bool {
+		return result.AgentName != "" || result.Output != "" || result.Error != "" || result.Type != "" || result.Duration != 0 || result.SessionID != "" || result.AgentID != "" || result.Status != ""
+	})
 }
+
+// Interventions carry a delivery disposition because queue acceptance is not
+// proof of consumption. A child can finish, fail, or be cancelled between the
+// moment a correction is accepted and the moment the agent could act on it.
+const (
+	// InterventionQueued means accepted by the child engine but not yet observed
+	// entering the conversation.
+	InterventionQueued = "queued"
+	// InterventionConsumed means the child engine committed it into the run.
+	InterventionConsumed = "consumed"
+	// InterventionUndelivered means the run ended before the child could act.
+	InterventionUndelivered = "undelivered"
+	// InterventionMixed means some corrections were consumed and some were not.
+	InterventionMixed = "mixed"
+)
 
 // SubagentEventType identifies the type of subagent event.
 type SubagentEventType string
@@ -146,16 +129,7 @@ type SubagentEvent struct {
 // callID is the tool call ID of the spawn_agent call.
 type SubagentEventCallback func(callID string, event SubagentEvent)
 
-// SpawnAgentRunResult contains the output from a sub-agent run.
-type SpawnAgentRunResult struct {
-	Output    string // Text output from the agent
-	SessionID string // Child session ID for inspector integration (empty if session tracking disabled)
-	// Interventions and their aggregate disposition are reported by hosts that
-	// can steer a live child. Hosts without that capability leave them empty.
-	Interventions           []string
-	InterventionDisposition string
-	CancelledByUser         bool
-}
+type SpawnAgentRunResult = agentdto.RunResult
 
 // SpawnAgentCatalog is the optional read-only catalog exposed by runners that
 // can prove which named agent definitions the current runtime can resolve.
@@ -493,26 +467,9 @@ func (t *SpawnAgentTool) PermittedAgentNames() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list spawnable agents: %w", err)
 	}
-	names = append([]string(nil), names...)
-	sort.Strings(names)
-	permitted := make([]string, 0, len(names))
-	seen := make(map[string]struct{}, len(names))
-	for _, name := range names {
-		if name == "" {
-			continue
-		}
-		if _, duplicate := seen[name]; duplicate {
-			continue
-		}
-		seen[name] = struct{}{}
-		if err := policy.authorize(name, false); err != nil {
-			continue
-		}
-		// ListSpawnAgentNames is the catalog's validated listing contract. Do not
-		// resolve every entry a second time on each completion query.
-		permitted = append(permitted, name)
-	}
-	return permitted, nil
+	// ListSpawnAgentNames is the catalog's validated listing contract. Do not
+	// resolve every entry a second time on each completion query.
+	return agentpolicy.PermittedNames(names, func(name string) error { return policy.authorize(name, false) }), nil
 }
 
 func spawnAgentErrorOutput(content string, timedOut bool) core.ToolOutput {

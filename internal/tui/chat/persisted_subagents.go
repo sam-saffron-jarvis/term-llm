@@ -13,13 +13,10 @@ import (
 	"github.com/term-llm/term-llm/internal/subagentview"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
+	"github.com/term-llm/term-llm/internal/tui/chat/subagentstatus"
 )
 
-type persistedSubagentSource struct {
-	call   core.ToolCall
-	result core.ToolResult
-	parsed tools.SpawnAgentResult
-}
+type persistedSubagentSource = subagentstatus.Source
 
 type persistedSubagentsLoadedMsg struct {
 	sessionID  string
@@ -63,9 +60,9 @@ func discoverPersistedSubagents(messages []session.Message) []persistedSubagentS
 		if err != nil {
 			continue
 		}
-		sources = append(sources, persistedSubagentSource{call: calls[callID], result: result, parsed: parsed})
+		sources = append(sources, persistedSubagentSource{Call: calls[callID], Result: result, Parsed: parsed})
 	}
-	resolveTranscriptStatuses(messages, sources)
+	subagentstatus.ResolveTranscriptStatuses(messages, sources)
 	return sources
 }
 
@@ -97,14 +94,14 @@ func (m *Model) loadPersistedSubagentsCmd() tea.Cmd {
 	fallback := make(map[string]subagentview.CompletedRun, len(sources))
 	for i := range sources {
 		source := &sources[i]
-		if cached := existing[source.call.ID]; preserveTerminalStatus(cached, cmp.Or(strings.TrimSpace(source.parsed.AgentID), strings.TrimSpace(source.parsed.SessionID)), source.parsed.Status) {
-			source.parsed.Status = cached.SubagentStatus
+		if cached := existing[source.Call.ID]; preserveTerminalStatus(cached, cmp.Or(strings.TrimSpace(source.Parsed.AgentID), strings.TrimSpace(source.Parsed.SessionID)), source.Parsed.Status) {
+			source.Parsed.Status = cached.SubagentStatus
 		}
-		if cached, ok := existing[source.call.ID]; ok && persistedSubagentMatchesSource(cached, source.parsed) {
-			fallback[source.call.ID] = cached
+		if cached, ok := existing[source.Call.ID]; ok && persistedSubagentMatchesSource(cached, source.Parsed) {
+			fallback[source.Call.ID] = cached
 			continue
 		}
-		fallback[source.call.ID] = subagentview.Build(&source.call, &source.result, source.parsed, nil, nil)
+		fallback[source.Call.ID] = subagentview.Build(&source.Call, &source.Result, source.Parsed, nil, nil)
 	}
 	// The hydration command owns fallback. Live/watch updates only touch the UI copy.
 	m.persistedSubagents = maps.Clone(fallback)
@@ -119,13 +116,13 @@ func (m *Model) loadPersistedSubagentsCmd() tea.Cmd {
 				break
 			}
 			source := &sources[i]
-			if cached, ok := existing[source.call.ID]; ok && !agentrun.Active(source.parsed.Status) && persistedSubagentMatchesSource(cached, source.parsed) {
-				runs[source.call.ID] = cached
+			if cached, ok := existing[source.Call.ID]; ok && !agentrun.Active(source.Parsed.Status) && persistedSubagentMatchesSource(cached, source.Parsed) {
+				runs[source.Call.ID] = cached
 				continue
 			}
 			var child *session.Session
 			var childMessages []session.Message
-			childID := strings.TrimSpace(source.parsed.SessionID)
+			childID := strings.TrimSpace(source.Parsed.SessionID)
 			if store != nil && childID != "" && childID != sessionID {
 				loadedChild, err := store.Get(ctx, childID)
 				if err == nil && loadedChild != nil && loadedChild.ParentID == sessionID {
@@ -135,8 +132,8 @@ func (m *Model) loadPersistedSubagentsCmd() tea.Cmd {
 					}
 				}
 			}
-			run := subagentview.Build(&source.call, &source.result, source.parsed, child, childMessages)
-			runs[source.call.ID] = resolveDurableStatus(ctx, runStore, sessionID, run)
+			run := subagentview.Build(&source.Call, &source.Result, source.Parsed, child, childMessages)
+			runs[source.Call.ID] = subagentstatus.ResolveDurableStatus(ctx, runStore, sessionID, run)
 		}
 		return persistedSubagentsLoadedMsg{sessionID: sessionID, generation: generation, runs: runs}
 	}

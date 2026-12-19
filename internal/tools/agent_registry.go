@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
@@ -29,6 +28,9 @@ type AgentContinuation interface {
 	ContinueAgent(context.Context, string, string, string, int, string, SpawnAgentRunOptions, SubagentEventCallback) (SpawnAgentRunResult, error)
 	SteerAgent(string, string) (string, string)
 }
+
+// AgentRunAdmissionError means a child continuation failed before execution began.
+type AgentRunAdmissionError = agentrun.AdmissionError
 
 type agentAttachment struct {
 	callback SubagentEventCallback
@@ -235,13 +237,13 @@ func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgent
 	case m.slots <- struct{}{}:
 		defer func() { <-m.slots }()
 	case <-ctx.Done():
-		m.finish(e, SpawnAgentRunResult{}, agentStopError(ctx, ctx.Err()))
+		m.finish(e, SpawnAgentRunResult{}, agentrun.StopError(ctx, ctx.Err()))
 		return
 	}
 	m.mu.Lock()
 	if ctx.Err() != nil {
 		m.mu.Unlock()
-		m.finish(e, SpawnAgentRunResult{}, agentStopError(ctx, ctx.Err()))
+		m.finish(e, SpawnAgentRunResult{}, agentrun.StopError(ctx, ctx.Err()))
 		return
 	}
 	e.queued = false
@@ -301,22 +303,7 @@ func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgent
 	} else {
 		result, err = runner.RunAgentWithCallback(ctx, e.record.AgentName, e.record.Prompt, depth, e.originCallID, cb)
 	}
-	m.finish(e, result, agentStopError(ctx, err))
-}
-
-// agentStopError attributes a stop caused by a reload's grace-period
-// cancellation, so the run ends "interrupted" (resumable after the restart)
-// rather than looking like a user's cancel_agent.
-func agentStopError(ctx context.Context, err error) error {
-	if err == nil || errors.Is(err, restart.ErrInterrupt) || !errors.Is(context.Cause(ctx), restart.ErrInterrupt) {
-		return err
-	}
-	return fmt.Errorf("%w: %w", restart.ErrInterrupt, err)
-}
-
-func isTypedTurnLimit(err error) bool {
-	var limit *engine.MaxTurnsExceededError
-	return errors.As(err, &limit)
+	m.finish(e, result, agentrun.StopError(ctx, err))
 }
 
 func (m *agentManager) finish(e *agentEntry, result SpawnAgentRunResult, err error) {
@@ -344,7 +331,7 @@ func (m *agentManager) finish(e *agentEntry, result SpawnAgentRunResult, err err
 		e.record.Status = "interrupted"
 	case errors.Is(err, context.Canceled):
 		e.record.Status = "cancelled"
-	case isTypedTurnLimit(err):
+	case agentrun.TypedTurnLimit(err):
 		e.record.Status = "turn_limit"
 	case err != nil:
 		e.record.Status = "failed"
@@ -715,7 +702,7 @@ func (m *agentManager) collect(ctx context.Context, record session.AgentRun, e *
 	}
 	if record.CollectedAt.IsZero() {
 		if scope := agentCollectionScope(ctx); scope != nil {
-			scope.add(record)
+			scope.Add(record)
 			return record, nil
 		}
 		record.CollectedAt = time.Now()

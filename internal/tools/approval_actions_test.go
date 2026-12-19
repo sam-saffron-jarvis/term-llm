@@ -34,6 +34,7 @@ func TestApprovalGovernedClassifiesBuiltins(t *testing.T) {
 		{AskUserToolName, false},
 		{UpdatePlanToolName, false},
 		{WaitAgentToolName, false},
+		{AwaitAgentsToolName, false},
 		{ContinueAgentToolName, false},
 		{CancelAgentToolName, false},
 		{ListAgentsToolName, false},

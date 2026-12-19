@@ -76,6 +76,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/autotitle` — bounds background title work across Web clients.
 - `internal/app/serve/branchnotes` — owns conversation branch endpoints, web path-note jobs and branch context preparation helpers.
 - `internal/app/serve/browserauth` — owns shared browser passkey authentication and native-client handoff for Web and Hub hosts.
+- `internal/app/serve/childlifecycle` — budgets and charges delegated-child lifecycle turns.
 - `internal/app/serve/commitops` — owns web Git commit workflows, operations and publish endpoints.
 - `internal/app/serve/csp` — builds the web UI Content-Security-Policy, rewrites it for Hub proxying and records browser violation reports for Settings → Extensions.
 - `internal/app/serve/extasset` — serves enabled web extension assets from the current snapshot.
@@ -106,6 +107,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/skillfiles` — exposes native skill catalogs, bundle files, drafts and previews to the owner Web API.
 - `internal/app/serve/uiasset` — serves embedded UI assets using a shared process-wide ETag and gzip cache.
 - `internal/app/serve/webagents` — resolves the Web UI's agent picker defaults and approval capabilities without constructing providers, runtimes, or MCP servers.
+- `internal/app/serve/webwake` — evaluates pending web host agent lifecycles.
 - `internal/app/serve/widgetweb` — serves widget proxy and administrative HTTP endpoints.
 - `internal/app/serve/wire` — owns the shared HTTP JSON, SSE, compression, and steering projection helpers.
 - `internal/app/service` — implements `term-llm service` install and management of the per-user web and hub services.
@@ -247,6 +249,8 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/serveui` — embeds and serves the built web UI assets, manifests and index shell.
 - `internal/session` — owns durable sessions, messages, steering persistence and SQLite storage.
 - `internal/session/activetimedb` — owns SQLite operations for response leases and active time.
+- `internal/session/agentrundb` — stores durable subagent run records and delivery state.
+- `internal/session/agentwatch` — persists durable await_agents watches.
 - `internal/session/authordb` — owns the additive display-attribution schema and batched directory queries.
 - `internal/session/branchtree` — defines and orders the persisted conversation fork tree.
 - `internal/session/cacherouting` — owns the sessions.cache_routing_id schema and SQL: the provider prompt-cache routing ID that forks inherit and compaction replaces.
@@ -288,8 +292,16 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/tooldiscovery/evalcmd` — runs tool-discovery evaluations against fixture MCP servers and catalogues.
 - `internal/tooldiscovery/evalfixture` — provides the deterministic ten-server, 200-tool MCP federation and its single-server aggregate used to evaluate deferred tool discovery with real transports.
 - `internal/tools` — provides a permission-aware local tool system for term-llm.
-- `internal/tools/agentrun` — classifies child run statuses and their process owners.
+- `internal/tools/agentcollect` — defers lifecycle collection commits.
+- `internal/tools/agentctx` — carries trusted runtime context flags.
+- `internal/tools/agentdelivery` — combines barrier, eager, and watch lifecycle wake delivery.
+- `internal/tools/agentdto` — defines spawn-agent request records and result parsing.
+- `internal/tools/agentnotice` — formats lifecycle notices.
+- `internal/tools/agentpolicy` — shares continuation policy.
+- `internal/tools/agentprogress` — waits for child progress.
+- `internal/tools/agentrun` — classifies child run statuses, ownership, and completion errors.
 - `internal/tools/agentwait` — carries exact, generation-scoped child wait evidence for host turn finalization.
+- `internal/tools/agentwake` — evaluates await_agents watches.
 - `internal/tools/gitidentity` — validates checkout membership before sharing a Git approval identity.
 - `internal/tools/localmedia` — implements bounded local media inspection and prepares results for media presentation.
 - `internal/tools/sessionrecall` — provides the two turn-bound session recall tools.
@@ -299,6 +311,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/tui/chat/agentbarrier` — owns persisted TUI lifecycle delivery settlement.
 - `internal/tui/chat/composer` — provides the terminal chat editor's interactive emoji and mention popups.
 - `internal/tui/chat/streamview` — renders the chat streaming tail and tracks the script disclosures shared by the live and historical transcript.
+- `internal/tui/chat/subagentstatus` — resolves persisted TUI subagent statuses and receipts.
 - `internal/tui/inspector` — implements the read-only conversation inspector overlay.
 - `internal/tui/mcp` — implements the interactive MCP server browser TUI.
 - `internal/tui/sessions` — implements the interactive session browser TUI.

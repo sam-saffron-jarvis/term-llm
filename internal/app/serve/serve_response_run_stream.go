@@ -665,6 +665,7 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 		}
 	}()
 	run.agentEvents = append([]session.AgentRun(nil), options.agentEvents...)
+	run.agentWatches = append([]session.AgentWatchClaim(nil), options.agentWatches...)
 	run.recoverableNotification = options.agentCompletion
 	if options.agentCompletion {
 		runCtx, run.agentCollectionScope = tools.WithAgentCollectionScope(runCtx)
@@ -738,6 +739,7 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 				Turn:            options.notificationTurn,
 				LinkedToolClaim: options.linkedToolClaim,
 				AgentEvents:     options.agentEvents,
+				AgentWatches:    options.agentWatches,
 				AgentBarrier:    options.agentBarrier,
 				ResponseID:      respID,
 				SessionID:       sessionID,

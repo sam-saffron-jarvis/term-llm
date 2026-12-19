@@ -489,7 +489,7 @@ CREATE INDEX IF NOT EXISTS session_attention_unseen
     WHERE latest_attention_seq > seen_through_seq;
 `
 
-const canonicalSessionSchema = schema + projectsSchemaV47 + changeLogSchemaV52 + attentionSchema + activetimedb.RunningTimedIndex + rushSchemaV57 + modelUsageSchemaV58 + agentRunSchemaV63
+const canonicalSessionSchema = schema + projectsSchemaV47 + changeLogSchemaV52 + attentionSchema + activetimedb.RunningTimedIndex + rushSchemaV57 + modelUsageSchemaV58 + agentRunSchemaV63 + agentWatchSchemaV80
 
 // unrankedPinKeySQL orders a pinned row that somehow lacks a persisted rank
 // after every ranked pin rather than first. It must stay textually identical in

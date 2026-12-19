@@ -1051,7 +1051,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 						var err error
 						messages, err = m.persistAgentBarrierNotice(runCtx, runID, barrier, messages, boundary)
 						if err != nil {
-							return agentbarrier.Complete(runCtx, settleCtx, m.mainRunManager.ctx, session.AsAgentRunDeliveryStore(m.store), explicitStop, barrier.offeredEvents(), err)
+							return agentbarrier.CompleteWake(runCtx, settleCtx, m.mainRunManager.ctx, session.AsAgentRunDeliveryStore(m.store), explicitStop, barrier.offeredEvents(), barrier.offeredWatches(), err)
 						}
 						req.Messages = messages
 					}
@@ -1097,7 +1097,7 @@ func (m *Model) startStreamTurn(content string, barrier *agentBarrierTurn, persi
 					if explicitStop.Load() {
 						_ = runpkg.InterruptConversation(runEngine, runSessionID, nil)(settleCtx)
 					}
-					return agentbarrier.Complete(runCtx, settleCtx, m.mainRunManager.ctx, session.AsAgentRunDeliveryStore(m.store), explicitStop, barrier.offeredEvents(), runErr)
+					return agentbarrier.CompleteWake(runCtx, settleCtx, m.mainRunManager.ctx, session.AsAgentRunDeliveryStore(m.store), explicitStop, barrier.offeredEvents(), barrier.offeredWatches(), runErr)
 				},
 				Finalize: func(runErr error) { m.finalizeMainRunTurn(lease, runSessionID, runErr) },
 				QueueSteering: func(steering engine.QueuedSteering) engine.SteeringQueueStatus {

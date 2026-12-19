@@ -60,7 +60,11 @@ func (m *Model) acquireAgentTurnLease(ctx context.Context, sessionID string, eve
 }
 
 func (m *Model) acquireAgentTurnLeaseMode(ctx context.Context, sessionID string, events []session.AgentRun, barrier bool) (*turnLease, error) {
-	if len(events) == 0 && m.agentBarrierAdmitting.Load() {
+	return m.acquireAgentTurnLeaseWake(ctx, sessionID, events, nil, barrier)
+}
+
+func (m *Model) acquireAgentTurnLeaseWake(ctx context.Context, sessionID string, events []session.AgentRun, watches []session.AgentWatchClaim, barrier bool) (*turnLease, error) {
+	if len(events) == 0 && len(watches) == 0 && m.agentBarrierAdmitting.Load() {
 		return nil, session.ErrSessionTurnOwned
 	}
 	if m == nil || m.store == nil || strings.TrimSpace(sessionID) == "" {
@@ -77,7 +81,8 @@ func (m *Model) acquireAgentTurnLeaseMode(ctx context.Context, sessionID string,
 	responseID := "tui_turn_" + session.NewID()
 	lease, err := lifecycle.AdmitResponseRun(admitCtx, session.ResponseRunAdmission{
 		AgentEvents:     events,
-		Turn:            &session.NotificationTurnAdmission{Human: len(events) == 0},
+		AgentWatches:    watches,
+		Turn:            &session.NotificationTurnAdmission{Human: len(events) == 0 && len(watches) == 0},
 		AgentBarrier:    barrier,
 		ResponseID:      responseID,
 		SessionID:       sessionID,

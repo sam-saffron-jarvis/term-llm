@@ -13,6 +13,11 @@ func NeedsResources(ctx context.Context, store session.AgentRunDeliveryStore, pa
 	if events, err := tools.PendingAgentBarrier(ctx, store, parent); err != nil || len(events) > 0 {
 		return true
 	}
+	if store != nil {
+		if matches, err := tools.PendingAgentWatches(ctx, store, parent); err != nil || len(matches) > 0 {
+			return true
+		}
+	}
 	rows, err := store.ListAgentRuns(ctx, parent)
 	if err != nil {
 		return true

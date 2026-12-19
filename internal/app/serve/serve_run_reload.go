@@ -35,6 +35,7 @@ type webRunContinuation struct {
 	AgentCompletion bool
 	AgentBarrier    bool
 	AgentEvents     []session.AgentRun
+	AgentWatches    []session.AgentWatchClaim
 	AwaitedEvents   []session.AgentRun
 	View            webRunView
 	Boundary        runboundary.Snapshot
@@ -121,7 +122,7 @@ func snapshotWebRun(run *responseRun, stream *responseRunStreamState, engine *co
 	if run.persistence.failed || run.persistence.inflight != 0 {
 		return nil, errors.New("response persistence is not settled for reload")
 	}
-	saved := &webRunContinuation{Engine: engine, Provider: runtimeProviderKey(runtime), Stateful: stateful, UI: options.uiSession, ClientTools: run.typedClientTools != nil && run.typedClientTools.origin == nil, LinkedDeviceID: run.linkedDeviceID, AwaitedEvents: append([]session.AgentRun(nil), run.awaitedEvents...), AgentCompletion: options.agentCompletion, AgentBarrier: options.agentBarrier, AgentEvents: options.agentEvents,
+	saved := &webRunContinuation{Engine: engine, Provider: runtimeProviderKey(runtime), Stateful: stateful, UI: options.uiSession, ClientTools: run.typedClientTools != nil && run.typedClientTools.origin == nil, LinkedDeviceID: run.linkedDeviceID, AwaitedEvents: append([]session.AgentRun(nil), run.awaitedEvents...), AgentCompletion: options.agentCompletion, AgentBarrier: options.agentBarrier, AgentEvents: options.agentEvents, AgentWatches: append([]session.AgentWatchClaim(nil), run.agentWatches...),
 		Ledger: webLedgerView{run.persistence.maxRev, run.persistence.outputKeys, run.persistence.nextOutputID},
 		Stream: webStreamView{stream.outputIndex, stream.toolsSeen, stream.assistantBoundaryPending, stream.assistantSegmentOrdinal, stream.model, stream.reasoningEffort, stream.reasoningEffortSet, stream.toolStartedAt, stream.thought.NextIndex()},
 		View: webRunView{
@@ -188,6 +189,7 @@ func restoreWebRun(saved *webRunContinuation, cancel context.CancelFunc) *respon
 	run := newResponseRun(saved.View.Id, saved.View.SessionID, saved.View.PreviousResponseID, saved.View.Model, saved.View.Created, cancel)
 	run.linkedDeviceID = saved.LinkedDeviceID
 	run.agentEvents = append([]session.AgentRun(nil), saved.AgentEvents...)
+	run.agentWatches = append([]session.AgentWatchClaim(nil), saved.AgentWatches...)
 	run.awaitedEvents = append([]session.AgentRun(nil), saved.AwaitedEvents...)
 	run.recoverableNotification = saved.AgentCompletion
 	run.id = saved.View.Id
@@ -328,7 +330,7 @@ func (s *serveServer) resumeWebRun(saved *webRunContinuation, owner string) erro
 	rt.cumulativeUsage = saved.CumulativeUsage
 	request := saved.Engine.Request
 	request.Resume = saved.Engine
-	options := startResponseRunOptions{agentCompletion: saved.AgentCompletion, agentBarrier: saved.AgentBarrier, agentEvents: saved.AgentEvents, resume: saved, uiSession: saved.UI, previousResponseID: saved.View.PreviousResponseID}
+	options := startResponseRunOptions{agentCompletion: saved.AgentCompletion, agentBarrier: saved.AgentBarrier, agentEvents: saved.AgentEvents, agentWatches: saved.AgentWatches, resume: saved, uiSession: saved.UI, previousResponseID: saved.View.PreviousResponseID}
 	if saved.ClientTools {
 		if names, specs := core.ClientToolSpecsWithPrefix(request.Tools, "webmcp__"); len(names) != 0 {
 			options.clientToolRunner = s.typedClientToolRunner(rt, names, specs, nil)

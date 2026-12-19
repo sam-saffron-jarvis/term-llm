@@ -69,6 +69,146 @@ func TestWaitAgentReturnWhenAnyReturnsFirstTerminalWithoutConsumingSiblings(t *t
 	}
 }
 
+func TestWaitAgentReturnWhenAnySkipsCollectedFastChildAndSnapshotsAllCollected(t *testing.T) {
+	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	childA := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
+	childB := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
+	toolA := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
+	toolA.SetRunner(&persistentLifecycleRunner{lifecycleRunner: childA, store: store})
+	toolB := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
+	toolB.SetRunner(&persistentLifecycleRunner{lifecycleRunner: childB, store: store})
+	ctx := core.ContextWithSessionID(context.Background(), "replay-parent")
+	a := lifecycleResult(t, lifecycleCall(t, toolA, ctx, `{"agent_name":"developer","prompt":"a","wait":0}`))
+	b := lifecycleResult(t, lifecycleCall(t, toolB, ctx, `{"agent_name":"developer","prompt":"b","wait":0}`))
+	<-childA.entered
+	<-childB.entered
+	wait := &agentControlTool{name: WaitAgentToolName, spawn: toolA}
+	args := `{"agent_ids":["` + a.AgentID + `","` + b.AgentID + `"],"return_when":"any","max_wait":5}`
+
+	// The fast child completes first and is collected by the first any wait.
+	close(childB.release)
+	var first []SpawnAgentResult
+	if err := json.Unmarshal([]byte(lifecycleCall(t, wait, ctx, args).Content), &first); err != nil || len(first) != 1 || first[0].AgentID != b.AgentID {
+		t.Fatalf("first any wait = %+v err=%v", first, err)
+	}
+	storedB, err := store.GetAgentRun(ctx, b.AgentID)
+	if err != nil || storedB.CollectedAt.IsZero() {
+		t.Fatalf("fast child was not collected: %+v %v", storedB, err)
+	}
+
+	// Repeating the same IDs must not return the already-collected fast child:
+	// it waits for the remaining active sibling and returns its uncollected result.
+	secondCh := make(chan core.ToolOutput, 1)
+	go func() { secondCh <- lifecycleCall(t, wait, ctx, args) }()
+	close(childA.release)
+	var second []SpawnAgentResult
+	select {
+	case out := <-secondCh:
+		if err := json.Unmarshal([]byte(out.Content), &second); err != nil || len(second) != 1 || second[0].AgentID != a.AgentID || second[0].Status != "completed" {
+			t.Fatalf("repeated any wait = %s err=%v", out.Content, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("repeated any wait did not return remaining active child")
+	}
+	storedA, err := store.GetAgentRun(ctx, a.AgentID)
+	if err != nil || storedA.CollectedAt.IsZero() {
+		t.Fatalf("slow child was not collected: %+v %v", storedA, err)
+	}
+
+	// With every requested child already collected, return a non-waiting status
+	// snapshot without re-collecting either generation.
+	thirdCh := make(chan core.ToolOutput, 1)
+	go func() { thirdCh <- lifecycleCall(t, wait, ctx, args) }()
+	select {
+	case out := <-thirdCh:
+		var third []SpawnAgentResult
+		if err := json.Unmarshal([]byte(out.Content), &third); err != nil || len(third) != 2 {
+			t.Fatalf("all-collected snapshot = %s err=%v", out.Content, err)
+		}
+		ids := map[string]bool{}
+		for _, item := range third {
+			if item.Status != "completed" {
+				t.Fatalf("all-collected snapshot item = %+v", item)
+			}
+			ids[item.AgentID] = true
+		}
+		if !ids[a.AgentID] || !ids[b.AgentID] {
+			t.Fatalf("all-collected snapshot ids = %v", ids)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("all-collected any wait blocked instead of returning a snapshot")
+	}
+	afterA, _ := store.GetAgentRun(ctx, a.AgentID)
+	afterB, _ := store.GetAgentRun(ctx, b.AgentID)
+	if !afterA.CollectedAt.Equal(storedA.CollectedAt) || !afterB.CollectedAt.Equal(storedB.CollectedAt) {
+		t.Fatalf("all-collected snapshot re-collected generations: A %v→%v B %v→%v", storedA.CollectedAt, afterA.CollectedAt, storedB.CollectedAt, afterB.CollectedAt)
+	}
+}
+
+func TestWaitAgentReturnWhenAnySkipsProvisionallyCollectedFastChild(t *testing.T) {
+	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	childA := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
+	childB := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
+	toolA := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
+	toolA.SetRunner(&persistentLifecycleRunner{lifecycleRunner: childA, store: store})
+	toolB := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
+	toolB.SetRunner(&persistentLifecycleRunner{lifecycleRunner: childB, store: store})
+	ctx := core.ContextWithSessionID(context.Background(), "provisional-parent")
+	a := lifecycleResult(t, lifecycleCall(t, toolA, ctx, `{"agent_name":"developer","prompt":"a","wait":0}`))
+	b := lifecycleResult(t, lifecycleCall(t, toolB, ctx, `{"agent_name":"developer","prompt":"b","wait":0}`))
+	<-childA.entered
+	<-childB.entered
+	wait := &agentControlTool{name: WaitAgentToolName, spawn: toolA}
+	args := `{"agent_ids":["` + a.AgentID + `","` + b.AgentID + `"],"return_when":"any","max_wait":5}`
+	scopeCtx, scope := WithAgentCollectionScope(ctx)
+
+	close(childB.release)
+	var first []SpawnAgentResult
+	if err := json.Unmarshal([]byte(lifecycleCall(t, wait, scopeCtx, args).Content), &first); err != nil || len(first) != 1 || first[0].AgentID != b.AgentID {
+		t.Fatalf("provisional first any = %+v err=%v", first, err)
+	}
+	storedB, err := store.GetAgentRun(ctx, b.AgentID)
+	if err != nil || !storedB.CollectedAt.IsZero() {
+		t.Fatalf("provisional collection became durable early: %+v %v", storedB, err)
+	}
+	if provisional := scope.Provisional(); len(provisional) != 1 || provisional[0].ID != b.AgentID {
+		t.Fatalf("provisional observations = %+v", provisional)
+	}
+
+	secondCh := make(chan core.ToolOutput, 1)
+	go func() { secondCh <- lifecycleCall(t, wait, scopeCtx, args) }()
+	close(childA.release)
+	var second []SpawnAgentResult
+	select {
+	case out := <-secondCh:
+		if err := json.Unmarshal([]byte(out.Content), &second); err != nil || len(second) != 1 || second[0].AgentID != a.AgentID || second[0].Status != "completed" {
+			t.Fatalf("provisional repeated any = %s err=%v", out.Content, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("provisional repeated any did not return remaining active child")
+	}
+	if provisional := scope.Provisional(); len(provisional) != 2 {
+		t.Fatalf("provisional observations after both = %+v", provisional)
+	}
+	if err := scope.Commit(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{a.AgentID, b.AgentID} {
+		row, err := store.GetAgentRun(ctx, id)
+		if err != nil || row.CollectedAt.IsZero() {
+			t.Fatalf("scope commit missed %s: %+v %v", id, row, err)
+		}
+	}
+}
+
 func TestWaitAgentReturnWhenAnySnapshotAndPeekAreNonDestructive(t *testing.T) {
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
 	if err != nil {

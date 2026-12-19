@@ -9,6 +9,7 @@ const codeModeBindingUnavailableCode = "binding_unavailable"
 
 var codeModeAgentControlNames = []string{
 	WaitAgentToolName,
+	AwaitAgentsToolName,
 	ContinueAgentToolName,
 	CancelAgentToolName,
 	ListAgentsToolName,

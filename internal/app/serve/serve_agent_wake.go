@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/webwake"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
@@ -104,6 +105,11 @@ func (s *serveServer) deliverAgentWake(parent string) bool {
 	if !s.waitForIdleAgentParent(parent) {
 		return true // shutdown or explicit human stop, not a provider failure
 	}
+	if s.sessionMgr != nil {
+		if rt, ok := s.sessionMgr.Get(parent); ok && rt != nil && (rt.admittedActivity.Load() > 0 || rt.hasActiveRun()) {
+			return false // a synchronous response owns the runtime without an activeRunID
+		}
+	}
 	ctx := context.Background()
 	meta, err := s.store.Get(ctx, parent)
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, session.ErrNotFound) {
@@ -115,11 +121,15 @@ func (s *serveServer) deliverAgentWake(parent string) bool {
 	if !s.ownsAgentWakeParent(meta) {
 		return true // Never resurrect a deleted/archived/non-web parent.
 	}
-	pending, barrier, err := pendingWebAgentWake(ctx, store, parent)
+	wake, err := pendingWebAgentWakeResult(ctx, store, parent)
 	if err != nil {
 		log.Printf("[agents] list parent events for %s: %v", parent, err)
 		return false
 	}
+	pending, barrier := wake.Events, wake.Barrier
+	watches := wake.Watches
+	claims := tools.AgentWatchClaims(watches)
+	watchList := tools.AgentWatchList(watches)
 	if len(pending) == 0 {
 		return true
 	}
@@ -142,14 +152,14 @@ func (s *serveServer) deliverAgentWake(parent string) bool {
 	}
 	// Reuse the durable synthetic-prompt marker: provider-visible user content,
 	// never user-authored speech and never developer authority for child data.
-	msg := tools.AgentLifecycleMessage(pending, barrier)
+	msg := tools.AgentLifecycleMessage(pending, barrier, watchList...)
 	request := responsesCreateRequest{Model: rt.defaultModel}
 	s.prepareResponseRuntimePlan(ctx, &request, parent, false)
 	llmRequest := s.buildResponsesLLMRequest(request, rt, parent, true)
 	run, err := s.startResponseRun(rt, true, false, []core.Message{msg}, llmRequest, parent, startResponseRunOptions{
-		previousResponseID: previous, uiSession: true, agentCompletion: true, agentEvents: pending, agentBarrier: barrier,
+		previousResponseID: previous, uiSession: true, agentCompletion: true, agentEvents: pending, agentWatches: claims, agentBarrier: barrier,
 		notificationTurn: &session.NotificationTurnAdmission{PreviousResponseID: previous, AwaitedEvents: pending},
-		admissionCheck:   func() bool { return s.agentWakeStillPending(ctx, parent, pending, barrier) },
+		admissionCheck:   func() bool { return s.agentWakeStillPending(ctx, parent, pending, barrier, claims...) },
 	})
 	if err != nil {
 		if errors.Is(err, errServeSessionBusy) {
@@ -179,12 +189,12 @@ func (s *serveServer) deliverAgentWake(parent string) bool {
 	// execution finalizer already attempted this; a transient DB failure must
 	// not cause a second synthesis of the same successful lifecycle turn.
 	for attempt := 0; ; attempt++ {
-		if err := tools.AcknowledgeAgentEvents(ctx, store, pending); err == nil {
+		if err := tools.AcknowledgeAgentWake(ctx, store, parent, pending, claims); err == nil {
 			break
 		} else {
 			log.Printf("[agents] retry acknowledge parent %s: %v", parent, err)
 		}
-		if !agentEventsNeedAcknowledgment(ctx, store, pending) {
+		if !tools.AgentWakeNeedsAcknowledgment(ctx, store, parent, pending, claims) {
 			return true // collection, a newer generation, or human stop won
 		}
 		if !s.waitAgentWakeRetry(attempt) {
@@ -192,19 +202,6 @@ func (s *serveServer) deliverAgentWake(parent string) bool {
 		}
 	}
 	return true
-}
-
-func agentEventsNeedAcknowledgment(ctx context.Context, store session.AgentRunDeliveryStore, events []session.AgentRun) bool {
-	for _, event := range events {
-		row, err := store.GetAgentRun(ctx, event.ID)
-		if err != nil {
-			return true // DB outage is not permission to discard an ACK
-		}
-		if row.RunGeneration == event.RunGeneration && row.NotifiedAt.IsZero() && row.CollectedAt.IsZero() && !row.WakeSuppressed && row.StopReason != "parent_stopped" {
-			return true
-		}
-	}
-	return false
 }
 
 // Persisted origin selects startup ownership, not barrier membership. A
@@ -226,20 +223,15 @@ func (s *serveServer) ownsAgentWakeParent(meta *session.Session) bool {
 }
 
 func pendingWebAgentWake(ctx context.Context, store session.AgentRunDeliveryStore, parent string) ([]session.AgentRun, bool, error) {
-	// Eager notifications are a separate compatibility path, never barrier
-	// membership. Prefer the complete barrier when it is ready.
-	eager, err := tools.PendingAgentEvents(ctx, store, parent)
+	wake, err := webwake.Pending(ctx, store, parent)
 	if err != nil {
 		return nil, false, err
 	}
-	barrier, err := tools.PendingAgentBarrier(ctx, store, parent)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(barrier) > 0 {
-		return barrier, true, nil
-	}
-	return eager, false, nil
+	return wake.Events, wake.Barrier, nil
+}
+
+func pendingWebAgentWakeResult(ctx context.Context, store session.AgentRunDeliveryStore, parent string) (tools.PendingAgentWakeResult, error) {
+	return webwake.Pending(ctx, store, parent)
 }
 
 func (s *serveServer) waitForIdleAgentParent(parent string) bool {
@@ -323,32 +315,10 @@ func (s *serveServer) agentEventsStillPending(ctx context.Context, parent string
 	return s.agentWakeStillPending(ctx, parent, offered, false)
 }
 
-func (s *serveServer) agentWakeStillPending(ctx context.Context, parent string, offered []session.AgentRun, barrier bool) bool {
+func (s *serveServer) agentWakeStillPending(ctx context.Context, parent string, offered []session.AgentRun, barrier bool, watches ...session.AgentWatchClaim) bool {
 	meta, err := s.store.Get(ctx, parent)
 	if err != nil || !s.ownsAgentWakeParent(meta) {
 		return false
 	}
-	store := session.AsAgentRunDeliveryStore(s.store)
-	var current []session.AgentRun
-	if barrier {
-		current, err = tools.PendingAgentBarrier(ctx, store, parent)
-	} else {
-		current, err = tools.PendingAgentEvents(ctx, store, parent)
-	}
-	if err != nil {
-		return false
-	}
-	for _, event := range offered {
-		found := false
-		for _, row := range current {
-			if row.ID == event.ID && row.RunGeneration == event.RunGeneration {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return len(offered) > 0
+	return webwake.StillPending(ctx, session.AsAgentRunDeliveryStore(s.store), parent, offered, barrier, watches...)
 }

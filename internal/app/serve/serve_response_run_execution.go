@@ -25,7 +25,7 @@ func (s *serveServer) executeResponseRun(runCtx context.Context, releaseReload, 
 			completed := run.status == "completed" && !run.cancelRequested
 			run.mu.Unlock()
 			if completed {
-				if err := tools.AcknowledgeAgentEvents(context.Background(), session.AsAgentRunDeliveryStore(s.store), options.agentEvents); err != nil {
+				if err := tools.AcknowledgeAgentWake(context.Background(), session.AsAgentRunDeliveryStore(s.store), sessionID, options.agentEvents, options.agentWatches); err != nil {
 					log.Printf("[agents] acknowledge wake: %v", err)
 				}
 				if run.agentCollectionScope != nil {

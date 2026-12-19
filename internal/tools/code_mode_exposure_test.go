@@ -12,7 +12,7 @@ func TestBuiltinCodeModeExposureInventory(t *testing.T) {
 	allowed := []string{
 		"read_file", "write_file", "edit_file", "unified_diff", "shell", "grep", "glob",
 		"view_image", "show_media", "show_image", "image_generate", "spawn_agent",
-		"wait_agent", "continue_agent", "cancel_agent", "list_agents", "queue_agent",
+		"wait_agent", "await_agents", "continue_agent", "cancel_agent", "list_agents", "queue_agent",
 		"wait_for_jobs", "run_agent_script", "update_plan", "ui_get_source", "search_skills", "get_goal",
 		"session_search", "session_read",
 	}

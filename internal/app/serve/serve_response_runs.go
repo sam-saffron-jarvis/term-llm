@@ -117,9 +117,10 @@ type responseRun struct {
 	responseRunStopwatch
 	idleContextPolicy       *wire.IdleContextPolicy // consumed by the first runtime invocation only
 	ownerWeb                bool
-	activeParent            *responseRun       // immutable after admission
-	linkedDeviceID          string             // immutable verified origin, empty for owner runs
-	agentEvents             []session.AgentRun // immutable host-offered lifecycle generations
+	activeParent            *responseRun              // immutable after admission
+	linkedDeviceID          string                    // immutable verified origin, empty for owner runs
+	agentEvents             []session.AgentRun        // immutable host-offered lifecycle generations
+	agentWatches            []session.AgentWatchClaim // immutable offered await_agents claims
 	agentCollectionScope    *tools.AgentCollectionScope
 	typedClientTools        *typedClientToolRunner
 	clientToolLease         *core.ClientToolLease
@@ -230,6 +231,7 @@ type startResponseRunOptions struct {
 	requestFingerprint        string
 	notificationTurn          *session.NotificationTurnAdmission
 	agentEvents               []session.AgentRun
+	agentWatches              []session.AgentWatchClaim
 	agentBarrier              bool // admission requires every direct child to be terminal
 	agentCompletion           bool // host-owned wake, never user-authored input
 	onDone                    func()

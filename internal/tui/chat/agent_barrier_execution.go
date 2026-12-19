@@ -6,6 +6,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 )
 
@@ -26,8 +27,15 @@ func (turn *agentBarrierTurn) offeredEvents() []session.AgentRun {
 	return turn.events
 }
 
+func (turn *agentBarrierTurn) offeredWatches() []session.AgentWatchClaim {
+	if turn == nil {
+		return nil
+	}
+	return tools.AgentWatchClaims(turn.watches)
+}
+
 func (m *Model) persistAgentBarrierNotice(ctx context.Context, runID string, barrier *agentBarrierTurn, messages []core.Message, boundary *runboundary.Tracker) ([]core.Message, error) {
-	messages, row, err := agentbarrier.PersistNotice(ctx, m.store, barrier.events, messages, boundary, barrier.barrier)
+	messages, row, err := agentbarrier.PersistNoticeWatches(ctx, m.store, barrier.events, tools.AgentWatchList(barrier.watches), messages, boundary, barrier.barrier)
 	if err == nil {
 		m.setStreamingContextMessages(messages)
 		if row != nil {

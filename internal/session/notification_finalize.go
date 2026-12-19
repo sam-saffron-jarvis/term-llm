@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session/activetimedb"
+	"github.com/term-llm/term-llm/internal/session/agentwatch"
 	"github.com/term-llm/term-llm/internal/session/notificationdb"
 )
 
@@ -106,6 +107,9 @@ func (s *SQLiteStore) FinalizeResponseRun(ctx context.Context, terminal Response
 			if _, err := tx.ExecContext(ctx, `UPDATE session_agent_runs SET collected_at=COALESCE(collected_at,?) WHERE child_session_id=? AND parent_session_id=? AND run_generation=?`, now, event.ID, sessionID, event.RunGeneration); err != nil {
 				return AttentionState{}, fmt.Errorf("commit lifecycle agent collection: %w", err)
 			}
+		}
+		if err := agentwatch.MarkNotifiedTx(ctx, tx, sessionID, terminal.AgentWatches, now); err != nil {
+			return AttentionState{}, err
 		}
 	}
 	intermediate, err := notificationdb.PrepareTerminalTx(ctx, tx, notification)

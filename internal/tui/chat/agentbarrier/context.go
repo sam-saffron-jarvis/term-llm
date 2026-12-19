@@ -28,6 +28,9 @@ func RunContext(ctx context.Context, sessionID string, stopped *atomic.Bool, bar
 	ctx = ContextWithStop(core.ContextWithSessionID(ctx, sessionID), stopped)
 	ctx = tools.ContextWithQueueAgentOrigin(ctx, tools.QueueAgentOriginContext{Origin: tools.QueueAgentOriginTUI, SessionID: sessionID, ResponseID: parentResponseID(ctx)})
 	ctx = tools.ContextWithAgentCompletionWake(ctx, wake)
+	if wake != nil {
+		ctx = tools.ContextWithAgentAwaitHost(ctx)
+	}
 	if barrier {
 		ctx, _ = tools.WithAgentCollectionScope(ctx)
 		ctx = tools.ContextWithAgentRecoveryNotice(ctx)
@@ -41,29 +44,28 @@ func Pending(ctx context.Context, store session.Store, parentID string) ([]sessi
 	return events, err
 }
 
-// PendingWake prefers the unconditional all-children barrier, then eager
-// notify_when_done events. The bool reports whether the barrier is ready.
-func PendingWake(ctx context.Context, store session.Store, parentID string) ([]session.AgentRun, bool, error) {
+// PendingWakeState coalesces the barrier, eager notify_when_done events and
+// durable await_agents watches for one TUI lifecycle admission.
+func PendingWakeState(ctx context.Context, store session.Store, parentID string) (tools.PendingAgentWakeResult, error) {
+	var result tools.PendingAgentWakeResult
 	parent, err := store.Get(ctx, parentID)
 	if errors.Is(err, session.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
+		return result, nil
 	}
 	if err != nil || parent == nil || parent.Archived {
-		return nil, false, err
+		return result, err
 	}
 	delivery := session.AsAgentRunDeliveryStore(store)
-	barrier, err := tools.PendingAgentBarrier(ctx, delivery, parentID)
+	return tools.PendingAgentWake(ctx, delivery, parentID)
+}
+
+// PendingWake preserves the barrier/eager summary for existing callers.
+func PendingWake(ctx context.Context, store session.Store, parentID string) ([]session.AgentRun, bool, error) {
+	result, err := PendingWakeState(ctx, store, parentID)
 	if err != nil {
 		return nil, false, err
 	}
-	if len(barrier) > 0 {
-		return barrier, true, nil
-	}
-	eager, err := tools.PendingAgentEvents(ctx, delivery, parentID)
-	if err != nil {
-		return nil, false, err
-	}
-	return eager, false, nil
+	return result.Events, result.Barrier, nil
 }
 
 // ProviderSettings restores durable selection, falling back for older sessions.

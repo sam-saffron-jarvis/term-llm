@@ -2631,7 +2631,7 @@ func (s *serveServer) createRequestRuntime(ctx context.Context, request serveRun
 	}
 	s.bindRuntimeActivity(rt, request.SessionID)
 	applyRequestRuntimeState(rt, request)
-	if rt != nil && rt.platform == "web" && request.SessionID != "" {
+	if rt != nil && s.cfg.ui && rt.platform == "web" && request.SessionID != "" {
 		rt.completionWake = s.wakeAgentParent
 	}
 	if !runtimeHasAgent(rt, agentName) {

@@ -1,4 +1,4 @@
-// Package agentrun classifies child run statuses and their process owners.
+// Package agentrun classifies child run statuses, ownership, and completion errors.
 package agentrun
 
 func Active(status string) bool {

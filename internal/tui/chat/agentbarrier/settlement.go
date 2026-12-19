@@ -3,6 +3,7 @@ package agentbarrier
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -17,6 +18,12 @@ const attemptTimeout = 4 * time.Second
 // Complete retries persistence, never provider execution. ACK requires an owned
 // lease; human suppression is generation-scoped and may outlive lease loss.
 func Complete(ctx, settlementCtx, shutdownCtx context.Context, store session.AgentRunDeliveryStore, explicitStop *atomic.Bool, events []session.AgentRun, runErr error) error {
+	return CompleteWake(ctx, settlementCtx, shutdownCtx, store, explicitStop, events, nil, runErr)
+}
+
+// CompleteWake acknowledges offered events and durable watch claims as one
+// settlement while retaining the same retry and human-stop guarantees.
+func CompleteWake(ctx, settlementCtx, shutdownCtx context.Context, store session.AgentRunDeliveryStore, explicitStop *atomic.Bool, events []session.AgentRun, watches []session.AgentWatchClaim, runErr error) error {
 	delay := 50 * time.Millisecond
 	for {
 		stopped := explicitStop.Load()
@@ -37,7 +44,7 @@ func Complete(ctx, settlementCtx, shutdownCtx context.Context, store session.Age
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if len(events) == 0 {
+			if len(events) == 0 && len(watches) == 0 {
 				return nil
 			}
 		}
@@ -51,7 +58,7 @@ func Complete(ctx, settlementCtx, shutdownCtx context.Context, store session.Age
 			// The store acknowledges exact generations. Already collected,
 			// suppressed or superseded events are successful no-ops, not retries
 			// of provider execution; newly offered generations remain pending.
-			err = tools.AcknowledgeAgentEvents(attemptCtx, store, events)
+			err = tools.AcknowledgeAgentWake(attemptCtx, store, core.SessionIDFromContext(ctx), events, watches)
 			if err == nil {
 				err = tools.CommitAgentCollections(attemptCtx, store)
 			}
@@ -100,7 +107,13 @@ func suppress(ctx context.Context, store session.AgentRunDeliveryStore, parent, 
 			events = append(events, row)
 		}
 	}
-	return store.SuppressAgentEvents(ctx, events)
+	err = store.SuppressAgentEvents(ctx, events)
+	if watches, ok := session.AgentWatchStoreFrom(store).(interface {
+		SuppressAgentWatches(context.Context, string) error
+	}); ok {
+		err = errors.Join(err, watches.SuppressAgentWatches(ctx, parent))
+	}
+	return err
 }
 
 func parentResponseID(ctx context.Context) string {
@@ -111,14 +124,20 @@ func parentResponseID(ctx context.Context) string {
 // PersistNotice writes synthetic input only after run admission. allDone
 // defaults to true for the unconditional barrier notice.
 func PersistNotice(ctx context.Context, store session.Store, events []session.AgentRun, messages []core.Message, boundary *runboundary.Tracker, allDone ...bool) ([]core.Message, *session.Message, error) {
-	if err := CheckRun(ctx); err != nil {
-		return nil, nil, err
-	}
 	complete := true
 	if len(allDone) > 0 {
 		complete = allDone[0]
 	}
-	notice := tools.AgentLifecycleMessage(events, complete)
+	return PersistNoticeWatches(ctx, store, events, nil, messages, boundary, complete)
+}
+
+// PersistNoticeWatches also embeds compact satisfied await_agents metadata.
+func PersistNoticeWatches(ctx context.Context, store session.Store, events []session.AgentRun, watches []session.AgentWatch, messages []core.Message, boundary *runboundary.Tracker, allDone bool) ([]core.Message, *session.Message, error) {
+	if err := CheckRun(ctx); err != nil {
+		return nil, nil, err
+	}
+	complete := allDone
+	notice := tools.AgentLifecycleMessage(events, complete, watches...)
 	if len(messages) > 0 && sameNotice(messages[len(messages)-1], notice) {
 		rows, err := store.GetMessages(ctx, core.SessionIDFromContext(ctx), 0, 0)
 		if err != nil {

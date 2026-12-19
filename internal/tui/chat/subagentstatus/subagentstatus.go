@@ -1,4 +1,4 @@
-package chat
+package subagentstatus
 
 import (
 	"cmp"
@@ -13,7 +13,13 @@ import (
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
 )
 
-func resolveDurableStatus(ctx context.Context, store session.AgentRunStore, parent string, run subagentview.CompletedRun) subagentview.CompletedRun {
+type Source struct {
+	Call   core.ToolCall
+	Result core.ToolResult
+	Parsed tools.SpawnAgentResult
+}
+
+func ResolveDurableStatus(ctx context.Context, store session.AgentRunStore, parent string, run subagentview.CompletedRun) subagentview.CompletedRun {
 	if store == nil || !agentrun.Active(run.SubagentStatus) || run.AgentID == "" || parent == "" || run.AgentID == parent || run.Error != "" {
 		return run
 	}
@@ -24,34 +30,32 @@ func resolveDurableStatus(ctx context.Context, store session.AgentRunStore, pare
 	return run.WithSubagentStatus(row.Status)
 }
 
-// A later lifecycle receipt can close an open spawn even when the optional
-// run store is unavailable. Stop at the first terminal observation: a later
-// continue_agent generation doesn't reopen the historical spawn call.
-func resolveTranscriptStatuses(messages []session.Message, sources []persistedSubagentSource) {
-	byCall := make(map[string]*persistedSubagentSource)
+// ResolveTranscriptStatuses closes open spawn rows from later lifecycle receipts.
+func ResolveTranscriptStatuses(messages []session.Message, sources []Source) {
+	byCall := make(map[string]*Source)
 	for i := range sources {
 		s := &sources[i]
-		if agentrun.Active(s.parsed.Status) {
-			byCall[s.call.ID] = s
+		if agentrun.Active(s.Parsed.Status) {
+			byCall[s.Call.ID] = s
 		}
 	}
 	if len(byCall) == 0 {
 		return
 	}
-	open := make(map[string]*persistedSubagentSource)
+	open := make(map[string]*Source)
 	for _, msg := range messages {
 		for _, part := range msg.Parts {
 			if part.Type != core.PartToolResult || part.ToolResult == nil {
 				continue
 			}
-			observePersistedReceipt(part.ToolResult, byCall, open)
+			observeReceipt(part.ToolResult, byCall, open)
 		}
 	}
 }
 
-func observePersistedReceipt(r *core.ToolResult, byCall, open map[string]*persistedSubagentSource) {
+func observeReceipt(r *core.ToolResult, byCall, open map[string]*Source) {
 	if s := byCall[r.ID]; s != nil {
-		id := strings.TrimSpace(cmp.Or(s.parsed.AgentID, s.parsed.SessionID))
+		id := strings.TrimSpace(cmp.Or(s.Parsed.AgentID, s.Parsed.SessionID))
 		if id != "" {
 			open[id] = s
 		}
@@ -59,7 +63,7 @@ func observePersistedReceipt(r *core.ToolResult, byCall, open map[string]*persis
 	}
 	for _, receipt := range lifecycleReceipts(r) {
 		if s := open[receipt.AgentID]; s != nil && agentrun.Terminal(receipt.Status) {
-			s.parsed.Status = receipt.Status
+			s.Parsed.Status = receipt.Status
 			delete(open, receipt.AgentID)
 		}
 	}

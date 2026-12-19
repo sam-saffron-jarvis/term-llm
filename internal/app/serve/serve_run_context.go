@@ -39,8 +39,9 @@ func (rt *serveRuntime) prepareRunContext(ctx context.Context, collaboration too
 		ctx = tools.ContextWithAskUserUIFunc(ctx, askUser)
 	}
 	if rt.platform == "web" {
-		if rt.completionWake != nil {
+		if rt.completionWake != nil && responseRunOwnsAwaitHost(ctx, req.SessionID) {
 			ctx = tools.ContextWithAgentCompletionWake(ctx, rt.completionWake)
+			ctx = tools.ContextWithAgentAwaitHost(ctx)
 		}
 		if callback := rt.subagentProgressCallback(); callback != nil {
 			ctx = tools.ContextWithSubagentEventCallback(ctx, callback)
@@ -66,6 +67,14 @@ func (rt *serveRuntime) prepareRunContext(ctx context.Context, collaboration too
 		req.CacheRoutingID = rt.sessionMeta.CacheRoutingID
 	}
 	return ctx, model, effort
+}
+
+// responseRunOwnsAwaitHost reports whether this context is an admitted streamed
+// response run for the parent session. Non-streaming Responses execute outside
+// the response-run slot, so a web wake could race and consume the turn.
+func responseRunOwnsAwaitHost(ctx context.Context, sessionID string) bool {
+	run := responseRunFromContext(ctx)
+	return run != nil && run.id != "" && sessionID != "" && run.sessionID == sessionID
 }
 
 // runnerCacheRoutingID prefers persisted metadata. A deferred-session caller
