@@ -80,8 +80,9 @@ export function subagentTargets(
   const own = children.filter((child) => child.parent_session_id === parentId);
   const byId = new Map(own.map((child) => [child.session_id, child]));
   const targets: SubagentTarget[] = [];
-  const add = (sessionId: string, receipt?: Record<string, unknown>) => {
-    if (!sessionId || targets.some((target) => target.sessionId === sessionId)) return;
+  // Only a spawn may be pending: its assignment shows before the child exists.
+  const add = (sessionId: string, receipt?: Record<string, unknown>, pending = false) => {
+    if (sessionId ? targets.some((target) => target.sessionId === sessionId) : !pending) return;
     if (targets.length >= MAX_TARGETS) return;
     const child = byId.get(sessionId);
     const handle = text(receipt?.handle) || text(child?.handle);
@@ -104,11 +105,15 @@ export function subagentTargets(
       text(receipt?.agent_id) ||
       text(own.find((child) => child.parent_spawn_call_id === tool.id)?.session_id);
     // A spawn's label is its creation-time assignment, known before its receipt.
-    add(sessionId, {
-      label: receipt?.label ?? args?.label,
-      handle: receipt?.handle,
-      agent_name: receipt?.agentName || receipt?.agent_name || args?.agent_name,
-    });
+    add(
+      sessionId,
+      {
+        label: receipt?.label ?? args?.label,
+        handle: receipt?.handle,
+        agent_name: receipt?.agentName || receipt?.agent_name || args?.agent_name,
+      },
+      true,
+    );
     return targets;
   }
   if (tool.agentSessionIds?.length && !tool.agentTargets?.length) {
@@ -129,18 +134,28 @@ export function subagentTargets(
 }
 
 /**
- * Visible titles for one group: the assignment first, then the existing safe
- * summary, then the template. Repeated labels are legal, so duplicates in the
- * same group gain their safe summary; identity is never implied by text.
+ * Visible titles for one group: the assignment first, then the safe summary,
+ * then the template. Repeated titles are legal; within a group they gain the
+ * template or model when that tells every repeat apart, else an ordinal.
+ * Identity is never implied by text.
  */
 export function subagentTitles(targets: SubagentTarget[]): string[] {
-  const base = targets.map((target) => target.label || target.summary || target.agentName);
+  const base = targets.map(
+    (target) => target.label || target.summary || target.agentName || 'Subagent',
+  );
   return targets.map((target, index) => {
-    const title = base[index] || 'Subagent';
-    const repeated = base.filter((other) => other === base[index]).length > 1;
-    return repeated && target.label && target.summary && target.summary !== target.label
-      ? `${title} · ${target.summary}`
-      : title;
+    const peers = targets.filter((_, other) => base[other] === base[index]);
+    if (peers.length < 2) return base[index];
+    for (const key of ['agentName', 'model'] as const) {
+      const values = peers.map((peer) => peer[key]);
+      if (
+        values.every(Boolean) &&
+        new Set(values).size === values.length &&
+        target[key] !== base[index]
+      )
+        return `${base[index]} · ${target[key]}`;
+    }
+    return `${base[index]} (${peers.indexOf(target) + 1})`;
   });
 }
 

@@ -4876,9 +4876,9 @@ describe('Preact-owned chat surfaces', () => {
           : row.textContent;
       });
     expect(previewText()).toEqual([
-      'Subagent: alpha · 1 tool call · 1 active',
+      'Subagent (1): alpha · 1 tool call · 1 active',
       'wait_for_jobs · running: Waiting for 1 job · beta · 2 tool calls · 1 active · jobs keep running if stopped',
-      'Subagent: 3 tool calls',
+      'Subagent (2): 3 tool calls',
     ]);
 
     await act(() => {
@@ -4904,9 +4904,9 @@ describe('Preact-owned chat surfaces', () => {
       });
     });
     expect(previewText()).toEqual([
-      'Subagent: 1 tool call',
+      'Subagent (1): 1 tool call',
       'wait_for_jobs · running: Waiting for 1 job · beta · 2 tool calls · 1 active · jobs keep running if stopped',
-      'Subagent: 3 tool calls',
+      'Subagent (2): 3 tool calls',
     ]);
   });
 

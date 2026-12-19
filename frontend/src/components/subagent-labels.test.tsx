@@ -169,12 +169,12 @@ describe('subagent assignments', () => {
       [spawn('s-a', 'Eric', ID_A), spawn('s-b', 'Eric', ID_B)],
       [
         child({ session_id: ID_A, task_summary: 'Implement durable watches', model: 'sol-high' }),
-        child({ session_id: ID_B, task_summary: 'Review cancellation races' }),
+        child({ session_id: ID_B, task_summary: 'Review cancellation races', model: 'sol-low' }),
       ],
     );
     const { container } = mount(store);
     const titles = [...container.querySelectorAll('.subagent-row-title')].map((n) => n.textContent);
-    expect(titles).toEqual(['Eric', 'Eric']);
+    expect(titles).toEqual(['Eric · sol-high', 'Eric · sol-low']);
     expect(container.querySelector('.subagent-row-meta')).toHaveTextContent('jarvis · sol-high');
     expect(container).not.toHaveTextContent('secret instructions');
     expect(container).not.toHaveTextContent(ID_A);
@@ -182,10 +182,10 @@ describe('subagent assignments', () => {
     const targets = tool.flatMap((t) =>
       subagentTargets(t, store.childSessionStore.children.peek(), 's1'),
     );
-    expect(subagentTitles(targets)).toEqual([
-      'Eric · Implement durable watches',
-      'Eric · Review cancellation races',
-    ]);
+    expect(subagentTitles(targets)).toEqual(['Eric · sol-high', 'Eric · sol-low']);
+    // Nothing distinguishes the repeats: an ordinal does, never a summary or ID.
+    const same = targets.map((target) => ({ ...target, model: '' }));
+    expect(subagentTitles(same)).toEqual(['Eric (1)', 'Eric (2)']);
     await userEvent.click(container.querySelector('.tool-group-toggle') as HTMLElement);
     await userEvent.click(
       container.querySelector('.tool-group-details .tool-toggle') as HTMLElement,
@@ -193,6 +193,48 @@ describe('subagent assignments', () => {
     const details = container.querySelector('.subagent-identity') as HTMLElement;
     expect(details).toHaveTextContent('ak7m4');
     expect(details).toHaveTextContent(ID_A);
+    store.dispose();
+  });
+
+  it('projects cancel_agent history and shows a spawn before its child exists', () => {
+    const [cancel] = convertServerMessages([
+      {
+        id: 1,
+        role: 'assistant',
+        parts: [{ type: 'function_call', call_id: 'c', name: 'cancel_agent', arguments: '{}' }],
+      },
+      {
+        id: 2,
+        role: 'tool',
+        parts: [
+          {
+            type: 'tool_result',
+            name: 'cancel_agent',
+            call_id: 'c',
+            agent_session_ids: [ID_A],
+            agent_targets: [{ agent_id: ID_A, label: 'Stopped work' }],
+          },
+        ],
+      },
+    ] as never).flatMap((message) => message.tools || []);
+    expect(subagentTitles(subagentTargets(cancel, [child({})], 's1'))).toEqual(['Stopped work']);
+
+    const store = storeWith(
+      [
+        {
+          id: 'pending',
+          name: 'spawn_agent',
+          status: 'running',
+          arguments: '{"agent_name":"reviewer","prompt":"p","label":"Audit the queue"}',
+        },
+      ],
+      [],
+    );
+    const { container } = mount(store);
+    expect(container.querySelector('.tool-summary')).toHaveTextContent('Audit the queue');
+    expect(container.querySelector('.subagent-row-meta')).toHaveTextContent('reviewer');
+    expect(container.querySelector('button[aria-label^="Open subagent"]')).toBeNull();
+    expect(container.querySelector('.subagent-identity')).toBeNull();
     store.dispose();
   });
 

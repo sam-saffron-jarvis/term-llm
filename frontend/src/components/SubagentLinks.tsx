@@ -49,9 +49,10 @@ export function SubagentTargetLinks({
 }
 
 /** Raw identity for expanded details only: handle beside the canonical ID. */
-export function SubagentIdentity({ targets }: { targets: SubagentTarget[] }) {
+export function SubagentIdentity({ targets: all }: { targets: SubagentTarget[] }) {
+  const titles = subagentTitles(all).filter((_, index) => all[index].sessionId);
+  const targets = all.filter((target) => target.sessionId);
   if (!targets.length) return null;
-  const titles = subagentTitles(targets);
   return (
     <div class="subagent-identity">
       {targets.map((target, index) => (

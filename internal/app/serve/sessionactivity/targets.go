@@ -17,7 +17,7 @@ import (
 const maxResultTargets = 8
 
 // AgentTarget is point-in-time, metadata-only presentation for one child
-// named by a persisted wait_agent or continue_agent receipt. Fields are
+// named by a persisted wait_agent, continue_agent or cancel_agent receipt. Fields are
 // allowlisted from that receipt: never output, errors, prompts or a live
 // lookup, so a later relabel cannot repaint history.
 type AgentTarget struct {
@@ -33,7 +33,7 @@ type AgentTarget struct {
 // as the parent's own; validate returns "" for any other ID. Results that are
 // not lifecycle receipts, or name no such child, project nothing.
 func ResultTargets(name, content string, validate func(id string) string) ([]string, []AgentTarget) {
-	if name != agentwait.WaitToolName && name != agentwait.ContinueToolName {
+	if name != agentwait.WaitToolName && name != agentwait.ContinueToolName && name != agentwait.CancelToolName {
 		return nil, nil
 	}
 	type receipt struct {

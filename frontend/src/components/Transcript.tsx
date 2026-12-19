@@ -422,7 +422,9 @@ function subagentChildTargets(store: AppStore, tool: ToolCall): SubagentTarget[]
 }
 
 function subagentChildSessionIds(store: AppStore, tool: ToolCall): string[] {
-  return subagentChildTargets(store, tool).map((target) => target.sessionId);
+  return subagentChildTargets(store, tool)
+    .map((target) => target.sessionId)
+    .filter(Boolean);
 }
 
 /** Header text for lifecycle calls: assignments, never handles or IDs. */
@@ -478,10 +480,13 @@ function SubagentProgressLine({
   tool,
   labelled = false,
   tickElapsed = true,
+  siblings,
 }: {
   tool: ToolCall;
   labelled?: boolean;
   tickElapsed?: boolean;
+  /** The group's calls, so repeated spawn titles are told apart. */
+  siblings?: ToolCall[];
 }) {
   const store = useStore();
   const name = tool.name.toLowerCase();
@@ -491,11 +496,13 @@ function SubagentProgressLine({
       <div class="tool-progress">queued as detached job</div>
     ) : null;
   }
-  if (!['spawn_agent', 'wait_agent', 'continue_agent', 'wait_for_jobs'].includes(name)) return null;
+  if (
+    !['spawn_agent', 'wait_agent', 'continue_agent', 'cancel_agent', 'wait_for_jobs'].includes(name)
+  )
+    return null;
   // Result metadata only arrives after completion. While a spawn is running,
   // join its call ID to child provenance instead.
   const targets = subagentChildTargets(store, tool);
-  const titles = subagentTitles(targets);
   const open = (childSessionId: string) =>
     void store.resolveAndSelectSession(childSessionId, false, { prepend: false });
   const parts: string[] = [];
@@ -544,7 +551,13 @@ function SubagentProgressLine({
   if (name === 'spawn_agent') {
     // Assignment first, then the real template, model and progress.
     const target = targets[0];
-    const title = titles[0] || 'Subagent';
+    const spawns = (siblings || [tool]).filter((peer) => peer.name.toLowerCase() === name);
+    const peers = spawns.map((peer) =>
+      peer === tool ? target : subagentChildTargets(store, peer)[0],
+    );
+    const title =
+      (target && subagentTitles(peers.filter(Boolean))[peers.filter(Boolean).indexOf(target)]) ||
+      'Subagent';
     const meta = [target?.agentName, target?.model, ...parts].filter(Boolean);
     return (
       <div class="tool-progress subagent-row">
@@ -565,7 +578,7 @@ function SubagentProgressLine({
             />
           </span>
         )}
-        {target && (
+        {target?.sessionId && (
           <SubagentLink title={title} sessionId={target.sessionId} onOpen={open} iconOnly />
         )}
       </div>
@@ -594,8 +607,10 @@ const Tool = memo(function Tool({
   onToggle,
   tickElapsed = true,
   resolveMedia,
+  siblings,
 }: {
   tool: ToolCall;
+  siblings?: ToolCall[];
   expanded?: boolean;
   onToggle?: () => void;
   tickElapsed?: boolean;
@@ -695,7 +710,7 @@ const Tool = memo(function Tool({
             {status}
           </span>
         </button>
-        <SubagentProgressLine tool={tool} tickElapsed={tickElapsed} />
+        <SubagentProgressLine tool={tool} tickElapsed={tickElapsed} siblings={siblings} />
         {!outputInDetails && <OrderedToolOutput tool={tool} />}
         {expanded && (
           <div class="tool-details open">
@@ -805,7 +820,7 @@ function ToolGroup({
     return (
       tool.subagentProgress ||
       name === 'wait_for_jobs' ||
-      (['spawn_agent', 'wait_agent', 'continue_agent'].includes(name) &&
+      (['spawn_agent', 'wait_agent', 'continue_agent', 'cancel_agent'].includes(name) &&
         (tool.status === 'running' || subagentChildSessionIds(store, tool).length > 0))
     );
   });
@@ -858,7 +873,9 @@ function ToolGroup({
         </span>
       </button>
       {!expanded &&
-        previews.map((tool) => <SubagentProgressLine key={tool.id} tool={tool} labelled />)}
+        previews.map((tool) => (
+          <SubagentProgressLine key={tool.id} tool={tool} labelled siblings={visible} />
+        ))}
       {!expanded && hiddenPreviews.length > 0 && (
         <div class="tool-progress">
           <button class="text-action" type="button" onClick={toggle}>
@@ -876,7 +893,12 @@ function ToolGroup({
                 <Icon class="glyph-icon" name={toolIcon(tool.name)} />
               </span>
               <div class="tool-group-entry-body">
-                <Tool tool={tool} tickElapsed={expanded} resolveMedia={resolveMedia} />
+                <Tool
+                  tool={tool}
+                  siblings={visible}
+                  tickElapsed={expanded}
+                  resolveMedia={resolveMedia}
+                />
               </div>
             </div>
           ))}
