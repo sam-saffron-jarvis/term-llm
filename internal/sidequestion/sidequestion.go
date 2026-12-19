@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -158,13 +159,7 @@ func deepCopyMessages(messages []core.Message) []core.Message {
 			}
 			if part.ToolResult != nil {
 				result := *part.ToolResult
-				result.ContentParts = append([]core.ToolContentPart(nil), result.ContentParts...)
-				for k := range result.ContentParts {
-					if result.ContentParts[k].ImageData != nil {
-						image := *result.ContentParts[k].ImageData
-						result.ContentParts[k].ImageData = &image
-					}
-				}
+				result.ContentParts = core.CloneToolContentParts(result.ContentParts)
 				result.Diffs = append([]core.DiffData(nil), result.Diffs...)
 				result.Images = append([]string(nil), result.Images...)
 				result.Media = append([]core.MediaArtifact(nil), result.Media...)
@@ -176,11 +171,51 @@ func deepCopyMessages(messages []core.Message) []core.Message {
 	return out
 }
 
+// The prefix is checked locally, not replayed. Match the main request without
+// applying a helper budget. The boundary stores no tool list, so in indirect
+// mode let the provider verify which view_image policy the main turn used.
+func forkAtAnchor(r TurnRequest, question string) (core.Provider, []core.Message, bool) {
+	anchor := CloneMessages(r.Anchor.Messages)
+	try := func(canViewImage bool) (core.Provider, []core.Message, bool) {
+		messages := engine.ProjectProviderMessages(anchor, r.IndirectVision, canViewImage)
+		messages = append(messages, policyMessage(), core.UserText(question))
+		forked, ok := llm.ForkHelperAtBoundary(r.ForkSource, r.Anchor.Provider.State, messages)
+		return forked, messages, ok
+	}
+	if r.IndirectVision {
+		if forked, messages, ok := try(true); ok {
+			return forked, messages, true
+		}
+	}
+	return try(false)
+}
+
 const sidePromptByteHeadroom = 1024
 
 type sideBudget struct {
-	tokens int
-	bytes  int // 0 means no extra serialized prompt byte cap
+	indirectVision bool
+	tokens         int
+	bytes          int // 0 means no extra serialized prompt byte cap
+}
+
+func (b sideBudget) projectToolImages(messages, required []core.Message) []core.Message {
+	// Reserve text and omission markers first, without reading any uploads.
+	text := engine.ProjectHelperToolImages(messages, b.indirectVision, 0, 0)
+	if b.indirectVision {
+		return text
+	}
+	free := b.tokens - estimateSideMessageTokens(required) - estimateSideMessageTokens(text)
+	if free < engine.HelperImageTokens {
+		return text
+	}
+	maxBytes := math.MaxInt
+	if b.bytes > 0 {
+		maxBytes = b.bytes - estimateFlattenedPromptBytes(required) - estimateFlattenedPromptBytes(text)
+		if maxBytes <= 0 {
+			return text
+		}
+	}
+	return engine.ProjectHelperToolImages(messages, false, free, maxBytes)
 }
 
 func (b sideBudget) fits(messages []core.Message) bool {
@@ -246,7 +281,9 @@ func buildMessagesWithinSideBudget(snapshot []core.Message, history []Entry, que
 }
 
 func fitReplay(snapshot []core.Message, history []Entry, required []core.Message, budget sideBudget) ([]core.Message, error) {
-	snapshot = PrepareContextSnapshot(snapshot)
+	// Fit the actual provider payload, including any replacement text. Never
+	// re-open an upload after fitting: it may have changed in the meantime.
+	snapshot = budget.projectToolImages(PrepareContextSnapshot(snapshot), required)
 	if len(history) > HistoryLimit {
 		history = history[len(history)-HistoryLimit:]
 	}
@@ -442,6 +479,9 @@ func estimatePartPromptBytes(part core.Part) int {
 		n := len(part.ToolResult.Content)
 		for _, cp := range part.ToolResult.ContentParts {
 			n += len(cp.Text) + 1
+			if cp.ImageData != nil {
+				n += len(cp.ImageData.Base64)
+			}
 		}
 		return n
 	default:
@@ -450,7 +490,6 @@ func estimatePartPromptBytes(part core.Part) int {
 }
 
 func truncateConversationPayloads(messages []core.Message, maxChars int) []core.Message {
-	messages = CloneMessages(messages)
 	out := make([]core.Message, 0, len(messages))
 	for _, message := range messages {
 		parts := make([]core.Part, 0, len(message.Parts))
@@ -490,6 +529,7 @@ func truncateConversationPayloads(messages []core.Message, maxChars int) []core.
 				for i := range result.ContentParts {
 					result.ContentParts[i].Text = truncateTextToChars(result.ContentParts[i].Text, maxChars)
 					result.ContentParts[i].ImageData = nil
+					result.ContentParts[i].ImagePath = ""
 				}
 				part.ToolResult = &result
 			}
@@ -570,8 +610,8 @@ func estimateSideMessageTokens(messages []core.Message) int {
 			if part.ToolResult != nil {
 				for _, contentPart := range part.ToolResult.ContentParts {
 					total += engine.EstimateTokens(contentPart.Text)
-					if contentPart.ImageData != nil {
-						total += engine.EstimateTokens(contentPart.ImageData.Base64)
+					if contentPart.Type == core.ToolContentPartImageData && contentPart.ImageData != nil {
+						total += engine.HelperImageTokens
 					}
 				}
 			}

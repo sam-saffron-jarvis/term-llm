@@ -95,7 +95,8 @@ type TurnRequest struct {
 	ReasoningMode   string
 	// InputLimit is the runtime's own input budget, when it has one. Zero falls
 	// back to the provider/model helper budget.
-	InputLimit int
+	InputLimit     int
+	IndirectVision bool // The main model uses text references instead of image bytes.
 	// AllowFork gates lane creation from the anchor's live provider session.
 	AllowFork bool
 	// ForkStillAllowed is re-evaluated immediately before a branch streams. The
@@ -352,11 +353,7 @@ func (l *Lane) PrepareTurn(request TurnRequest) (*Turn, error) {
 	staleProvider = l.takeProviderLocked()
 
 	if l.forkEligibleLocked(request) {
-		// The request carries the whole anchor; the provider derives what still
-		// has to cross the wire from the captured offset. Request shape and wire
-		// shape are deliberately different here.
-		messages := append(CloneMessages(request.Anchor.Messages), policyMessage(), core.UserText(question))
-		if forked, ok := llm.ForkHelperAtBoundary(request.ForkSource, request.Anchor.Provider.State, messages); ok {
+		if forked, messages, ok := forkAtAnchor(request, question); ok {
 			l.adoptLocked(request)
 			l.provider = forked
 			req := buildTurnRequest(request, messages, request.Anchor.Provider.WorkingDir, request.SessionID)

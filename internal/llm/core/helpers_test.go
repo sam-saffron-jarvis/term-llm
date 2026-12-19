@@ -36,10 +36,11 @@ func TestTruncateToolResultContentKeepsImages(t *testing.T) {
 	parts := []ToolContentPart{
 		{Type: ToolContentPartText, Text: strings.Repeat("a", 50)},
 		{Type: ToolContentPartImageData, ImageData: &ToolImageData{MediaType: "image/png", Base64: "AAAA"}},
+		{Type: ToolContentPartImageData, ImagePath: "frame.png"},
 		{Type: ToolContentPartText, Text: strings.Repeat("b", 50)},
 	}
 	content, out := TruncateToolResultContent("", parts, 20)
-	if len(out) != 3 || out[1].Type != ToolContentPartImageData {
+	if len(out) != 4 || out[1].Type != ToolContentPartImageData || out[2] != parts[2] {
 		t.Fatalf("parts not preserved: %+v", out)
 	}
 	if !strings.Contains(content, "chars truncated") || parts[0].Text != strings.Repeat("a", 50) {
@@ -68,5 +69,34 @@ func TestSanitizeToolHistory(t *testing.T) {
 	}
 	if len(out[1].Parts) != 1 {
 		t.Fatalf("orphan result kept: %+v", out[1].Parts)
+	}
+}
+
+func TestStoredToolImageDisplayMedia(t *testing.T) {
+	for _, tc := range []struct {
+		name, path     string
+		data           *ToolImageData
+		display, ready bool
+	}{
+		{"path only", "frame.png", nil, true, false},
+		{"missing MIME", "frame.png", &ToolImageData{}, true, false},
+		{"supported MIME", "frame.png", &ToolImageData{MediaType: " image/png "}, true, false},
+		{"unsupported MIME", "frame.png", &ToolImageData{MediaType: "text/html"}, false, false},
+		{"no source", "", nil, false, false},
+		{"blank sources", " \t", &ToolImageData{MediaType: "image/png", Base64: " \n"}, false, false},
+		{"untyped inline", "", &ToolImageData{Base64: "AAAA"}, false, false},
+		{"unsupported inline", "", &ToolImageData{MediaType: "text/html", Base64: "AAAA"}, false, false},
+		{"supported inline", "", &ToolImageData{MediaType: "image/png", Base64: "AAAA"}, true, true},
+		{"index skips decoding", "", &ToolImageData{MediaType: "image/png", Base64: "invalid!"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := &ToolResult{ContentParts: []ToolContentPart{{Type: ToolContentPartImageData, ImagePath: tc.path, ImageData: tc.data}}}
+			if got := ToolResultHasDisplayMedia(result); got != tc.display {
+				t.Errorf("display media = %t, want %t", got, tc.display)
+			}
+			if got := ToolResultHasImageData(result); got != tc.ready {
+				t.Errorf("provider-ready = %t, want %t", got, tc.ready)
+			}
+		})
 	}
 }

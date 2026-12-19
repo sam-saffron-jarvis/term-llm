@@ -271,6 +271,7 @@ func (m *Model) cmdSide(question string) (tea.Model, tea.Cmd) {
 		ReasoningEffort: reasoningEffort,
 		ReasoningMode:   reasoningMode,
 		InputLimit:      inputLimit,
+		IndirectVision:  m.engine.IndirectVision(),
 		AllowFork:       !m.sideRunActive(),
 		// Re-checked on the side goroutine, so it must not read model fields. The
 		// run manager's own lock is the only safe view of main-run activity there.

@@ -3,7 +3,6 @@ package session
 import (
 	"strings"
 
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/share"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -26,7 +25,7 @@ func (n *exportAudioNode) Dump(source []byte, level int) {
 }
 
 type exportMediaTransformer struct {
-	media  map[string]core.MediaArtifact
+	media  map[string]htmlMediaReference
 	images *exportImages
 	audio  *exportAudio
 }
@@ -50,7 +49,8 @@ func (t *exportMediaTransformer) Transform(doc *ast.Document, reader text.Reader
 
 func (t *exportMediaTransformer) replace(node *ast.Image, source []byte) {
 	reference := strings.ToLower(strings.TrimPrefix(string(node.Destination), "term-llm-media://"))
-	item, ok := t.media[reference]
+	entry, ok := t.media[reference]
+	item := entry.artifact
 	label := strings.Join(strings.Fields(string(node.Text(source))), " ")
 	if !ok {
 		placeholder := "Media unavailable in exported transcript"
@@ -75,7 +75,7 @@ func (t *exportMediaTransformer) replace(node *ast.Image, source []byte) {
 		label = strings.TrimSpace(item.Name)
 	}
 	if isExportImageMediaType(kind) {
-		resolved := t.images.resolve(exportImageSource{Path: item.Path(), MediaType: kind, Alt: label})
+		resolved := t.images.resolve(exportImageSource{Path: item.Path(), MediaType: kind, Alt: label, UploadOnly: entry.uploadOnly})
 		if !resolved.Omitted {
 			node.Destination = []byte(resolved.URL)
 			if node.FirstChild() == nil && label != "" {
@@ -112,7 +112,7 @@ func (r *exportAudioRenderer) render(w util.BufWriter, _ []byte, node ast.Node, 
 	return ast.WalkSkipChildren, nil
 }
 
-func newHTMLExportMarkdown(media map[string]core.MediaArtifact, images *exportImages, audio *exportAudio) goldmark.Markdown {
+func newHTMLExportMarkdown(media map[string]htmlMediaReference, images *exportImages, audio *exportAudio) goldmark.Markdown {
 	// The same audio renderer handles typed audio blocks and AST nodes.
 	// No raw HTML is injected into Markdown and Goldmark unsafe mode stays off.
 	return goldmark.New(

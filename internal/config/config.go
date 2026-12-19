@@ -409,7 +409,7 @@ type SessionsConfig struct {
 	MaxAgeDays       int    `mapstructure:"max_age_days"`       // Auto-delete sessions older than N days (0=never)
 	MaxCount         int    `mapstructure:"max_count"`          // Keep at most N sessions, delete oldest (0=unlimited)
 	Path             string `mapstructure:"path"`               // Optional SQLite DB path override (supports :memory:)
-	StripImageBase64 bool   `mapstructure:"strip_image_base64"` // Store path/metadata only for images with ImagePath (smaller DB, less portable)
+	StripImageBase64 bool   `mapstructure:"strip_image_base64"` // Store user uploads and tool images by path when possible (smaller DB, less portable)
 }
 
 // FileTrackingConfig configures recording of file changes made by agent tools

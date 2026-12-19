@@ -5,7 +5,99 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
+
+func TestCompactionAndHandoverReserveTextBeforeToolImages(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	// The frame alone fits the 2,300-token input limit, but not alongside
+	// the system prompt, user turn and structured result (300 tokens each).
+	image := &core.ToolImageData{MediaType: "image/png", Base64: strings.Repeat("YWJj", 64000)}
+	path, ok := uploadstore.SaveImageDataToUploads(image)
+	if !ok {
+		t.Fatal("save frame")
+	}
+	system := strings.Repeat("sys ", 300)
+	question := strings.Repeat("ask ", 300)
+	text := strings.Repeat("saw ", 300)
+	history := []core.Message{
+		core.UserText(question),
+		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "call", Name: "inspect_media"}}}},
+		core.ToolResultMessageFromOutput("call", "inspect_media", core.ToolOutput{
+			Content: "frame",
+			ContentParts: []core.ToolContentPart{
+				{Type: core.ToolContentPartText, Text: text},
+				{Type: core.ToolContentPartImageData, ImagePath: path},
+			},
+		}, nil),
+	}
+	for _, tc := range []struct {
+		name      string
+		handover  bool
+		limit     int
+		wantImage bool
+	}{
+		{name: "compaction", limit: 2300},
+		{name: "handover stored image over budget", handover: true, limit: 2300},
+		{name: "handover stored image fits", handover: true, limit: 5000, wantImage: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := mockprovider.NewMockProvider("mock").AddTextResponse("brief")
+			cfg := CompactionConfig{InputLimit: tc.limit, RecentRawTurns: -1}
+			env := CompactionEnv{}
+			var err error
+			if tc.handover {
+				_, err = env.Handover(t.Context(), provider, "mock", system, "", history, "dev", "reviewer", cfg, HandoverOptions{})
+			} else {
+				_, err = env.Compact(t.Context(), provider, "mock", system, history, cfg)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(provider.Requests) != 1 {
+				t.Fatalf("got %d helper requests, want one", len(provider.Requests))
+			}
+			msgs := provider.Requests[0].Messages
+			if len(msgs) < 4 {
+				t.Fatalf("got %d messages, want at least system, user, call and result", len(msgs))
+			}
+			if core.MessageText(msgs[0]) != system {
+				t.Error("tool image displaced the system prompt")
+			}
+			if core.MessageText(msgs[1]) != question {
+				t.Error("tool image displaced the user turn")
+			}
+			if n := len(msgs[3].Parts); n != 1 {
+				t.Fatalf("tool message has %d parts, want one", n)
+			}
+			result := msgs[3].Parts[0].ToolResult
+			if result == nil {
+				t.Fatal("expected a tool result after the call")
+			}
+			if n := len(result.ContentParts); n != 2 {
+				t.Fatalf("got %d content parts, want text and frame", n)
+			}
+			if result.ContentParts[0].Text != text {
+				t.Error("lost structured tool text before frame")
+			}
+			frame := result.ContentParts[1]
+			if tc.wantImage {
+				if frame.ImagePath != "" {
+					t.Errorf("helper leaked stored path %q", frame.ImagePath)
+				}
+				if frame.ImageData == nil {
+					t.Fatal("stored frame was not hydrated")
+				}
+				if frame.ImageData.Base64 != image.Base64 {
+					t.Error("hydrated frame bytes changed")
+				}
+			} else if frame != (core.ToolContentPart{Type: core.ToolContentPartText, Text: "[tool image omitted: helper budget]"}) {
+				t.Fatalf("expected only a helper budget marker, got %+v", frame)
+			}
+		})
+	}
+}
 
 func TestEstimateMessageTokensIsAdditive(t *testing.T) {
 	msgs := []core.Message{

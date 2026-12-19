@@ -58,7 +58,7 @@ func (e CompactionEnv) runHandoverAttempt(
 		reqMessages = buildHelperRequestMessages(
 			currentSystemPrompt,
 			messages,
-			inputLimit,
+			inputLimit, config.IndirectVision,
 			"I'll now prepare the handover briefing.",
 			policy,
 			trigger,

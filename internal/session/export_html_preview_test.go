@@ -19,7 +19,7 @@ func TestInteractiveHTMLIsNotIncludedInExports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, output := range []string{html, ExportToMarkdown(sess, msgs, opts), replaceHTMLMediaReferences(text, map[string]core.MediaArtifact{ref: item}, newExportImages(opts))} {
+	for _, output := range []string{html, ExportToMarkdown(sess, msgs, opts), replaceHTMLMediaReferences(text, map[string]htmlMediaReference{ref: {artifact: item}}, newExportImages(opts))} {
 		if !strings.Contains(output, share.OmittedHTMLPreview) || strings.Contains(output, ref) || strings.Contains(output, item.SourcePath) || strings.Contains(output, "<iframe") {
 			t.Fatal("expected text-only HTML preview placeholder")
 		}

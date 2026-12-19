@@ -18,9 +18,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // register WebP decoding for exported images
 )
@@ -62,10 +62,15 @@ const (
 // exportImageSource identifies image bytes stored in a session, either inline
 // (base64) or as a local file path recorded by a tool or upload.
 type exportImageSource struct {
-	Base64    string
-	MediaType string
-	Path      string
-	Alt       string
+	Base64     string
+	MediaType  string
+	Path       string
+	Alt        string
+	UploadOnly bool
+}
+
+func (s exportImageSource) requiresUploadRead() bool {
+	return s.UploadOnly || uploadstore.LooksLikeImageUpload(s.Path)
 }
 
 func (s exportImageSource) key() string {
@@ -74,6 +79,10 @@ func (s exportImageSource) key() string {
 		return "b64:" + hex.EncodeToString(sum[:])
 	}
 	if s.Path != "" {
+		if s.requiresUploadRead() {
+			// An ordinary file cache hit must not authorize an upload read.
+			return "upload:" + s.Path
+		}
 		return "path:" + filepath.Clean(s.Path)
 	}
 	return ""
@@ -222,6 +231,13 @@ func readExportImageSource(source exportImageSource) ([]byte, error) {
 	}
 	if source.Path == "" {
 		return nil, fmt.Errorf("image has no source")
+	}
+	if source.requiresUploadRead() {
+		data, ok := uploadstore.ReadUploadImage(source.Path)
+		if !ok || len(data) > maxExportImageSourceBytes {
+			return nil, fmt.Errorf("image upload unavailable")
+		}
+		return data, nil
 	}
 	file, err := os.Open(source.Path)
 	if err != nil {
@@ -499,42 +515,22 @@ func applyEXIFOrientation(img image.Image, orientation int) image.Image {
 	return dst
 }
 
-// scriptUploadStems matches the engine's content-addressed upload aliases.
-func scriptUploadStems(result *core.ToolResult) map[string]bool {
-	if len(result.Images) == 0 {
-		return nil
-	}
-	switch result.Name {
-	case codemode.LegacyToolName, codemode.ExecToolName, codemode.WaitToolName, codemode.CancelToolName:
-	default:
-		return nil
-	}
-	stems := map[string]bool{}
-	for _, part := range result.ContentParts {
-		if part.Type == core.ToolContentPartImageData && part.ImageData != nil {
-			source := toolContentImageSource(part)
-			if raw, err := readExportImageSource(source); err == nil && len(raw) > 0 {
-				sum := sha256.Sum256(raw)
-				stems["uploaded_image_"+hex.EncodeToString(sum[:16])] = true
-			}
-		}
-	}
-	return stems
-}
-
 // Full transcripts already render ordered image parts. Tool-stripped shares
 // still need their materialized paths, as well as other displayed images.
 func toolResultDisplayedImages(result *core.ToolResult, orderedPartsRendered bool) []exportImageSource {
-	if result == nil {
+	if result == nil || (len(result.Media) == 0 && len(result.Images) == 0) {
 		return nil
 	}
+	alias := uploadstore.ToolImageAliases(result.Name, result.ContentParts, result.Images, orderedPartsRendered)
 	var sources []exportImageSource
 	seen := map[string]bool{}
 	add := func(source exportImageSource) {
-		key := source.key()
-		if key == "" || seen[key] {
+		key := filepath.Clean(strings.TrimSpace(source.Path))
+		ordered, uploadOnly := alias(source.Path)
+		if source.Path == "" || seen[key] || (orderedPartsRendered && ordered) {
 			return
 		}
+		source.UploadOnly = uploadOnly
 		seen[key] = true
 		sources = append(sources, source)
 	}
@@ -544,16 +540,8 @@ func toolResultDisplayedImages(result *core.ToolResult, orderedPartsRendered boo
 		}
 		add(exportImageSource{Path: item.Path(), MediaType: item.MediaType, Alt: exportMediaAlt(item)})
 	}
-	var aliases map[string]bool
-	if orderedPartsRendered {
-		aliases = scriptUploadStems(result)
-	}
 	for _, path := range result.Images {
-		clean := filepath.Clean(path)
-		stem := strings.TrimSuffix(filepath.Base(clean), filepath.Ext(clean))
-		if !aliases[stem] || filepath.Base(filepath.Dir(clean)) != "uploads" {
-			add(exportImageSource{Path: path, Alt: exportImageAltForTool(result.Name)})
-		}
+		add(exportImageSource{Path: path, Alt: exportImageAltForTool(result.Name)})
 	}
 	return sources
 }
@@ -579,10 +567,11 @@ func exportImageAltForTool(name string) string {
 	return "Image"
 }
 
-func partImageSource(part core.Part, alt string) exportImageSource {
-	source := exportImageSource{Path: part.ImagePath, Alt: alt}
+func partImageSource(part core.Part, alt string, uploadOnly bool) exportImageSource {
+	source := exportImageSource{Path: part.ImagePath, Alt: alt, UploadOnly: uploadOnly}
 	if part.ImageData != nil {
-		source.Base64 = part.ImageData.Base64
+		source.UploadOnly = true
+		source.Base64 = strings.TrimSpace(part.ImageData.Base64)
 		source.MediaType = part.ImageData.MediaType
 		if source.Base64 != "" {
 			source.Path = ""

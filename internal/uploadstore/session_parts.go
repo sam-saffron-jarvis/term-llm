@@ -1,11 +1,11 @@
 package uploadstore
 
 import (
+	"encoding/base64"
 	"encoding/json"
-	"path/filepath"
+	"slices"
 	"strings"
 
-	"github.com/term-llm/term-llm/internal/appdata"
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
@@ -28,43 +28,62 @@ func PartsJSONForStorage(parts []core.Part, stripImageBase64 bool) (string, erro
 func partsForStorage(parts []core.Part) []core.Part {
 	var out []core.Part
 	for i, part := range parts {
-		if part.Type == core.PartImage && isUploadPath(part.ImagePath) && part.ImageData != nil && strings.TrimSpace(part.ImageData.Base64) != "" {
-			if out == nil {
-				out = append([]core.Part(nil), parts[:i]...)
+		switch {
+		case part.Type == core.PartImage && hasImageBytes(part.ImageData) && IsUploadPath(part.ImagePath):
+			image := *part.ImageData
+			image.Base64 = ""
+			part.ImageData = &image
+		case part.Type == core.PartToolResult && part.ToolResult != nil:
+			result := toolImagesForStorage(part.ToolResult)
+			if result == part.ToolResult {
+				continue
 			}
-			copyPart := part
-			imageData := *part.ImageData
-			imageData.Base64 = ""
-			copyPart.ImageData = &imageData
-			out = append(out, copyPart)
+			part.ToolResult = result
+		default:
 			continue
 		}
-		if out != nil {
-			out = append(out, part)
+		if out == nil {
+			out = slices.Clone(parts)
 		}
+		out[i] = part
 	}
-	if out != nil {
-		return out
+	if out == nil {
+		return parts
 	}
-	return parts
+	return out
 }
 
-func isUploadPath(path string) bool {
-	dataDir, err := appdata.GetDataDir()
-	if err != nil {
-		return false
+func hasImageBytes(data *core.ToolImageData) bool {
+	return data != nil && strings.TrimSpace(data.Base64) != ""
+}
+
+func toolImagesForStorage(result *core.ToolResult) *core.ToolResult {
+	out := result
+	for i, item := range result.ContentParts {
+		if item.Type != core.ToolContentPartImageData || item.ImageData == nil {
+			continue
+		}
+		// Only strip canonical Base64 so replay preserves the exact spelling.
+		// Strict checks padding bits but still ignores CR/LF.
+		encoded := item.ImageData.Base64
+		if strings.ContainsAny(encoded, "\r\n") {
+			continue
+		}
+		raw, ok := decodeImageBase64(encoded, base64.StdEncoding.Strict())
+		if !ok {
+			continue
+		}
+		path, ok := verifiedImagePath(strings.TrimSpace(item.ImagePath), item.ImageData.MediaType, raw)
+		if !ok {
+			continue
+		}
+		if out == result {
+			clone := *result
+			clone.ContentParts = core.CloneToolContentParts(result.ContentParts)
+			out = &clone
+		}
+		out.ContentParts[i].ImagePath = path
+		out.ContentParts[i].ImageData.Base64 = ""
 	}
-	uploadsDir := filepath.Join(dataDir, "uploads")
-	uploadsDir, err = filepath.EvalSymlinks(uploadsDir)
-	if err != nil {
-		return false
-	}
-	path, err = filepath.EvalSymlinks(strings.TrimSpace(path))
-	if err != nil {
-		return false
-	}
-	if path == uploadsDir {
-		return false
-	}
-	return strings.HasPrefix(path, uploadsDir+string(filepath.Separator))
+	return out
 }

@@ -467,15 +467,30 @@ func runeLen(s string) int { return len([]rune(s)) }
 // buildHelperRequestMessages constructs a bounded one-shot helper request. The
 // trailing framing should end in a user turn; bridge is inserted when history
 // otherwise ends in user/tool so provider role alternation remains valid.
-func buildHelperRequestMessages(systemPrompt string, history []core.Message, inputLimit int, bridge string, trailing ...core.Message) []core.Message {
+func buildHelperRequestMessages(systemPrompt string, history []core.Message, inputLimit int, indirectVision bool, bridge string, trailing ...core.Message) []core.Message {
 	capacity := len(history) + len(trailing) + 2
 	reqMessages := make([]core.Message, 0, capacity)
 	if strings.TrimSpace(systemPrompt) != "" {
 		reqMessages = append(reqMessages, core.SystemText(systemPrompt))
 	}
-	reqMessages = append(reqMessages, history...)
+	projection := helperImageProjection(indirectVision)
+	framingBudget := max(0, inputLimit-EstimateTokens(bridge)-EstimateMessageTokens(trailing))
+	textBudget := min(framingBudget, inputLimit*3/4)
 	if inputLimit > 0 {
-		reqMessages = trimMessagesToFit(reqMessages, inputLimit*3/4)
+		text, imageTokens := helperTokenCounts(history)
+		free := max(0, framingBudget-EstimateMessageTokens(reqMessages)-text)
+		maxImages := min(projection.remainingImages, free/HelperImageTokens)
+		if omitted := imageTokens/HelperImageTokens - maxImages; !indirectVision && omitted > 0 {
+			maxImages = min(projection.remainingImages, max(0, free-omitted*EstimateTokens("[tool image omitted: helper budget]"))/HelperImageTokens)
+		}
+		projection.remainingImages = maxImages
+	}
+	projected := projection.projectImages(history)
+	reqMessages = append(reqMessages, projected...)
+	if inputLimit > 0 {
+		_, admittedTokens := helperTokenCounts(projected)
+		trimBudget := min(framingBudget, textBudget+admittedTokens+projection.markerTokens)
+		reqMessages = trimMessagesToFit(reqMessages, trimBudget)
 	}
 	if len(reqMessages) > 0 {
 		lastRole := reqMessages[len(reqMessages)-1].Role
@@ -517,7 +532,7 @@ func (e CompactionEnv) Compact(ctx context.Context, provider core.Provider, mode
 	reqMessages := buildHelperRequestMessages(
 		systemPrompt,
 		prepareMessagesForSummaryHelper(prepared.SummaryMessages),
-		inputLimit,
+		inputLimit, config.IndirectVision,
 		"I'll now summarize our conversation.",
 		core.UserText(CompactionPrompt),
 	)
@@ -743,14 +758,51 @@ func ReconstructHandoverHistory(systemPrompt, document, sourceAgent, targetAgent
 	return messages
 }
 
+// HelperImageTokens estimates one high-resolution frame, independent of compression and storage.
+const HelperImageTokens = 1536
+
+func helperTokens(messages []core.Message) int {
+	text, images := helperTokenCounts(messages)
+	return text + images
+}
+
+func helperTokenCounts(messages []core.Message) (text, images int) {
+	text = EstimateMessageTokens(messages)
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.ToolResult == nil {
+				continue
+			}
+			textBytes := 0
+			for _, item := range part.ToolResult.ContentParts {
+				textBytes += len(item.Text)
+				if item.Type == core.ToolContentPartImageData {
+					images += HelperImageTokens
+				}
+			}
+			text += max(0, (textBytes+approxBytesPerToken-1)/approxBytesPerToken-EstimateTokens(part.ToolResult.Content))
+		}
+	}
+	return text, images
+}
+
 // trimMessagesToFit removes messages from the front (after any system message)
 // until the total estimated tokens fit within maxTokens. Preserves the system
 // message, cache-anchored messages (previous compaction summaries), and the
 // most recent messages. Ensures the result starts with a system or user message
 // (not assistant/tool). Falls back to truncating oversized single messages.
 func trimMessagesToFit(messages []core.Message, maxTokens int) []core.Message {
-	if EstimateMessageTokens(messages) <= maxTokens {
+	text, images := helperTokenCounts(messages)
+	if text+images <= maxTokens {
 		return messages
+	}
+	// Markers for later, rejected images can overflow an otherwise exact fit.
+	// Drop the remaining images before sacrificing a text turn.
+	if images > 0 {
+		messages = ProjectHelperToolImages(messages, false, 0, 0)
+		if helperTokens(messages) <= maxTokens {
+			return messages
+		}
 	}
 
 	// Separate system prefix from conversation messages.
@@ -773,7 +825,7 @@ func trimMessagesToFit(messages []core.Message, maxTokens int) []core.Message {
 
 	// First try: preserve anchor block if present.
 	if anchorEnd > startIdx {
-		if result := doTrim(messages, anchorEnd, maxTokens); EstimateMessageTokens(result) <= maxTokens {
+		if result := doTrim(messages, anchorEnd, maxTokens); helperTokens(result) <= maxTokens {
 			return result
 		}
 	}
@@ -788,10 +840,10 @@ func trimMessagesToFit(messages []core.Message, maxTokens int) []core.Message {
 func doTrim(messages []core.Message, preserveEnd, maxTokens int) []core.Message {
 	prefix := messages[:preserveEnd]
 	conv := messages[preserveEnd:]
-	prefixTokens := EstimateMessageTokens(prefix)
-	convTokens := EstimateMessageTokens(conv)
+	prefixTokens := helperTokens(prefix)
+	convTokens := helperTokens(conv)
 	for len(conv) > 1 && prefixTokens+convTokens > maxTokens {
-		convTokens -= estimateSingleMessageTokens(conv[0])
+		convTokens -= helperTokens(conv[:1])
 		conv = conv[1:]
 	}
 

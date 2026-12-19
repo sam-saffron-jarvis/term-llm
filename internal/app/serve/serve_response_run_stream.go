@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/session"
 	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
 	"github.com/term-llm/term-llm/internal/tools"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
 type responseRunStreamState struct {
@@ -59,20 +60,25 @@ func (s *responseRunStreamState) appliedReasoningEffort(fallback string) (string
 	return fallback, fallback != ""
 }
 
-func (s *serveServer) toolImageURLs(imagePaths []string) []string {
+func (s *serveServer) toolImageURLs(tool string, parts []core.ToolContentPart, imagePaths []string) []string {
 	if len(imagePaths) == 0 {
 		return nil
 	}
+	alias := uploadstore.ToolImageAliases(tool, parts, imagePaths, false)
 	imageURLs := make([]string, 0, len(imagePaths))
 	for _, imgPath := range imagePaths {
-		if s.cfg.filesDir != "" {
+		part := core.Part{Type: core.PartImage, ImagePath: imgPath}
+		if _, uploadOnly := alias(imgPath); uploadOnly {
+			// Use only confined bytes, even when /files/ is configured.
+			part = uploadstore.ToolImagePart(core.ToolContentPart{ImagePath: imgPath})
+		} else if s.cfg.filesDir != "" {
 			if served, ok := s.ensureFileServeable(imgPath); ok {
 				imageURLs = append(imageURLs, serveRoutePath(s.cfg.filesRoute(), s.cfg.filesDir, served))
 			}
 			continue
 		}
-		if served, ok := s.ensureImageServeable(imgPath); ok {
-			imageURLs = append(imageURLs, serveRoutePath(s.cfg.imagesRoute(), s.imageOutputDir(), served))
+		if route, _ := s.sessionMessageImageURL(part); route != "" {
+			imageURLs = append(imageURLs, route)
 		}
 	}
 	return imageURLs

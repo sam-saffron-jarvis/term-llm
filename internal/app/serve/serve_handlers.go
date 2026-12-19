@@ -1666,6 +1666,7 @@ func (s *serveServer) appendSessionMessageToolResult(entry *sessionMessageEntry,
 		Type:                "tool_result",
 		ToolName:            toolName,
 		ContentParts:        s.toolContentPartsPayload(result.ContentParts),
+		Images:              s.toolImageURLs(result.Name, result.ContentParts, result.Images),
 		ChildCalls:          result.ChildCalls,
 		ToolCallID:          result.ID,
 		ToolError:           result.IsError || (spawnResult != nil && spawnResult.Error != ""),
@@ -1676,9 +1677,6 @@ func (s *serveServer) appendSessionMessageToolResult(entry *sessionMessageEntry,
 	}
 	if isAskUserResult {
 		pe.AskUserSummary = askUserResultSummary(result.Content)
-	}
-	if len(result.Images) > 0 {
-		pe.Images = s.toolImageURLs(result.Images)
 	}
 	if len(result.Media) > 0 {
 		pe.Media = s.toolMediaEntries(result.Media)

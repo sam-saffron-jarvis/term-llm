@@ -48,6 +48,7 @@ func newRunCompactionController(ctx context.Context, e *Engine, req *core.Reques
 	if config != nil && inputLimit > 0 {
 		copy := *config
 		copy.InputLimit = inputLimit
+		copy.IndirectVision = e.IndirectVision()
 		config = &copy
 	}
 	var systemPrompt string

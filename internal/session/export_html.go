@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 	"github.com/yuin/goldmark"
 )
 
@@ -208,11 +209,19 @@ func htmlProviderModelLabel(provider, model string) string {
 
 var htmlMediaReferencePattern = regexp.MustCompile(`!\[([^\]\n]*)\]\(term-llm-media://([A-Fa-f0-9]{32})\)`)
 
-func htmlMediaReferences(messages []Message, extra []core.MediaArtifact) map[string]core.MediaArtifact {
-	media := make(map[string]core.MediaArtifact)
+type htmlMediaReference struct {
+	artifact   core.MediaArtifact
+	uploadOnly bool
+}
+
+func htmlMediaReferences(messages []Message, extra []core.MediaArtifact) map[string]htmlMediaReference {
+	media := make(map[string]htmlMediaReference)
 	for _, item := range extra {
 		if reference := strings.ToLower(strings.TrimSpace(item.Reference)); reference != "" {
-			media[reference] = item
+			media[reference] = htmlMediaReference{
+				artifact:   item,
+				uploadOnly: uploadstore.LooksLikeImageUpload(item.Path()),
+			}
 		}
 	}
 	for _, message := range messages {
@@ -220,9 +229,14 @@ func htmlMediaReferences(messages []Message, extra []core.MediaArtifact) map[str
 			if part.Type != core.PartToolResult || part.ToolResult == nil {
 				continue
 			}
+			alias := uploadstore.ToolImageAliases(part.ToolResult.Name, part.ToolResult.ContentParts, part.ToolResult.Images, false)
 			for _, item := range part.ToolResult.Media {
 				if reference := strings.ToLower(strings.TrimSpace(item.Reference)); reference != "" {
-					media[reference] = item
+					_, uploadOnly := alias(item.Path())
+					media[reference] = htmlMediaReference{
+						artifact:   item,
+						uploadOnly: uploadOnly,
+					}
 				}
 			}
 		}
@@ -236,10 +250,11 @@ func htmlMediaReferences(messages []Message, extra []core.MediaArtifact) map[str
 // images pointing at a data: URI or bundle asset; everything else becomes a
 // textual placeholder because the private media URL is meaningless outside
 // the originating server.
-func replaceHTMLMediaReferences(value string, media map[string]core.MediaArtifact, images *exportImages) string {
+func replaceHTMLMediaReferences(value string, media map[string]htmlMediaReference, images *exportImages) string {
 	return rewriteExportMediaText(value, func(token string) string {
 		match := htmlMediaReferencePattern.FindStringSubmatch(token)
-		item, ok := media[strings.ToLower(match[2])]
+		entry, ok := media[strings.ToLower(match[2])]
+		item := entry.artifact
 		if !ok {
 			label := strings.Join(strings.Fields(match[1]), " ")
 			if label != "" {
@@ -259,7 +274,7 @@ func replaceHTMLMediaReferences(value string, media map[string]core.MediaArtifac
 		}
 		label := strings.Join(strings.Fields(cmp.Or(strings.TrimSpace(match[1]), item.Name)), " ")
 		if kind == "Image" && images != nil {
-			resolved := images.resolve(exportImageSource{Path: item.Path(), MediaType: item.MediaType, Alt: label})
+			resolved := images.resolve(exportImageSource{Path: item.Path(), MediaType: item.MediaType, Alt: label, UploadOnly: entry.uploadOnly})
 			if !resolved.Omitted {
 				return "![" + escapeMarkdownImageAlt(label) + "](" + resolved.URL + ")"
 			}
@@ -311,7 +326,7 @@ func buildHTMLExportMessages(messages []Message, opts ExportOptions, images *exp
 				if msg.Role == core.RoleAssistant {
 					alt = "Image"
 				}
-				image := buildHTMLImage(images, partImageSource(part, alt))
+				image := buildHTMLImage(images, partImageSource(part, alt, msg.Role == core.RoleUser))
 				view.Blocks = append(view.Blocks, htmlExportBlock{Kind: "image", Image: &image})
 			case core.PartFile:
 				view.Blocks = append(view.Blocks, htmlExportBlock{Kind: "file", File: buildHTMLFile(part)})

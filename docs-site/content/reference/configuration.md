@@ -1082,7 +1082,7 @@ sessions:
   strip_image_base64: false
 ```
 
-Use this to control whether sessions are persisted, how long they are kept, and where the SQLite database lives. By default, uploaded image base64 is kept in the DB for portability; set `strip_image_base64: true` to store only image paths/metadata when a local `ImagePath` exists, reducing DB size at the cost of requiring the uploads directory to move with the database.
+Use this to control whether sessions are persisted, how long they are kept, and where the SQLite database lives. By default, sessions keep image data in the database for portability. Set `strip_image_base64: true` to store paths and metadata instead for user uploads and tool-result images. This reduces database size, but you must keep the `uploads/` directory with the database.
 
 ## File change tracking config
 

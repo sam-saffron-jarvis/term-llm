@@ -1,6 +1,8 @@
 package presentation_test
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/codemode/presentation"
@@ -8,31 +10,40 @@ import (
 )
 
 // stubURL is an ImageURLFunc that returns a /images/<base64> stub URL.
-func stubURL(mediaType, base64Data string) (string, bool) {
+func stubURL(part core.ToolContentPart) (string, bool) {
+	if part.ImageData == nil {
+		return "", false
+	}
+	base64Data := part.ImageData.Base64
 	if base64Data == "" {
 		return "", false
 	}
 	return "/images/" + base64Data[:min(8, len(base64Data))], true
 }
 
-func failURL(_, _ string) (string, bool) { return "", false }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func TestContentPartsPayload_Nil(t *testing.T) {
-	if got := presentation.ContentPartsPayload(nil, stubURL); got != nil {
-		t.Fatalf("expected nil for nil parts, got %v", got)
-	}
-}
-
-func TestContentPartsPayload_Empty(t *testing.T) {
-	if got := presentation.ContentPartsPayload([]core.ToolContentPart{}, stubURL); got != nil {
-		t.Fatalf("expected nil for empty parts, got %v", got)
+func TestContentPartsPayload_Ignored(t *testing.T) {
+	image := core.ToolContentPart{Type: core.ToolContentPartImageData, ImageData: &core.ToolImageData{MediaType: "image/png", Base64: "ABCDEF"}}
+	for _, tc := range []struct {
+		name    string
+		parts   []core.ToolContentPart
+		resolve presentation.ImageURLFunc
+	}{
+		{"nil", nil, stubURL},
+		{"empty", []core.ToolContentPart{}, stubURL},
+		{"empty text", []core.ToolContentPart{{Type: core.ToolContentPartText}}, stubURL},
+		{"audio", []core.ToolContentPart{{Type: core.ToolContentPartAudioData}}, stubURL},
+		{"unknown type", []core.ToolContentPart{{Type: "unknown", Text: "ignored"}}, stubURL},
+		{"nil image data", []core.ToolContentPart{{Type: core.ToolContentPartImageData}}, stubURL},
+		{"missing bytes", []core.ToolContentPart{{Type: core.ToolContentPartImageData, ImageData: &core.ToolImageData{}}}, stubURL},
+		{"unresolved path", []core.ToolContentPart{{Type: core.ToolContentPartImageData, ImagePath: "missing.png"}}, stubURL},
+		{"URL failure", []core.ToolContentPart{image}, func(core.ToolContentPart) (string, bool) { return "/images/failed", false }},
+		{"empty URL", []core.ToolContentPart{image}, func(core.ToolContentPart) (string, bool) { return "", true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := presentation.ContentPartsPayload(tc.parts, tc.resolve); got != nil {
+				t.Fatalf("expected nil for ignored parts, got %v", got)
+			}
+		})
 	}
 }
 
@@ -46,15 +57,6 @@ func TestContentPartsPayload_TextOnly(t *testing.T) {
 	}
 	if got[0]["type"] != "text" || got[0]["text"] != "hello" {
 		t.Errorf("unexpected part: %v", got[0])
-	}
-}
-
-func TestContentPartsPayload_EmptyTextDropped(t *testing.T) {
-	parts := []core.ToolContentPart{
-		{Type: core.ToolContentPartText, Text: ""},
-	}
-	if got := presentation.ContentPartsPayload(parts, stubURL); got != nil {
-		t.Fatalf("expected nil when only empty text, got %v", got)
 	}
 }
 
@@ -79,7 +81,7 @@ func TestContentPartsPayload_ImageWithURL(t *testing.T) {
 	if !ok || url == "" {
 		t.Errorf("expected non-empty url, got %v", p["url"])
 	}
-	if !hasPrefix(url, "/images/") {
+	if !strings.HasPrefix(url, "/images/") {
 		t.Errorf("expected route URL prefix, got %q", url)
 	}
 	if p["media_type"] != "image/png" {
@@ -90,26 +92,6 @@ func TestContentPartsPayload_ImageWithURL(t *testing.T) {
 	}
 	if p["height"] != 200 {
 		t.Errorf("expected height=200, got %v", p["height"])
-	}
-}
-
-func TestContentPartsPayload_ImageURLFails(t *testing.T) {
-	parts := []core.ToolContentPart{
-		{Type: core.ToolContentPartImageData, ImageData: &core.ToolImageData{
-			MediaType: "image/png", Base64: "ABCDEF",
-		}},
-	}
-	if got := presentation.ContentPartsPayload(parts, failURL); got != nil {
-		t.Fatalf("expected nil when image URL fails, got %v", got)
-	}
-}
-
-func TestContentPartsPayload_NilImageData(t *testing.T) {
-	parts := []core.ToolContentPart{
-		{Type: core.ToolContentPartImageData, ImageData: nil},
-	}
-	if got := presentation.ContentPartsPayload(parts, stubURL); got != nil {
-		t.Fatalf("expected nil for nil ImageData, got %v", got)
 	}
 }
 
@@ -169,6 +151,38 @@ func TestContentPartsPayload_NoMediaTypeWhenEmpty(t *testing.T) {
 	}
 }
 
-func hasPrefix(s, prefix string) bool {
-	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
+func TestContentPartsPayload_Stored(t *testing.T) {
+	parts := []core.ToolContentPart{
+		{Type: core.ToolContentPartText, Text: "before"},
+		{Type: core.ToolContentPartImageData, ImagePath: "/private/frame.png", ImageData: &core.ToolImageData{
+			MediaType: "image/png", Width: 12, Height: 34,
+		}},
+		{Type: core.ToolContentPartImageData, ImagePath: "/private/missing.png"},
+		{Type: core.ToolContentPartText, Text: "between"},
+		{Type: core.ToolContentPartImageData, ImagePath: "/private/path-only.png"},
+		{Type: core.ToolContentPartText, Text: "after"},
+	}
+	got := presentation.ContentPartsPayload(parts, func(p core.ToolContentPart) (string, bool) {
+		switch p.ImagePath {
+		case "/private/frame.png":
+			if p.ImageData == nil || p.ImageData.MediaType != "image/png" || p.ImageData.Base64 != "" {
+				t.Fatalf("resolver lost stored image metadata: %+v", p)
+			}
+			return "/images/first.png", true
+		case "/private/path-only.png":
+			return "/images/second.png", true
+		default:
+			return "", false
+		}
+	})
+	want := []map[string]any{
+		{"type": "text", "text": "before"},
+		{"type": "image", "url": "/images/first.png", "media_type": "image/png", "width": 12, "height": 34},
+		{"type": "text", "text": "between"},
+		{"type": "image", "url": "/images/second.png"},
+		{"type": "text", "text": "after"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("stored image payload = %#v, want %#v", got, want)
+	}
 }

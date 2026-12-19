@@ -2,17 +2,14 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/llm/core"
-	"mime"
-	"os"
-	"path/filepath"
+	"math"
+	"slices"
 	"strings"
 
-	"github.com/term-llm/term-llm/internal/appdata"
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
 // applyToolOutputTruncation applies global and compaction truncation limits
@@ -82,17 +79,7 @@ func (e *Engine) prepareProviderRequest(req core.Request) core.Request {
 
 func (e *Engine) prepareProviderRequestWithContext(req core.Request, recall bool) core.Request {
 	prepared := req
-	prepared.Messages = providerSafeRequestMessages(core.WithoutMessageAuthors(req.Messages))
-	if e.IndirectVision() {
-		normalized := ensureIndirectVisionImagePaths(prepared.Messages)
-		rewritten, changed := rewriteImagePartsAsReferences(normalized)
-		prepared.Messages = rewritten
-		if changed {
-			prepared.Messages = prependIndirectVisionInstruction(prepared.Messages)
-		}
-	} else {
-		prepared.Messages = hydrateImageDataFromPaths(prepared.Messages)
-	}
+	prepared.Messages = ProjectProviderMessages(req.Messages, e.IndirectVision(), canCallToolNamed(req, "view_image"))
 	turnContext := e.codeModeTurnContext(req.SessionID)
 	if recall {
 		prepared.IncludeDeveloperInContinuation = true
@@ -104,6 +91,13 @@ func (e *Engine) prepareProviderRequestWithContext(req core.Request, recall bool
 	}
 	prepared.Messages = core.WithTurnContext(prepared.Messages, turnContext)
 	return prepared
+}
+
+func canCallToolNamed(req core.Request, name string) bool {
+	if !hasToolNamed(req.Tools, name) || req.ToolChoice.Mode == core.ToolChoiceNone {
+		return false
+	}
+	return req.ToolChoice.Mode != core.ToolChoiceName || strings.EqualFold(strings.TrimSpace(req.ToolChoice.Name), name)
 }
 
 func providerSafeRequestMessages(messages []core.Message) []core.Message {
@@ -147,151 +141,156 @@ func providerSafeRequestMessages(messages []core.Message) []core.Message {
 	return output
 }
 
-func ensureIndirectVisionImagePaths(messages []core.Message) []core.Message {
-	out := make([]core.Message, len(messages))
-	copy(out, messages)
+// ProjectProviderMessages builds the stable prefix shared by main requests and
+// boundary forks. The latter must match the provider's digest before branching.
+func ProjectProviderMessages(messages []core.Message, indirect, canViewImage bool) []core.Message {
+	p := imageProjection{indirect: indirect, canViewImage: canViewImage, remainingBytes: math.MaxInt, remainingImages: math.MaxInt}
+	messages = p.projectImages(providerSafeRequestMessages(core.WithoutMessageAuthors(messages)))
+	if p.references {
+		return prependIndirectVisionInstruction(messages)
+	}
+	return messages
+}
+
+type imageProjection struct {
+	indirect, canViewImage, helper                bool
+	remainingBytes, remainingImages, markerTokens int
+	references                                    bool // the main request needs view_image instructions
+}
+
+func helperImageProjection(indirect bool) imageProjection {
+	return imageProjection{indirect: indirect, helper: true, remainingBytes: uploadstore.MaxAttachmentBytes, remainingImages: 16}
+}
+
+// ProjectHelperToolImages admits tool images within the remaining token and
+// encoded byte budgets. A zero token budget omits images without reading them.
+func ProjectHelperToolImages(messages []core.Message, indirect bool, tokens, maxBytes int) []core.Message {
+	p := helperImageProjection(indirect)
+	p.remainingImages = min(p.remainingImages, tokens/HelperImageTokens)
+	p.remainingBytes = min(p.remainingBytes, maxBytes)
+	return p.projectImages(messages)
+}
+
+func (p *imageProjection) projectImages(messages []core.Message) []core.Message {
+	var out []core.Message
 	for i, msg := range messages {
-		if msg.Role != core.RoleUser {
+		var parts []core.Part
+		for j, part := range msg.Parts {
+			switch {
+			case part.Type == core.PartToolResult && part.ToolResult != nil:
+				result := p.projectToolImages(part.ToolResult)
+				if result == part.ToolResult {
+					continue
+				}
+				part.ToolResult = result
+			case part.Type == core.PartImage && !p.helper && p.indirect && msg.Role == core.RoleUser:
+				if !p.canViewImage {
+					part = core.Part{Type: core.PartText, Text: "[user image omitted: text-only request]"}
+					break
+				}
+				if !uploadstore.IsUploadPath(part.ImagePath) {
+					if path, ok := uploadstore.SaveImageDataToUploads(part.ImageData); ok {
+						part.ImagePath = path
+					}
+				}
+				p.references = p.references || strings.TrimSpace(part.ImagePath) != ""
+				part = core.Part{Type: core.PartText, Text: imageReferenceText(part)}
+			case part.Type == core.PartImage && !p.helper && !p.indirect && needsImageData(part.ImagePath, part.ImageData):
+				part.ImageData = uploadstore.HydrateImage(part.ImagePath, part.ImageData)
+				if part.ImageData == nil {
+					part = core.Part{Type: core.PartText, Text: unavailableImageText(part.ImagePath)}
+				}
+			default:
+				continue
+			}
+			if parts == nil {
+				parts = slices.Clone(msg.Parts)
+			}
+			parts[j] = part
+		}
+		if parts != nil {
+			if out == nil {
+				out = slices.Clone(messages)
+			}
+			out[i].Parts = parts
+		}
+	}
+	if out == nil {
+		return messages
+	}
+	return out
+}
+
+func (p *imageProjection) projectToolImages(result *core.ToolResult) *core.ToolResult {
+	out := result
+	replaced, hasText := false, false
+	for i, item := range result.ContentParts {
+		if item.Type != core.ToolContentPartImageData {
+			hasText = hasText || (item.Type == core.ToolContentPartText && item.Text != "")
 			continue
 		}
-		parts := make([]core.Part, len(msg.Parts))
-		copy(parts, msg.Parts)
-		changed := false
-		for j, part := range parts {
-			if part.Type != core.PartImage || isTermLLMUploadPath(part.ImagePath) {
-				continue
-			}
-			path, ok := saveImageDataToUploads(part.ImageData)
-			if !ok {
-				continue
-			}
-			parts[j].ImagePath = path
-			changed = true
+		projected := p.projectToolImage(item)
+		if projected == item {
+			continue
 		}
-		if changed {
-			out[i].Parts = parts
+		if out == result {
+			clone := *result
+			clone.ContentParts = slices.Clone(result.ContentParts)
+			out = &clone
 		}
+		out.ContentParts[i] = projected
+		replaced = replaced || projected.Type == core.ToolContentPartText
+	}
+	// ToolResultTextContent normally falls back to Content for image-only
+	// results. A replacement marker must not hide that original summary.
+	if replaced && !hasText && result.Content != "" {
+		out.ContentParts = slices.Insert(out.ContentParts, 0, core.ToolContentPart{Type: core.ToolContentPartText, Text: result.Content})
 	}
 	return out
 }
 
-func saveImageDataToUploads(imageData *core.ToolImageData) (string, bool) {
-	if imageData == nil || strings.TrimSpace(imageData.Base64) == "" {
-		return "", false
+func (p *imageProjection) projectToolImage(item core.ToolContentPart) core.ToolContentPart {
+	marker := func(text string) core.ToolContentPart {
+		p.markerTokens += EstimateTokens(text)
+		return core.ToolContentPart{Type: core.ToolContentPartText, Text: text}
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(imageData.Base64))
-	if err != nil || len(raw) == 0 {
-		return "", false
-	}
-	dataDir, err := appdata.GetDataDir()
-	if err != nil {
-		return "", false
-	}
-	uploadsDir := filepath.Join(dataDir, "uploads")
-	if err := os.MkdirAll(uploadsDir, 0o700); err != nil {
-		return "", false
-	}
-	ext := imageExtensionForMediaType(imageData.MediaType)
-	sum := sha256.Sum256(raw)
-	path := filepath.Join(uploadsDir, fmt.Sprintf("uploaded_image_%x%s", sum[:16], ext))
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		if _, statErr := os.Stat(path); statErr == nil {
-			return path, true
+	const unavailable = "[image unavailable: saved tool image could not be read]"
+	if p.indirect {
+		if !p.canViewImage {
+			return marker("[tool image omitted: text-only request]")
 		}
-		return "", false
-	}
-	return path, true
-}
-
-func imageExtensionForMediaType(mediaType string) string {
-	switch strings.ToLower(strings.TrimSpace(mediaType)) {
-	case "image/jpeg":
-		return ".jpg"
-	case "image/png":
-		return ".png"
-	case "image/gif":
-		return ".gif"
-	case "image/webp":
-		return ".webp"
-	default:
-		return ".png"
-	}
-}
-
-func hydrateImageDataFromPaths(messages []core.Message) []core.Message {
-	out := make([]core.Message, len(messages))
-	copy(out, messages)
-	for i, msg := range messages {
-		parts := make([]core.Part, len(msg.Parts))
-		copy(parts, msg.Parts)
-		changed := false
-		for j, part := range parts {
-			if part.Type != core.PartImage || strings.TrimSpace(part.ImagePath) == "" {
-				continue
-			}
-			if part.ImageData != nil && strings.TrimSpace(part.ImageData.Base64) != "" {
-				continue
-			}
-			data, ok := readHydratableImagePath(part.ImagePath)
-			if !ok {
-				parts[j] = core.Part{Type: core.PartText, Text: unavailableImageText(part.ImagePath)}
-				changed = true
-				continue
-			}
-			mediaType := ""
-			if part.ImageData != nil {
-				mediaType = strings.TrimSpace(part.ImageData.MediaType)
-			}
-			if mediaType == "" {
-				mediaType = strings.TrimSpace(mime.TypeByExtension(strings.ToLower(filepath.Ext(part.ImagePath))))
-			}
-			if mediaType == "" {
-				mediaType = "image/png"
-			}
-			imageData := core.ToolImageData{MediaType: mediaType, Base64: base64.StdEncoding.EncodeToString(data)}
-			if part.ImageData != nil {
-				imageData.Detail = part.ImageData.Detail
-			}
-			parts[j].ImageData = &imageData
-			changed = true
+		path := strings.TrimSpace(item.ImagePath)
+		if item.ImageData != nil && strings.TrimSpace(item.ImageData.Base64) != "" {
+			path, _ = uploadstore.EnsureToolImageUploadPath(path, item.ImageData)
 		}
-		if changed {
-			out[i].Parts = parts
+		if !uploadstore.IsUploadPath(path) {
+			return marker(unavailable)
 		}
+		p.references = true
+		return core.ToolContentPart{Type: core.ToolContentPartText, Text: fmt.Sprintf("[Tool image: %s — use view_image with this file_path to inspect it.]", path)}
 	}
-	return out
+	const omitted = "[tool image omitted: helper budget]"
+	if p.remainingImages <= 0 {
+		return marker(omitted)
+	}
+	image, overBudget := uploadstore.ResolveToolImage(item, p.remainingBytes)
+	if overBudget {
+		return marker(omitted)
+	}
+	if image == nil {
+		return marker(unavailable)
+	}
+	if p.helper {
+		p.remainingBytes -= len(image.Base64)
+		p.remainingImages--
+	}
+	item.ImageData = image
+	item.ImagePath = ""
+	return item
 }
 
-func readHydratableImagePath(path string) ([]byte, bool) {
-	path = strings.TrimSpace(path)
-	if path == "" || !isTermLLMUploadPath(path) {
-		return nil, false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
-		return nil, false
-	}
-	return data, true
-}
-
-func isTermLLMUploadPath(path string) bool {
-	dataDir, err := appdata.GetDataDir()
-	if err != nil {
-		return false
-	}
-	uploadsDir := filepath.Join(dataDir, "uploads")
-	uploadsDir, err = filepath.EvalSymlinks(uploadsDir)
-	if err != nil {
-		return false
-	}
-	path, err = filepath.EvalSymlinks(strings.TrimSpace(path))
-	if err != nil {
-		return false
-	}
-	if path == uploadsDir {
-		return false
-	}
-	return strings.HasPrefix(path, uploadsDir+string(filepath.Separator))
+func needsImageData(path string, image *core.ToolImageData) bool {
+	return strings.TrimSpace(path) != "" && (image == nil || strings.TrimSpace(image.Base64) == "")
 }
 
 func unavailableImageText(path string) string {
@@ -313,55 +312,19 @@ func prependIndirectVisionInstruction(messages []core.Message) []core.Message {
 	for insertAt < len(messages) && messages[insertAt].Role == core.RoleSystem {
 		insertAt++
 	}
-	out := make([]core.Message, 0, len(messages)+1)
-	out = append(out, messages[:insertAt]...)
-	out = append(out, instruction)
-	out = append(out, messages[insertAt:]...)
-	return out
-}
-
-func rewriteImagePartsAsReferences(messages []core.Message) ([]core.Message, bool) {
-	out := make([]core.Message, len(messages))
-	changedAny := false
-	for i, msg := range messages {
-		out[i] = msg
-		if msg.Role != core.RoleUser {
-			continue
-		}
-		parts := make([]core.Part, 0, len(msg.Parts))
-		changed := false
-		for _, part := range msg.Parts {
-			if part.Type != core.PartImage {
-				parts = append(parts, part)
-				continue
-			}
-			changed = true
-			changedAny = true
-			parts = append(parts, core.Part{Type: core.PartText, Text: imageReferenceText(part)})
-		}
-		if changed {
-			out[i].Parts = parts
-		}
-	}
-	return out, changedAny
+	return slices.Insert(slices.Clip(messages), insertAt, instruction)
 }
 
 func imageReferenceText(part core.Part) string {
 	path := strings.TrimSpace(part.ImagePath)
-	mediaType := ""
-	if part.ImageData != nil {
-		mediaType = strings.TrimSpace(part.ImageData.MediaType)
+	media := ""
+	if part.ImageData != nil && strings.TrimSpace(part.ImageData.MediaType) != "" {
+		media = " (" + strings.TrimSpace(part.ImageData.MediaType) + ")"
 	}
 	if path == "" {
-		if mediaType == "" {
-			return "[User uploaded an image, but no local file path is available for view_image.]"
-		}
-		return fmt.Sprintf("[User uploaded an image (%s), but no local file path is available for view_image.]", mediaType)
+		return fmt.Sprintf("[User uploaded an image%s, but no local file path is available for view_image.]", media)
 	}
-	if mediaType == "" {
-		return fmt.Sprintf("[User uploaded image: %s — use view_image with this file_path to inspect it.]", path)
-	}
-	return fmt.Sprintf("[User uploaded image: %s (%s) — use view_image with this file_path to inspect it.]", path, mediaType)
+	return fmt.Sprintf("[User uploaded image: %s%s — use view_image with this file_path to inspect it.]", path, media)
 }
 
 // PrepareCompactionContext lets available request-context tools attach

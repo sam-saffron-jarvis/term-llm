@@ -1184,7 +1184,7 @@ type Config struct {
 	MaxAgeDays       int    `mapstructure:"max_age_days"`       // Auto-delete after N days (0=never)
 	MaxCount         int    `mapstructure:"max_count"`          // Keep at most N sessions (0=unlimited)
 	Path             string `mapstructure:"path"`               // Optional DB path override (supports :memory:)
-	StripImageBase64 bool   `mapstructure:"strip_image_base64"` // Store path/metadata only for images with ImagePath (smaller DB, less portable)
+	StripImageBase64 bool   `mapstructure:"strip_image_base64"` // Store user uploads and tool images by path when possible (smaller DB, less portable)
 	ReadOnly         bool   `mapstructure:"-"`                  // Open DB in read-only mode (skip schema init/cleanup)
 }
 

@@ -113,6 +113,7 @@ func (m *Model) snapshotActiveHelperConversation() (string, []core.Message) {
 
 func (m *Model) helperCompactionConfig() engine.CompactionConfig {
 	cfg := engine.DefaultCompactionConfig()
+	cfg.IndirectVision = m.engine.IndirectVision()
 	if m.engine != nil && m.engine.InputLimit() > 0 {
 		cfg.InputLimit = m.engine.InputLimit()
 	} else if limit := llm.HelperInputLimitForProviderModel(m.providerKey, m.modelName); limit > 0 {

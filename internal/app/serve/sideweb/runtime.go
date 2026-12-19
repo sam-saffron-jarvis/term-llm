@@ -427,6 +427,7 @@ func (sq *Runtime) Start(input Input, host Host) (<-chan Event, uint64, error) {
 		ReasoningEffort: reasoningEffort,
 		ReasoningMode:   reasoningMode,
 		InputLimit:      inputLimit,
+		IndirectVision:  host.Engine.IndirectVision(),
 		// Branching a CLI session the runtime still holds mid-turn has not been
 		// proven safe, so lane creation waits for a settled boundary.
 		AllowFork: !host.Active(),

@@ -43,6 +43,7 @@ func (a Action) output() (name, description, shape string, fields []string) {
 
 func buildReplayRequest(r TurnRequest, provider core.Provider, anchor []core.Message, question string) (core.Request, error) {
 	budget := replayBudget(r.ProviderKey, r.Model, r.InputLimit, llm.HelperPromptByteBudget(provider))
+	budget.indirectVision = r.IndirectVision
 	cwd := r.Anchor.Provider.WorkingDir
 	if r.Action == "" {
 		messages, err := buildMessagesWithinSideBudget(anchor, r.History, question, budget)

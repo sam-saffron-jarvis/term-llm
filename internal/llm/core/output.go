@@ -111,6 +111,7 @@ type ToolContentPart struct {
 	Type             ToolContentPartType `json:"type"`
 	Text             string              `json:"text,omitempty"`
 	ImageData        *ToolImageData      `json:"image_data,omitempty"`
+	ImagePath        string              `json:"image_path,omitempty"` // Local upload backing a stored image.
 	AudioData        *ToolAudioData      `json:"audio_data,omitempty"`
 }
 

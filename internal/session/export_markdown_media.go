@@ -60,10 +60,11 @@ func rewriteExportMediaText(value string, replace func(string) string) string {
 	return out.String()
 }
 
-func replaceMarkdownPresentationReferences(value string, media map[string]core.MediaArtifact) string {
+func replaceMarkdownPresentationReferences(value string, media map[string]htmlMediaReference) string {
 	return rewriteExportMediaText(value, func(token string) string {
 		match := htmlMediaReferencePattern.FindStringSubmatch(token)
-		item, ok := media[strings.ToLower(match[2])]
+		entry, ok := media[strings.ToLower(match[2])]
+		item := entry.artifact
 		if note := share.OmittedDocumentNote(normalizedMediaType(item.MediaType)); ok && note != "" {
 			return note
 		}

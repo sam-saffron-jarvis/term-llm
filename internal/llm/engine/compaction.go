@@ -32,6 +32,7 @@ const CompactionAckText = "I've reviewed the context summary. I'll continue from
 
 // CompactionConfig controls when and how context compaction occurs.
 type CompactionConfig struct {
+	IndirectVision       bool    // Tool-free summaries cannot inspect images via view_image.
 	ThresholdRatio       float64 // Legacy/default fraction of context window to trigger compaction (default 0.90)
 	SoftThresholdRatio   float64 // Fraction where we try to checkpoint and compact cleanly (default 0.90)
 	HardThresholdRatio   float64 // Fraction where we must compact before the next tool/LLM continuation (default 0.95)
@@ -558,7 +559,7 @@ func (e CompactionEnv) SoftCompact(ctx context.Context, provider core.Provider, 
 	reqMessages := buildHelperRequestMessages(
 		systemPrompt,
 		prepareMessagesForSummaryHelper(prepared.SummaryMessages),
-		inputLimit,
+		inputLimit, config.IndirectVision,
 		"I'll now write the continuation brief.",
 		core.UserText(ContextContinuationBriefPrompt),
 	)

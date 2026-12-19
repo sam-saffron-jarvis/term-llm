@@ -385,24 +385,19 @@ func (s *serveServer) runModelSwapHandover(ctx context.Context, exec *responseMo
 	sourceLabel := modelswap.Label(exec.plan.previousProvider, previousModel)
 	targetLabel := modelswap.Label(exec.plan.requestedProvider, targetModel)
 
-	provider := core.Provider(nil)
-	var helper *serveRuntime
+	helper := exec.previous
 	if s.runtimeFactory != nil {
 		rt, err := s.runtimeFactory(ctx, serveRuntimeRequest{Provider: exec.plan.previousProvider, Model: previousModel})
 		if err != nil {
 			return nil, err
 		}
 		helper = rt
-		provider = rt.provider
 		defer helper.Close()
-	} else if exec.previous != nil {
-		provider = exec.previous.provider
 	}
-	if provider == nil {
+	if helper == nil || helper.provider == nil {
 		return nil, fmt.Errorf("previous provider is unavailable for handover")
 	}
-	config := engine.DefaultCompactionConfig()
-	return llm.Handover(ctx, provider, previousModel, runtimeSystemPrompt(exec.previous), runtimeSystemPrompt(exec.candidate), messages, sourceLabel, targetLabel, config, engine.HandoverOptions{AllowProviderFork: true})
+	return llm.Handover(ctx, helper.provider, previousModel, runtimeSystemPrompt(exec.previous), runtimeSystemPrompt(exec.candidate), messages, sourceLabel, targetLabel, helperCompactionConfig(helper, previousModel), engine.HandoverOptions{AllowProviderFork: true})
 }
 
 func runtimeSystemPrompt(rt *serveRuntime) string {

@@ -143,7 +143,7 @@ func exportToMarkdown(sess *Session, messages []Message, opts ExportOptions, ima
 			if assets {
 				for _, part := range msg.Parts {
 					if part.Type == core.PartImage {
-						writeMarkdownExportImage(&b, images, partImageSource(part, "Attached image"))
+						writeMarkdownExportImage(&b, images, partImageSource(part, "Attached image", true))
 					}
 				}
 			}
@@ -167,7 +167,7 @@ func exportToMarkdown(sess *Session, messages []Message, opts ExportOptions, ima
 					}
 				}
 				if part.Type == core.PartImage && assets {
-					writeMarkdownExportImage(&b, images, partImageSource(part, "Image"))
+					writeMarkdownExportImage(&b, images, partImageSource(part, "Image", false))
 				}
 				if part.Type == core.PartToolCall && part.ToolCall != nil {
 					pendingToolCalls = append(pendingToolCalls, part.ToolCall)
@@ -286,12 +286,7 @@ func exportToolResultParts(result *core.ToolResult) []core.ToolContentPart {
 }
 
 func toolContentImageSource(part core.ToolContentPart) exportImageSource {
-	source := exportImageSource{Alt: "Tool image"}
-	if part.ImageData != nil {
-		source.MediaType = part.ImageData.MediaType
-		source.Base64 = part.ImageData.Base64
-	}
-	return source
+	return partImageSource(core.Part{ImagePath: part.ImagePath, ImageData: part.ImageData}, "Tool image", true)
 }
 
 func writeMarkdownToolResult(b *strings.Builder, result *core.ToolResult, images *exportImages) {

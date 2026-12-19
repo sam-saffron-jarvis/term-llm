@@ -190,7 +190,7 @@ func (s *serveServer) appendResponseToolExecEnd(runtime *serveRuntime, run *resp
 		}
 	}
 	if !suppressed && payload["content_parts"] == nil && len(ev.ToolImages) > 0 {
-		if imageURLs := s.toolImageURLs(ev.ToolImages); len(imageURLs) > 0 {
+		if imageURLs := s.toolImageURLs(ev.ToolName, ev.ToolContentParts, ev.ToolImages); len(imageURLs) > 0 {
 			payload["images"] = imageURLs
 		}
 	}

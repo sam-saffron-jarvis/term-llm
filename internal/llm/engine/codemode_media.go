@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 	_ "golang.org/x/image/webp"
 )
 
@@ -160,7 +161,7 @@ func (c *nestedCell) Image(value json.RawMessage) (core.ToolContentPart, error) 
 func materializeCellImages(output core.ToolOutput) core.ToolOutput {
 	for _, part := range output.ContentParts {
 		if part.Type == core.ToolContentPartImageData && part.ImageData != nil {
-			if path, ok := saveImageDataToUploads(part.ImageData); ok {
+			if path, ok := uploadstore.SaveImageDataToUploads(part.ImageData); ok {
 				output.Images = append(output.Images, path)
 			}
 		}

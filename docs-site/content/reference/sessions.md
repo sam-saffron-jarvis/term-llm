@@ -78,7 +78,11 @@ sessions:
   strip_image_base64: false
 ```
 
-By default, session rows keep base64-encoded image data and any saved local path, so uploads remain portable. To reduce the database size, set `sessions.strip_image_base64: true`; image parts with an `ImagePath` will retain only their path and metadata.
+By default, session rows keep base64-encoded image data and any saved local path, so uploads remain portable. Set `sessions.strip_image_base64: true` to keep only the path and metadata for images backed by the app’s `uploads/` directory. When saving a tool result (for example, from `view_image`, a script, or an MCP tool), term-llm saves inline images without a path to `uploads/` by content hash. If decoding or saving fails, or an existing path is outside `uploads/`, the image stays inline.
+
+This setting applies when messages are written, not retroactively. Back up `uploads/` with the database and restore it at the same path; `max_age_days` and `max_count` do not automatically delete content-addressed files there.
+
+Only regular files directly inside `uploads/` can be restored; the `term-llm` data directory may be a symlink, but not `uploads/` or individual images. If you previously symlinked `uploads/`, move its contents to a real directory at that path so older sessions can still replay and export images.
 
 Large text, binary, or image input supplied through stdin or `-f` to `term-llm ask` is persisted as a structured attachment whose copied original remains in the app-owned uploads directory. Resuming the session restores the transient attachment tools and exact-file read grant from structured user parts; missing files are skipped safely. `--no-session` asks remove newly staged input files on exit, while successfully persisted attachments are retained for later resumes.
 

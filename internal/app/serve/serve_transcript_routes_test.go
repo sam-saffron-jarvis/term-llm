@@ -627,9 +627,19 @@ func TestHandleSessionMessages_OmitsToolResults(t *testing.T) {
 }
 
 func TestTranscriptReloadPreservesImageToolOutput(t *testing.T) {
-	for _, name := range []string{tools.ViewImageToolName, tools.ShowImageToolName} {
-		t.Run(name, func(t *testing.T) {
-			srv, store, sess := newTranscriptHandlerServer(t)
+	for _, tc := range []struct {
+		name  string
+		strip bool
+	}{
+		{tools.ViewImageToolName, false},
+		{tools.ViewImageToolName, true},
+		{tools.ShowImageToolName, false},
+		{tools.ShowImageToolName, true},
+	} {
+		name := tc.name
+		t.Run(fmt.Sprintf("%s/strip=%t", name, tc.strip), func(t *testing.T) {
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			srv, store, sess := newTranscriptHandlerServerWithConfig(t, session.Config{StripImageBase64: tc.strip})
 			dir := t.TempDir()
 			srv.cfgRef = &config.Config{Image: config.ImageConfig{OutputDir: dir}}
 			data := makeOrientation6JPEG(t, 8, 4)
@@ -654,28 +664,39 @@ func TestTranscriptReloadPreservesImageToolOutput(t *testing.T) {
 				t.Errorf("expected a visible image result in the index: %+v, %v", items, err)
 			}
 			messages, err := store.GetMessages(t.Context(), sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || len(messages) != 1 || len(messages[0].Parts) != 1 {
+				t.Fatalf("reload: %+v, %v", messages, err)
+			}
+			if name == tools.ViewImageToolName {
+				result := messages[0].Parts[0].ToolResult
+				if result == nil || len(result.ContentParts) != 2 || result.ContentParts[1].ImageData == nil {
+					t.Fatalf("missing reloaded image: %+v", result)
+				}
+				image := result.ContentParts[1]
+				if tc.strip {
+					if image.ImageData.Base64 != "" || filepath.Dir(image.ImagePath) != serveUploadsDir() {
+						t.Fatalf("expected stripped upload, got %+v", image)
+					}
+				} else if image.ImageData.Base64 != base64.StdEncoding.EncodeToString(data) || image.ImagePath != "" {
+					t.Fatalf("expected inline image, got %+v", image)
+				}
 			}
 			entries := srv.sessionMessageEntries(messages)
 			if len(entries) != 1 || len(entries[0].Parts) != 1 {
 				t.Fatalf("missing image result after reload: %+v", entries)
 			}
+			requirePublicToolImageJSON(t, srv, entries)
 			part := entries[0].Parts[0]
-			var url string
-			if name == tools.ViewImageToolName && len(part.ContentParts) == 2 {
-				url, _ = part.ContentParts[1]["url"].(string)
-			} else if name == tools.ShowImageToolName && len(part.Images) == 1 {
-				url = part.Images[0]
+			var route string
+			if name == tools.ViewImageToolName {
+				if len(part.ContentParts) != 2 || part.ContentParts[0]["text"] != out.Content || part.ContentParts[1]["media_type"] != "image/jpeg" {
+					t.Fatalf("missing ordered image: %+v", part)
+				}
+				route, _ = part.ContentParts[1]["url"].(string)
+			} else if len(part.Images) == 1 {
+				route = part.Images[0]
 			}
-			if !strings.HasPrefix(url, "/images/") {
-				t.Fatalf("missing image URL: %+v", part)
-			}
-			rr := httptest.NewRecorder()
-			srv.handleImage(rr, httptest.NewRequest(http.MethodGet, url, nil))
-			if rr.Code != http.StatusOK || !bytes.Equal(rr.Body.Bytes(), data) {
-				t.Fatalf("GET %s: status %d, expected original image", url, rr.Code)
-			}
+			requireToolImageURL(t, srv, route, data)
 		})
 	}
 }

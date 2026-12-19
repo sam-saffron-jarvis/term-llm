@@ -19,7 +19,14 @@ import (
 
 func newTranscriptHandlerServer(t *testing.T) (*serveServer, session.Store, *session.Session) {
 	t.Helper()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
+	return newTranscriptHandlerServerWithConfig(t, session.Config{})
+}
+
+func newTranscriptHandlerServerWithConfig(t *testing.T, cfg session.Config) (*serveServer, session.Store, *session.Session) {
+	t.Helper()
+	cfg.Enabled = true
+	cfg.Path = filepath.Join(t.TempDir(), "sessions.db")
+	store, err := session.NewStore(cfg)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

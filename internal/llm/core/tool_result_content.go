@@ -162,8 +162,8 @@ func ToolResultImageData(part ToolContentPart) (mediaType, base64Data string, ok
 }
 
 // ToolResultHasDisplayMedia reports whether a transcript should request a
-// result body. Don't decode every inline image while building the index;
-// the presentation layer validates the bytes when materializing the URL.
+// result body. The presentation layer validates image bytes and stored paths
+// when materializing URLs, keeping decoding and filesystem I/O out of indexing.
 func ToolResultHasDisplayMedia(result *ToolResult) bool {
 	if result == nil {
 		return false
@@ -172,7 +172,20 @@ func ToolResultHasDisplayMedia(result *ToolResult) bool {
 		return true
 	}
 	for _, part := range result.ContentParts {
-		if part.Type == ToolContentPartImageData && part.ImageData != nil && part.ImageData.Base64 != "" && IsSupportedToolResultImageMediaType(part.ImageData.MediaType) {
+		if part.Type != ToolContentPartImageData {
+			continue
+		}
+		if data := part.ImageData; data != nil {
+			mediaType := strings.TrimSpace(data.MediaType)
+			if mediaType != "" && !IsSupportedToolResultImageMediaType(mediaType) {
+				continue
+			}
+			if mediaType != "" && strings.TrimSpace(data.Base64) != "" {
+				return true
+			}
+		}
+		// Stored images may rely on the path rather than explicit MIME metadata.
+		if strings.TrimSpace(part.ImagePath) != "" {
 			return true
 		}
 	}

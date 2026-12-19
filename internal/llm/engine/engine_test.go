@@ -6355,12 +6355,13 @@ func TestEngineDoesNotRecoverToolCallAfterSemanticProviderError(t *testing.T) {
 func TestEngineIndirectVisionRewritesUserImagesAsReferences(t *testing.T) {
 	t.Parallel()
 
-	provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{})
+	provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true})
 	provider.AddTextResponse("ok")
 	engine := NewEngine(provider, nil)
 	engine.SetIndirectVision(true)
 
 	stream, err := engine.Stream(context.Background(), core.Request{
+		Tools: []core.ToolSpec{{Name: "view_image"}},
 		Messages: []core.Message{{
 			Role: core.RoleUser,
 			Parts: []core.Part{
@@ -6421,7 +6422,7 @@ func TestEngineIndirectVisionRewritesImagesInAgenticLoop(t *testing.T) {
 			Role:  core.RoleUser,
 			Parts: []core.Part{{Type: core.PartImage, ImageData: &core.ToolImageData{MediaType: "image/png"}, ImagePath: "/tmp/loop.png"}},
 		}},
-		Tools:    []core.ToolSpec{{Name: "dummy"}},
+		Tools:    []core.ToolSpec{{Name: "view_image"}},
 		MaxTurns: 2,
 	})
 	if err != nil {
@@ -6592,7 +6593,7 @@ func TestEngineIndirectVisionCopiesNonUploadImageToUploads(t *testing.T) {
 	engine := NewEngine(provider, nil)
 	engine.SetIndirectVision(true)
 
-	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{{
+	stream, err := engine.Stream(context.Background(), core.Request{Tools: []core.ToolSpec{{Name: "view_image"}}, Messages: []core.Message{{
 		Role: core.RoleUser,
 		Parts: []core.Part{{
 			Type:      core.PartImage,

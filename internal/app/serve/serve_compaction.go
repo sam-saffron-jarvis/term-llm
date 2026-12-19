@@ -73,18 +73,22 @@ func (rt *serveRuntime) prepareCompaction(ctx context.Context, sessionID string)
 	if model == "" && rt.sessionMeta != nil {
 		model = strings.TrimSpace(rt.sessionMeta.Model)
 	}
-	config := engine.DefaultCompactionConfig()
-	if rt.engine != nil && rt.engine.InputLimit() > 0 {
-		config.InputLimit = rt.engine.InputLimit()
-	} else if limit := llm.HelperInputLimitForProviderModel(rt.providerKey, model); limit > 0 {
-		config.InputLimit = limit
-	}
-
 	prepared.history, prepared.systemPrompt = history, systemPrompt
-	prepared.model, prepared.config = model, config
+	prepared.model, prepared.config = model, helperCompactionConfig(rt, model)
 	turnMessages, _ := rt.turnMessages(rt.history, nil)
 	prepared.turn = core.Request{SessionID: sessionID, CacheRoutingID: rt.sessionMeta.CacheRoutingID, Messages: rt.projectSessionPrompt(turnMessages)}
 	return prepared, nil
+}
+
+func helperCompactionConfig(rt *serveRuntime, model string) engine.CompactionConfig {
+	config := engine.DefaultCompactionConfig()
+	if rt.engine != nil {
+		config.IndirectVision, config.InputLimit = rt.engine.IndirectVision(), rt.engine.InputLimit()
+	}
+	if config.InputLimit <= 0 {
+		config.InputLimit = max(0, llm.HelperInputLimitForProviderModel(rt.providerKey, model))
+	}
+	return config
 }
 
 func (p *preparedSessionCompaction) release() {

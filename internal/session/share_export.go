@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
 // ShareScope identifies the transcript content included in a share.
@@ -104,15 +105,7 @@ func SelectShare(messages []Message, anchorMessageID int64, scope ShareScope) (S
 				continue
 			}
 			if msg.Role == core.RoleTool {
-				for _, part := range msg.Parts {
-					if part.Type != core.PartToolResult || part.ToolResult == nil {
-						continue
-					}
-					media = append(media, part.ToolResult.Media...)
-					for _, source := range toolResultDisplayedImages(part.ToolResult, false) {
-						images = append(images, core.Part{Type: core.PartImage, ImagePath: source.Path})
-					}
-				}
+				images, media = appendSharedToolImages(images, media, msg.Parts)
 				continue
 			}
 			if msg.Role != core.RoleAssistant || !shareMessageVisible(msg) {
@@ -146,6 +139,23 @@ func SelectShare(messages []Message, anchorMessageID int64, scope ShareScope) (S
 	default:
 		return ShareSelection{}, ErrInvalidShareScope
 	}
+}
+
+func appendSharedToolImages(images []core.Part, media []core.MediaArtifact, parts []core.Part) ([]core.Part, []core.MediaArtifact) {
+	for _, part := range parts {
+		if part.Type != core.PartToolResult || part.ToolResult == nil {
+			continue
+		}
+		media = uploadstore.AppendToolMedia(media, part.ToolResult)
+		for _, source := range toolResultDisplayedImages(part.ToolResult, false) {
+			image := core.Part{Type: core.PartImage, ImagePath: source.Path}
+			if source.requiresUploadRead() { // A bare path also denotes a local image_generate output.
+				image.ImageData = &core.ToolImageData{MediaType: source.MediaType}
+			}
+			images = append(images, image)
+		}
+	}
+	return images, media
 }
 
 func shareMessageVisible(message Message) bool {
@@ -195,15 +205,7 @@ func StripToolActivity(messages []Message) ([]Message, []core.MediaArtifact) {
 		switch msg.Role {
 		case core.RoleTool:
 			var images []core.Part
-			for _, part := range msg.Parts {
-				if part.Type != core.PartToolResult || part.ToolResult == nil {
-					continue
-				}
-				media = append(media, part.ToolResult.Media...)
-				for _, source := range toolResultDisplayedImages(part.ToolResult, false) {
-					images = append(images, core.Part{Type: core.PartImage, ImagePath: source.Path})
-				}
-			}
+			images, media = appendSharedToolImages(images, media, msg.Parts)
 			appendAssistant(msg, images)
 		case core.RoleAssistant:
 			parts := msg.Parts
@@ -240,8 +242,8 @@ func assistantPartsText(parts []core.Part) string {
 // recordings, including artifacts whose tool rows were removed. It performs
 // no filesystem access and does not grant permission to embed them.
 func HasAudioMedia(messages []Message, extra []core.MediaArtifact) bool {
-	for _, item := range htmlMediaReferences(messages, extra) {
-		if strings.HasPrefix(normalizedMediaType(item.MediaType), "audio/") {
+	for _, entry := range htmlMediaReferences(messages, extra) {
+		if strings.HasPrefix(normalizedMediaType(entry.artifact.MediaType), "audio/") {
 			return true
 		}
 	}
