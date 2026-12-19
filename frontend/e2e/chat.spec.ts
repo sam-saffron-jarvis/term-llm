@@ -2413,7 +2413,9 @@ test('Activity shows timed agents and jobs without scripts or usage help', async
   const turn = dialog.getByRole('region', { name: 'This turn', exact: true });
   const child = turn.getByRole('button', { name: /Fix navigation/ });
   await expect(child).toHaveAccessibleName(/2 minutes of work/);
-  await expect(child.locator('.activity-meta')).toHaveText('claude-bin:opus-max · 14.5k tokens');
+  await expect(child.locator('.activity-meta')).toHaveText(
+    'developer · claude-bin:opus-max · 14.5k tokens',
+  );
   await expect(child.locator('.activity-duration')).toHaveText('2m 21s');
   await expect(turn.getByText('needs approval', { exact: true })).toBeVisible();
   const jobs = dialog.getByRole('region', { name: 'Jobs', exact: true });

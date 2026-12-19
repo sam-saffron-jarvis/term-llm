@@ -49,6 +49,7 @@ type agentRowReceipt struct {
 	ID     string `json:"agent_id"`
 	Status string `json:"status"`
 	Handle string `json:"handle,omitempty"`
+	Label  string `json:"label,omitempty"` // effective assignment after the call
 }
 
 func parseAgentReceipt(output string) (agentRowReceipt, bool) {
@@ -155,6 +156,12 @@ func (t *ToolTracker) applyAgentToolResult(seg *Segment, output string) {
 		r, ok := parseAgentReceipt(output)
 		if ok {
 			t.ResolveSpawnAgent(r.ID, r.Status)
+		}
+		if ok && seg.ToolName == tools.ContinueAgentToolName {
+			if t.agentLabels == nil {
+				t.agentLabels = make(map[string]string)
+			}
+			t.agentLabels[r.ID] = r.Label // later rows name the child by its current label
 		}
 	case tools.ListAgentsToolName, tools.WaitAgentToolName:
 		for _, r := range parseAgentRoster(output) {

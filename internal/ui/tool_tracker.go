@@ -96,6 +96,7 @@ func isBlankOrANSI(s string) bool {
 // Designed to be embedded in larger models (ask, chat) for consistent tool tracking.
 type ToolTracker struct {
 	Segments        []Segment
+	agentLabels     map[string]string // effective child labels from continue_agent receipts
 	WavePos         int
 	WavePaused      bool
 	LastActivity    time.Time

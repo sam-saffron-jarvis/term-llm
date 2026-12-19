@@ -101,7 +101,7 @@ func (t *ToolTracker) agentTargetInfo(name string, args json.RawMessage) string 
 	}
 	labels := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		label := t.spawnLabelFor(strings.TrimSpace(ref))
+		label := t.spawnLabelFor(ref)
 		if label == "" {
 			return ""
 		}
@@ -124,6 +124,9 @@ func (t *ToolTracker) spawnLabelFor(ref string) string {
 	for i := range t.Segments {
 		s := &t.Segments[i]
 		if s.ToolName == tools.SpawnAgentToolName && (s.SubagentID == ref || (s.SubagentHandle != "" && s.SubagentHandle == ref)) {
+			if label, ok := t.agentLabels[s.SubagentID]; ok {
+				return terminaltext.SanitizeSingleLine(formatutil.NormalizeDisplayLabel(label))
+			}
 			return spawnAgentLabel(s)
 		}
 	}

@@ -55,6 +55,7 @@ AuthorshipSessionFields
 JobsRunStatus
 JobsRunnerType
 JobsTriggerType
+SessionactivityAgentTarget
 WirePathNotesCancellation
 WirePathNotesStatus
 WirePreparePathNotesResponse
@@ -81,3 +82,4 @@ ShareProvider
 ShareProviderID
 ShareVisibility
 ToolsSpawnAgentResult
+AgentdtoSpawnAgentResult

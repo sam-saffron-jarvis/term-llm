@@ -100,3 +100,18 @@ func TestLifecycleRowsNameKnownTargetsByLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestLifecycleRowsUseEffectiveLabelAfterContinue(t *testing.T) {
+	tr := spawnRowTracker("Old assignment")
+	tr.HandleToolEndWithResult("spawn", true, "", `{"agent_id":"`+rowChildID+`","handle":"ak7m4","status":"running"}`, nil)
+	tr.HandleToolStart("steer", "continue_agent", "(subagent)", json.RawMessage(`{"agent_id":"ak7m4","instructions":"go","label":"New assignment"}`))
+	tr.HandleToolEndWithResult("steer", true, "", `{"agent_id":"`+rowChildID+`","status":"running","label":"New assignment"}`, nil)
+	tr.HandleToolStart("wait", "wait_agent", "(1 subagent)", json.RawMessage(`{"agent_ids":["ak7m4"]}`))
+	if got := ansi.Strip(RenderToolSegment(&tr.Segments[len(tr.Segments)-1], -1, 120, false)); !strings.Contains(got, "New assignment") {
+		t.Fatalf("later row = %q", got)
+	}
+	// The spawn row keeps its creation-time assignment.
+	if got := ansi.Strip(RenderToolSegment(&tr.Segments[0], -1, 120, false)); !strings.Contains(got, "Old assignment") {
+		t.Fatalf("spawn row = %q", got)
+	}
+}
