@@ -19,6 +19,7 @@ type Run struct {
 	ParentResponseID string               `json:"parent_response_id,omitempty"`
 	AgentName        string               `json:"agent_name"`
 	Label            string               `json:"label,omitempty"`
+	Handle           string               `json:"handle,omitempty"` // Read-only projection of session_agent_handles
 	Prompt           string               `json:"prompt"`
 	Model            string               `json:"model,omitempty"`
 	BaseDir          string               `json:"base_dir,omitempty"`
@@ -94,7 +95,11 @@ CREATE INDEX IF NOT EXISTS idx_session_agent_runs_pending ON session_agent_runs(
 
 const Columns = `child_session_id,parent_session_id,agent_name,label,prompt,model,base_dir,parent_response_id,run_generation,notify_when_done,notify_origin,media_json,notified_at,wake_suppressed,started,run_status,stop_reason,turns_used,turns_granted,output,error,owner_instance_id,updated_at,collected_at`
 
-func Put(ctx context.Context, db *sql.DB, a Run) error {
+func Put(ctx context.Context, db *sql.DB, a Run) error { return put(ctx, db, a) }
+
+// put never rewrites the label of an existing generation: an applied
+// assignment goes through SetLabel, so a delayed snapshot cannot revert it.
+func put(ctx context.Context, db execQuerier, a Run) error {
 	var collected any
 	if !a.CollectedAt.IsZero() {
 		collected = a.CollectedAt
@@ -108,7 +113,7 @@ func Put(ctx context.Context, db *sql.DB, a Run) error {
 		return fmt.Errorf("encode agent media: %w", err)
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO session_agent_runs (child_session_id,parent_session_id,agent_name,label,prompt,model,base_dir,parent_response_id,run_generation,notify_when_done,notify_origin,media_json,notified_at,wake_suppressed,started,run_status,stop_reason,turns_used,turns_granted,output,error,owner_instance_id,updated_at,collected_at)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(child_session_id) DO UPDATE SET label=excluded.label,model=excluded.model,base_dir=excluded.base_dir,parent_response_id=excluded.parent_response_id,run_generation=excluded.run_generation,notify_when_done=excluded.notify_when_done,notify_origin=excluded.notify_origin,media_json=excluded.media_json,notified_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.notified_at ELSE COALESCE(excluded.notified_at,session_agent_runs.notified_at) END,started=excluded.started,run_status=excluded.run_status,stop_reason=excluded.stop_reason,wake_suppressed=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.wake_suppressed ELSE MAX(excluded.wake_suppressed,session_agent_runs.wake_suppressed) END,turns_used=excluded.turns_used,turns_granted=excluded.turns_granted,output=excluded.output,error=excluded.error,owner_instance_id=excluded.owner_instance_id,updated_at=excluded.updated_at,collected_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.collected_at ELSE COALESCE(excluded.collected_at,session_agent_runs.collected_at) END WHERE excluded.run_generation>=session_agent_runs.run_generation AND (excluded.run_generation!=session_agent_runs.run_generation OR session_agent_runs.run_status NOT IN ('completed','turn_limit','cancelled','interrupted','failed') OR excluded.run_status NOT IN ('queued','running','awaiting_approval'))`,
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(child_session_id) DO UPDATE SET label=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.label ELSE session_agent_runs.label END,model=excluded.model,base_dir=excluded.base_dir,parent_response_id=excluded.parent_response_id,run_generation=excluded.run_generation,notify_when_done=excluded.notify_when_done,notify_origin=excluded.notify_origin,media_json=excluded.media_json,notified_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.notified_at ELSE COALESCE(excluded.notified_at,session_agent_runs.notified_at) END,started=excluded.started,run_status=excluded.run_status,stop_reason=excluded.stop_reason,wake_suppressed=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.wake_suppressed ELSE MAX(excluded.wake_suppressed,session_agent_runs.wake_suppressed) END,turns_used=excluded.turns_used,turns_granted=excluded.turns_granted,output=excluded.output,error=excluded.error,owner_instance_id=excluded.owner_instance_id,updated_at=excluded.updated_at,collected_at=CASE WHEN excluded.run_generation!=session_agent_runs.run_generation THEN excluded.collected_at ELSE COALESCE(excluded.collected_at,session_agent_runs.collected_at) END WHERE excluded.run_generation>=session_agent_runs.run_generation AND (excluded.run_generation!=session_agent_runs.run_generation OR session_agent_runs.run_status NOT IN ('completed','turn_limit','cancelled','interrupted','failed') OR excluded.run_status NOT IN ('queued','running','awaiting_approval'))`,
 		a.ID, a.ParentSessionID, a.AgentName, a.Label, a.Prompt, a.Model, a.BaseDir, a.ParentResponseID, a.RunGeneration, a.NotifyWhenDone, a.NotifyOrigin, string(media), notified, a.WakeSuppressed, a.Started, a.Status, a.StopReason, a.TurnsUsed, a.TurnsGranted, a.Output, a.Error, a.OwnerInstanceID, a.UpdatedAt, collected)
 	if err != nil {
 		return fmt.Errorf("save agent run: %w", err)
@@ -116,11 +121,27 @@ func Put(ctx context.Context, db *sql.DB, a Run) error {
 	return nil
 }
 
-func Scan(row interface{ Scan(...any) error }) (Run, error) {
+func Scan(row interface{ Scan(...any) error }) (Run, error) { return scan(row, false) }
+
+// columns optionally appends the read-only handle projection.
+func columns(handles bool) string {
+	if handles {
+		return Columns + handleColumn
+	}
+	return Columns
+}
+
+func scan(row interface{ Scan(...any) error }, handles bool) (Run, error) {
 	var a Run
 	var collected, notified sql.NullTime
 	var media string
-	err := row.Scan(&a.ID, &a.ParentSessionID, &a.AgentName, &a.Label, &a.Prompt, &a.Model, &a.BaseDir, &a.ParentResponseID, &a.RunGeneration, &a.NotifyWhenDone, &a.NotifyOrigin, &media, &notified, &a.WakeSuppressed, &a.Started, &a.Status, &a.StopReason, &a.TurnsUsed, &a.TurnsGranted, &a.Output, &a.Error, &a.OwnerInstanceID, &a.UpdatedAt, &collected)
+	var handle sql.NullString
+	dest := []any{&a.ID, &a.ParentSessionID, &a.AgentName, &a.Label, &a.Prompt, &a.Model, &a.BaseDir, &a.ParentResponseID, &a.RunGeneration, &a.NotifyWhenDone, &a.NotifyOrigin, &media, &notified, &a.WakeSuppressed, &a.Started, &a.Status, &a.StopReason, &a.TurnsUsed, &a.TurnsGranted, &a.Output, &a.Error, &a.OwnerInstanceID, &a.UpdatedAt, &collected}
+	if handles {
+		dest = append(dest, &handle)
+	}
+	err := row.Scan(dest...)
+	a.Handle = handle.String
 	if err != nil {
 		return a, err
 	}
@@ -136,23 +157,23 @@ func Scan(row interface{ Scan(...any) error }) (Run, error) {
 	return a, err
 }
 
-func Get(ctx context.Context, db *sql.DB, id string) (Run, error) {
-	a, err := Scan(db.QueryRowContext(ctx, `SELECT `+Columns+` FROM session_agent_runs WHERE child_session_id=?`, id))
+func Get(ctx context.Context, db *sql.DB, id string, handles bool) (Run, error) {
+	a, err := scan(db.QueryRowContext(ctx, `SELECT `+columns(handles)+` FROM session_agent_runs WHERE child_session_id=?`, id), handles)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return a, fmt.Errorf("get agent run: %w", err)
 	}
 	return a, err
 }
 
-func List(ctx context.Context, db *sql.DB, parent string) ([]Run, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+Columns+` FROM session_agent_runs WHERE parent_session_id=? ORDER BY updated_at DESC`, parent)
+func List(ctx context.Context, db *sql.DB, parent string, handles bool) ([]Run, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+columns(handles)+` FROM session_agent_runs WHERE parent_session_id=? ORDER BY updated_at DESC`, parent)
 	if err != nil {
 		return nil, fmt.Errorf("list agent runs: %w", err)
 	}
 	defer rows.Close()
 	var agents []Run
 	for rows.Next() {
-		a, err := Scan(rows)
+		a, err := scan(rows, handles)
 		if err != nil {
 			return nil, fmt.Errorf("scan agent run: %w", err)
 		}
@@ -161,8 +182,8 @@ func List(ctx context.Context, db *sql.DB, parent string) ([]Run, error) {
 	return agents, rows.Err()
 }
 
-func ListPending(ctx context.Context, db *sql.DB, parent string) ([]Run, error) {
-	query := `SELECT ` + Columns + ` FROM session_agent_runs WHERE notified_at IS NULL AND collected_at IS NULL AND wake_suppressed=0 AND stop_reason != 'parent_stopped'`
+func ListPending(ctx context.Context, db *sql.DB, parent string, handles bool) ([]Run, error) {
+	query := `SELECT ` + columns(handles) + ` FROM session_agent_runs WHERE notified_at IS NULL AND collected_at IS NULL AND wake_suppressed=0 AND stop_reason != 'parent_stopped'`
 	var args []any
 	if parent != "" {
 		query += " AND parent_session_id=?"
@@ -175,7 +196,7 @@ func ListPending(ctx context.Context, db *sql.DB, parent string) ([]Run, error) 
 	defer rows.Close()
 	var runs []Run
 	for rows.Next() {
-		a, err := Scan(rows)
+		a, err := scan(rows, handles)
 		if err != nil {
 			return nil, err
 		}

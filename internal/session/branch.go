@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/session/agentrundb"
 	"github.com/term-llm/term-llm/internal/session/branchtree"
 )
 
@@ -180,8 +181,8 @@ func (s *SQLiteStore) CreateBranch(ctx context.Context, sourceSessionID string, 
 		if err := s.insertBranchSession(ctx, conn, sourceSessionID, childID, now, childCompactionSeq, childCompactionCount); err != nil {
 			return err
 		}
-		if _, err := conn.ExecContext(ctx, branchtree.CopyWorkspaceGrantsSQL, childID, sourceSessionID); err != nil {
-			return fmt.Errorf("copy branch workspace grants: %w", err)
+		if err := s.copyBranchInheritance(ctx, conn, childID, sourceSessionID); err != nil {
+			return err
 		}
 
 		if anchorSequence >= 0 {
@@ -248,6 +249,22 @@ func (s *SQLiteStore) CreateBranch(ctx context.Context, sourceSessionID string, 
 		return BranchResult{}, err
 	}
 	return BranchResult{Session: child, ForkAfterMessageID: forkAfterMessageID, AnchorMessageID: copiedAnchorID, Reused: reused}, nil
+}
+
+// copyBranchInheritance carries workspace grants and reserves the source's
+// issued and inherited agent handles as unbound exclusions, so copied history
+// cannot be retargeted by a new child minted in the branch.
+func (s *SQLiteStore) copyBranchInheritance(ctx context.Context, q sqliteExecer, childID, sourceSessionID string) error {
+	if _, err := q.ExecContext(ctx, branchtree.CopyWorkspaceGrantsSQL, childID, sourceSessionID); err != nil {
+		return fmt.Errorf("copy branch workspace grants: %w", err)
+	}
+	if !s.hasAgentHandles {
+		return nil
+	}
+	if _, err := q.ExecContext(ctx, agentrundb.InheritHandlesSQL, childID, sourceSessionID); err != nil {
+		return fmt.Errorf("reserve branch agent handles: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLiteStore) insertBranchSession(ctx context.Context, q sqliteExecer, sourceSessionID, childID string, now time.Time, childCompactionSeq, childCompactionCount int) error {

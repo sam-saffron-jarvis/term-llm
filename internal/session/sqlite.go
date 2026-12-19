@@ -52,6 +52,7 @@ type SQLiteStore struct {
 	hasAuthors               bool
 	hasMessageClientID       bool // true if messages table has client_message_id
 	hasSessionBranches       bool // true if session_branches table exists
+	hasAgentHandles          bool // true if session_agent_handles exists
 	hasProjectID             bool // true if sessions table has project_id
 	hasProjectsTable         bool // true if projects table exists
 	hasProjectSortOrder      bool // true if projects table has sort_order column
@@ -489,7 +490,7 @@ CREATE INDEX IF NOT EXISTS session_attention_unseen
     WHERE latest_attention_seq > seen_through_seq;
 `
 
-const canonicalSessionSchema = schema + projectsSchemaV47 + changeLogSchemaV52 + attentionSchema + activetimedb.RunningTimedIndex + rushSchemaV57 + modelUsageSchemaV58 + agentRunSchemaV63 + agentWatchSchemaV80
+const canonicalSessionSchema = schema + projectsSchemaV47 + changeLogSchemaV52 + attentionSchema + activetimedb.RunningTimedIndex + rushSchemaV57 + modelUsageSchemaV58 + agentRunSchemaV63 + agentWatchSchemaV80 + agentHandleSchemaV81
 
 // unrankedPinKeySQL orders a pinned row that somehow lacks a persisted rank
 // after every ranked pin rather than first. It must stay textually identical in
