@@ -109,15 +109,14 @@ With the default base path of `/ui`, the web runtime exposes:
 
 ### Conversation activity
 
-The header's robot activity button opens a native sheet of delegated agents and
-related queued job runs. It shows one live execution count, including agents
-waiting for input; completed rows stay visible below active work. The button is
-hidden for a conversation with no known activity, including a long conversation
-whose discovery window is bounded. Coverage limits are shown in the sheet without
-turning known finished executions into unknown statuses. Activity follows the selected
-conversation: opening a child shows only that child's own subtree and related jobs,
-not its parent or siblings. Leaf agents without delegated work have no activity
-button. Ordinary Back navigation restores the parent's activity and unsent drafts.
+The header's robot activity button opens a sheet of delegated agents and related
+queued job runs, with one live execution count including agents waiting for input;
+completed rows stay below active work. The button is hidden when no activity is
+known, even with bounded discovery. Coverage limits appear without making known
+finished executions unknown. A child's sheet shows only its own subtree and
+related jobs. Leaf agents without delegated work have no button. Back restores the
+parent's activity and unsent drafts. Agent rows lead with assignment labels; IDs
+and handles appear only in expanded details.
 
 `GET /ui/v1/sessions/:id/activity` returns `agents`, `jobs`, independent
 `agents_availability` / `jobs_availability`, and `agents_partial` / `jobs_partial`.
@@ -128,7 +127,7 @@ runs; partial snapshots are identified rather than presented as exhaustive histo
 
 Jobs come from the local jobs manager when running `serve web jobs`, or from an
 explicit `TERM_LLM_JOBS_SERVER` (and optional `TERM_LLM_JOBS_TOKEN`) for a separate
-jobs service. There is no implicit jobs-server address. Membership comes only
+jobs service, never an implicit address. Membership comes only
 from persisted, paired successful `queue_agent` / `wait_for_jobs` results and
 structured job notifications in the conversation or its descendants. Wait results
 identify the observed run; legacy wait results without a run id add no scope.
@@ -140,15 +139,15 @@ contacting the owner's jobs backend. Remote job session IDs do not become local
 conversation links. The snapshot excludes runner configuration and job output.
 Selecting a job run opens bounded, read-only output through
 `GET /ui/v1/sessions/:id/activity/runs/:run_id`. This endpoint rechecks persisted
-membership on every request, never includes sibling runs of an exact-run link,
-and denies linked-device requests before contacting jobs. Each output field is
+membership on every request and denies linked-device requests before contacting
+jobs. Each output field is
 limited to 64 KiB; truncation is explicit. Runner configuration is never returned.
 
 Agent token totals are cumulative disjoint input, output, cached-input and
 cache-write counters, not context-window size. Job counters without cache fields
 are not displayed as complete totals. Times are elapsed wall-clock estimates;
 `~` marks historical estimates that can include gaps after a resume. Unknown
-usage is omitted, and partial or stale activity is called out in the sheet.
+usage is omitted; stale activity is flagged.
 
 ### Showing local media
 
