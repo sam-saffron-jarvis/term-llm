@@ -275,6 +275,8 @@ func TestWaitAgentValidationLeavesResultsUncollected(t *testing.T) {
 	for _, tc := range []struct{ extra, want string }{
 		{`"peek":true`, "peek"},
 		{`"mode":"any"`, "mode"},
+		{`"max_wait":-1`, "max_wait"},
+		{`"max_wait":3601`, "max_wait"},
 		{`"mode":"watch","max_wait":1`, "max_wait"},
 		{`"mode":"peek","max_wait":1`, "max_wait"},
 		{`"mode":"peek","return_when":"any"`, "return_when"},

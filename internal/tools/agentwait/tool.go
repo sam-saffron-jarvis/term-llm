@@ -20,6 +20,8 @@ const (
 	ContinueToolName = "continue_agent"
 	CancelToolName   = "cancel_agent"
 	ListToolName     = "list_agents"
+
+	DefaultWaitSeconds = 240
 )
 
 // Spec returns the schema for one agent lifecycle control tool.
@@ -32,11 +34,11 @@ func Spec(name string) core.ToolSpec {
 		props["agent_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Child session IDs"}
 		props["mode"] = map[string]any{"type": "string", "enum": []string{"collect", "peek", "watch"}, "description": "collect (default) returns results and media; peek returns status only; watch registers the current generations for a host lifecycle wake without collecting"}
 		props["return_when"] = map[string]any{"type": "string", "enum": []string{"all", "any"}, "description": "all (default) waits for all targets; any waits for an eligible result, skipping already-collected targets. In collect mode, any collects one result and previews the other targets. Not used by peek."}
-		props["max_wait"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 3600, "description": "Collect mode wait budget in seconds; 0 (default) collects ready results immediately"}
+		props["max_wait"] = map[string]any{"type": "integer", "minimum": 0, "maximum": 3600, "description": fmt.Sprintf("Collect budget in seconds: omitted or null uses %d, explicit 0 collects ready results immediately. Omit or use null/0 for peek/watch.", DefaultWaitSeconds)}
 		props["fail_fast"] = map[string]any{"type": "boolean", "description": "For collect or watch with return_when all, return or wake early on an eligible non-success terminal result"}
 		props["note"] = map[string]any{"type": "string", "description": "Watch-only note (up to 1000 characters) included in the lifecycle notice"}
 		required = []string{"agent_ids"}
-		description = "Collect child results, peek at status, or register a durable watch. Watch returns immediately on supported hosts; collect after the host wakes you. No mode cancels children."
+		description = "Collect child results, peek at status, or register a durable watch. Collect blocks by default; peek never collects. For an earlier or subset wake on supported hosts, watch and yield if pending or ready, then collect the listed results. Do not sleep, repeatedly poll, or duplicate child work. No mode cancels children."
 	case ContinueToolName:
 		props["agent_id"] = map[string]any{"type": "string"}
 		props["instructions"] = map[string]any{"type": "string", "description": "New instruction for a stopped agent, or steering for a running agent"}
@@ -93,7 +95,7 @@ type WaitArgs struct {
 	AgentIDs   []string `json:"agent_ids"`
 	Mode       string   `json:"mode"`
 	ReturnWhen string   `json:"return_when"`
-	MaxWait    int      `json:"max_wait"`
+	MaxWait    *int     `json:"max_wait"`
 	FailFast   bool     `json:"fail_fast"`
 	Note       string   `json:"note"`
 }
@@ -127,10 +129,11 @@ func (a *WaitArgs) validate() error {
 	if a.ReturnWhen != "all" && a.ReturnWhen != "any" {
 		return fmt.Errorf("return_when must be all or any")
 	}
-	if a.MaxWait < 0 || a.MaxWait > 3600 {
+	maxWait := a.waitSeconds()
+	if maxWait < 0 || maxWait > 3600 {
 		return fmt.Errorf("max_wait must be between 0 and 3600")
 	}
-	if a.Mode != "collect" && a.MaxWait != 0 {
+	if a.Mode != "collect" && maxWait != 0 {
 		return fmt.Errorf("positive max_wait requires mode collect")
 	}
 	if a.Mode == "peek" && a.ReturnWhen != "all" {
@@ -143,6 +146,16 @@ func (a *WaitArgs) validate() error {
 		return fmt.Errorf("note requires mode watch")
 	}
 	return nil
+}
+
+func (a WaitArgs) waitSeconds() int {
+	if a.MaxWait != nil {
+		return *a.MaxWait
+	}
+	if a.Mode == "collect" {
+		return DefaultWaitSeconds
+	}
+	return 0
 }
 
 // Wait implements wait_agent. A non-nil error is a tool-facing failure.
@@ -163,7 +176,7 @@ func Wait(ctx context.Context, parent string, a WaitArgs, h Host) (core.ToolOutp
 		return render(ctx, list, h, func(int, State) bool { return false }, false), nil
 	}
 	if a.ReturnWhen == "any" || a.FailFast {
-		return waitEarly(ctx, parent, a, list, h), nil
+		return waitEarly(ctx, parent, a, list, h)
 	}
 	return waitAll(ctx, parent, a, list, h), nil
 }
@@ -205,10 +218,11 @@ func registerWatch(ctx context.Context, parent string, a WaitArgs, h Host) (core
 }
 
 func waitAll(ctx context.Context, parent string, a WaitArgs, list []State, h Host) core.ToolOutput {
-	deadline := time.Now().Add(time.Duration(a.MaxWait) * time.Second)
+	maxWait := a.waitSeconds()
+	deadline := time.Now().Add(time.Duration(maxWait) * time.Second)
 	var results waitResults
 	for _, state := range list {
-		if a.MaxWait > 0 {
+		if maxWait > 0 {
 			state = h.Snapshot(ctx, parent, []string{state.ID})[0]
 		}
 		if state.Err == nil && state.Handle != nil && !agentrun.Terminal(state.Record.Status) {
@@ -221,20 +235,36 @@ func waitAll(ctx context.Context, parent string, a WaitArgs, list []State, h Hos
 				state = h.Snapshot(ctx, parent, []string{state.ID})[0]
 			}
 		}
-		results.add(ctx, state, h, true, a.MaxWait > 0)
+		results.add(ctx, state, h, true, maxWait > 0)
 	}
 	return results.output()
 }
 
 // waitEarly watches all local completion channels so a slow first target
 // cannot hide a ready result (any) or a failure (fail_fast).
-func waitEarly(ctx context.Context, parent string, a WaitArgs, list []State, h Host) core.ToolOutput {
-	if a.MaxWait == 0 {
-		return renderEarly(ctx, a, list, h)
+func waitEarly(ctx context.Context, parent string, a WaitArgs, list []State, h Host) (core.ToolOutput, error) {
+	budget := time.Duration(a.waitSeconds()) * time.Second
+	if budget == 0 {
+		return renderEarly(ctx, a, list, h, false), nil
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, time.Duration(a.MaxWait)*time.Second)
+	list, err := awaitEarly(ctx, parent, a, list, h, budget)
+	if err != nil {
+		return core.ToolOutput{}, err
+	}
+	return renderEarly(ctx, a, list, h, true), nil
+}
+
+func awaitEarly(ctx context.Context, parent string, a WaitArgs, list []State, h Host, budget time.Duration) ([]State, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	attachments := make(map[any]any)
+	defer func() {
+		for handle, token := range attachments {
+			if token != nil {
+				h.Detach(handle, token)
+			}
+		}
+	}()
 	for waitCtx.Err() == nil && earlyResult(a, list) < 0 {
 		cases := []reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(waitCtx.Done())}}
 		seen := make(map[<-chan struct{}]bool)
@@ -251,15 +281,15 @@ func waitEarly(ctx context.Context, parent string, a WaitArgs, list []State, h H
 		if len(cases) == 1 {
 			break
 		}
-		reflect.Select(cases)
+		if _, err := core.WithCodeModeWait(ctx, func() (int, error) {
+			chosen, _, _ := reflect.Select(cases)
+			return chosen, nil
+		}); err != nil {
+			return nil, err
+		}
 		list = h.Snapshot(ctx, parent, a.AgentIDs)
 	}
-	for handle, token := range attachments {
-		if token != nil {
-			h.Detach(handle, token)
-		}
-	}
-	return renderEarly(ctx, a, list, h)
+	return list, nil
 }
 
 func earlyResult(a WaitArgs, list []State) int {
@@ -276,14 +306,14 @@ func earlyResult(a WaitArgs, list []State) int {
 	return chosen
 }
 
-func renderEarly(ctx context.Context, a WaitArgs, list []State, h Host) core.ToolOutput {
+func renderEarly(ctx context.Context, a WaitArgs, list []State, h Host, waited bool) core.ToolOutput {
 	chosen := earlyResult(a, list)
 	return render(ctx, list, h, func(i int, state State) bool {
 		if a.ReturnWhen == "any" {
 			return i == chosen
 		}
 		return chosen < 0 || (agentrun.Terminal(state.Record.Status) && state.Record.CollectedAt.IsZero())
-	}, a.MaxWait > 0 && chosen < 0)
+	}, waited && chosen < 0)
 }
 
 func render(ctx context.Context, list []State, h Host, collect func(int, State) bool, observe bool) core.ToolOutput {

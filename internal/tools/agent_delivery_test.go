@@ -132,13 +132,11 @@ func TestAgentNotifyIgnoredOnUntrustedHost(t *testing.T) {
 				t.Fatalf("output=%+v", out)
 			}
 			if tc.accepted {
-				if strings.Contains(result.Notice, "notify_when_done was ignored") || (result.WakePolicy != "eager" && !tc.inline) {
+				if strings.Contains(result.Notice, "notify_when_done was ignored") || (!tc.inline && (result.WakePolicy != "eager" || !strings.Contains(result.Next, "when this child finishes"))) {
 					t.Fatalf("accepted notify receipt = %+v", result)
 				}
-			} else if !tc.inline && !strings.Contains(result.Notice, "wait_agent") {
-				t.Fatalf("ignored notify missing wait_agent notice: %+v", result)
-			} else if tc.inline && strings.Contains(result.Notice, "notify_when_done was ignored") {
-				t.Fatalf("inline child got detached ignore notice: %+v", result)
+			} else if !strings.Contains(result.Notice, "notify_when_done was ignored") || !strings.Contains(result.Next, `"max_wait":240`) {
+				t.Fatalf("ignored notify missing blocking wait hint: %+v", result)
 			}
 			<-child.entered
 			if !tc.inline {

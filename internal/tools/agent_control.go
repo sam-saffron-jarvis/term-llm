@@ -155,18 +155,19 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 	if e != nil {
 		switch record.Status {
 		case "queued":
-			out := agentOutput(record)
+			out := m.output(ctx, record, e)
 			var result SpawnAgentResult
-			_ = json.Unmarshal([]byte(out.Content), &result)
-			result.Next = "agent not started yet; retry continue_agent once running or wait_agent for completion"
-			applyAgentReceiptPolicy(policy, record, &result)
-			out.Content = marshalAgentResult(result)
+			if strings.TrimSpace(a.Instructions) != "" && json.Unmarshal([]byte(out.Content), &result) == nil {
+				result.InterventionDisposition = InterventionUndelivered
+				result.Next = "The agent has not started; your instructions were NOT delivered. Retry the correction with continue_agent once it is running."
+				out.Content = marshalAgentResult(result)
+			}
 			return out
 		case "running", "awaiting_approval":
 			if !policy.CanSteer {
 				return agentControlError(agentRecoveryRestartPolicy)
 			}
-			return t.steer(record, e, a)
+			return t.steer(ctx, record, e, a)
 		}
 	}
 	if policy.Restricted {
@@ -221,7 +222,7 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 	return out
 }
 
-func (t *agentControlTool) steer(record session.AgentRun, e *agentEntry, a agentControlArgs) core.ToolOutput {
+func (t *agentControlTool) steer(ctx context.Context, record session.AgentRun, e *agentEntry, a agentControlArgs) core.ToolOutput {
 	runner := t.steerRunner(e)
 	continuation, ok := runner.(AgentContinuation)
 	if !ok {
@@ -234,7 +235,7 @@ func (t *agentControlTool) steer(record session.AgentRun, e *agentEntry, a agent
 	result := map[string]any{
 		"agent_id": a.AgentID, "status": record.Status, "steering_id": id,
 		"intervention_disposition": disposition, "resumable": false,
-		"next": fmt.Sprintf("wait_agent({\"agent_ids\":[%q]})", a.AgentID),
+		"next": agentwait.RunningNext(ctx, t.spawn.manager.store, record, true),
 	}
 	for key, value := range agentReceiptMetadataMap(record) {
 		result[key] = value

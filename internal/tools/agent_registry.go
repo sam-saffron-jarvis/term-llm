@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
+	"github.com/term-llm/term-llm/internal/tools/agentwait"
 	"github.com/term-llm/term-llm/internal/tools/spawnmodel"
 )
 
@@ -492,9 +493,6 @@ func agentOutput(a session.AgentRun) core.ToolOutput {
 		result.Type = string(ErrExecutionFailed)
 	}
 	switch status {
-	case "queued", "running", "awaiting_approval", "running_elsewhere":
-		result.Resumable = false
-		result.Next = fmt.Sprintf("wait_agent({\"agent_ids\":[%q]})", a.ID)
 	case "completed":
 		result.Resumable = true
 		result.Next = "result is final; use continue_agent only if you have follow-up work"
@@ -509,6 +507,9 @@ func agentOutput(a session.AgentRun) core.ToolOutput {
 func (m *agentManager) output(ctx context.Context, record session.AgentRun, e *agentEntry) core.ToolOutput {
 	out := agentOutput(record)
 	applyReceiptPolicy := func(payload *SpawnAgentResult) {
+		if next := agentwait.RunningNext(ctx, m.store, record, e != nil); next != "" {
+			payload.Next = next
+		}
 		applyAgentReceiptPolicy(agentLifecyclePolicyFor(ctx, m.store, record), record, payload)
 	}
 	if record.Status == "failed" && session.AgentRunResumable(ctx, m.store, record) {

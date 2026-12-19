@@ -53,7 +53,7 @@ func (h *scopedAttachHost) Watch(context.Context, string, WaitArgs) (agentwake.R
 
 func TestWaitAllScopesAttachmentToEachSiblingWait(t *testing.T) {
 	host := &scopedAttachHost{}
-	if _, err := Wait(context.Background(), "parent", WaitArgs{AgentIDs: []string{"a", "b"}, MaxWait: 30}, host); err != nil {
+	if _, err := Wait(context.Background(), "parent", WaitArgs{AgentIDs: []string{"a", "b"}, MaxWait: new(30)}, host); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(host.events, ","); got != "attach:a,wait:a,detach:a,attach:b,wait:b,detach:b" {
@@ -102,9 +102,82 @@ func TestWaitAgentFailFastDoesNotWaitBehindSlowSibling(t *testing.T) {
 		var observed []session.AgentRun
 		ctx := WithObserver(t.Context(), func(run session.AgentRun) { observed = append(observed, run) })
 		started := time.Now()
-		out, err := Wait(ctx, "parent", WaitArgs{AgentIDs: []string{"slow", "failure"}, FailFast: true, MaxWait: 60}, host)
+		out, err := Wait(ctx, "parent", WaitArgs{AgentIDs: []string{"slow", "failure"}, FailFast: true, MaxWait: new(60)}, host)
 		if err != nil || time.Since(started) > 0 || len(observed) != 0 || out.Content != `[{"status_only":true},{}]` {
 			t.Fatalf("fail-fast wait elapsed %v, observed=%v, out=%+v, err=%v", time.Since(started), observed, out, err)
+		}
+	})
+}
+
+type budgetHost struct {
+	scopedAttachHost
+	collected []string
+}
+
+func (h *budgetHost) Snapshot(ctx context.Context, parent string, ids []string) []State {
+	states := h.scopedAttachHost.Snapshot(ctx, parent, ids)
+	for i := range states {
+		if states[i].ID == "ready" {
+			states[i].Record.Status = "completed"
+		}
+	}
+	return states
+}
+
+func (h *budgetHost) Wait(_ context.Context, _ any, budget time.Duration) bool {
+	<-time.After(budget)
+	return false
+}
+
+func (h *budgetHost) Deliver(_ context.Context, record session.AgentRun, _ any) core.ToolOutput {
+	if record.Status == "completed" {
+		h.collected = append(h.collected, record.ID)
+	}
+	return core.TextOutput("{}")
+}
+
+func TestWaitAgentDefaultBudgetAndExplicitZero(t *testing.T) {
+	for _, tc := range []struct {
+		args      string
+		seconds   int
+		collected bool
+	}{
+		{`{"agent_ids":["slow","ready"]}`, 240, true},
+		{`{"agent_ids":["slow","ready"],"max_wait":null}`, 240, true},
+		{`{"agent_ids":["slow","ready"],"max_wait":0}`, 0, true},
+		{`{"agent_ids":["slow","ready"],"mode":"peek"}`, 0, false},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				args, err := DecodeArgs([]byte(tc.args))
+				if err != nil {
+					t.Fatal(err)
+				}
+				host := &budgetHost{}
+				started := time.Now()
+				_, err = Wait(t.Context(), "parent", args, host)
+				if elapsed := time.Since(started); err != nil || elapsed != time.Duration(tc.seconds)*time.Second || (len(host.collected) == 1) != tc.collected {
+					t.Fatalf("wait elapsed %v, collected=%v, err=%v", elapsed, host.collected, err)
+				}
+			})
+		})
+	}
+}
+
+func TestWaitAgentAnyParksCodeModePermit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := &failFastHost{done: make(chan struct{}), slow: make(chan struct{}), ready: make(chan struct{})}
+		var parked, resumed bool
+		ctx := core.ContextWithCodeModeToolPause(t.Context(), func() (func() error, error) {
+			parked = true
+			return func() error { resumed = true; return nil }, nil
+		})
+		// The default budget expires while the child is outstanding. Resuming
+		// under the caller's context (not the expired budget) must succeed.
+		start := time.Now()
+		_, err := Wait(ctx, "parent", WaitArgs{AgentIDs: []string{"slow"}, ReturnWhen: "any"}, host)
+		if err != nil || !parked || !resumed || time.Since(start) != 240*time.Second {
+			t.Fatalf("code-mode any: parked=%v resumed=%v elapsed=%v err=%v", parked, resumed, time.Since(start), err)
 		}
 	})
 }

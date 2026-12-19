@@ -112,7 +112,7 @@ func TestInterruptAgentsForParentStopsOnlyThatParentsChildren(t *testing.T) {
 		if snapshot.Status != "interrupted" || !snapshot.Resumable || !strings.Contains(snapshot.Next, "continue_agent") {
 			t.Fatalf("stopped child = %+v, want resumable interrupted", snapshot)
 		}
-		alive := lifecycleCall(t, wait, other, `{"agent_ids":["`+survivor.AgentID+`"]}`)
+		alive := lifecycleCall(t, wait, other, `{"agent_ids":["`+survivor.AgentID+`"],"max_wait":0}`)
 		if !strings.Contains(alive.Content, `"status":"running"`) {
 			t.Fatalf("other parent's child = %s, want running", alive.Content)
 		}

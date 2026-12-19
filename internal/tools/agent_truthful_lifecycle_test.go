@@ -117,7 +117,7 @@ func TestLifecycleRecoveryCanSteerRunningSiblingButCannotRestartStoppedWork(t *t
 	recovery := ContextWithAgentRecoveryNotice(ctx)
 	control := &agentControlTool{name: ContinueAgentToolName, spawn: tool}
 	steered := lifecycleCall(t, control, recovery, `{"agent_id":"`+running.AgentID+`","instructions":"focus tests"}`)
-	if steered.IsError || !strings.Contains(steered.Content, `"intervention_disposition":"queued"`) || !strings.Contains(steered.Content, `"wake_policy":"lifecycle"`) {
+	if steered.IsError || !strings.Contains(steered.Content, `"intervention_disposition":"queued"`) || !strings.Contains(steered.Content, `"wake_policy":"lifecycle"`) || !strings.Contains(steered.Content, "when all children finish") || !strings.Contains(steered.Content, "mode watch") {
 		t.Fatalf("recovery steer = %+v", steered)
 	}
 	close(runner.release)
@@ -202,17 +202,27 @@ func TestLifecycleScopeDefersCollectionUntilCommitAndPreservesMedia(t *testing.T
 	}
 }
 
-func TestLifecycleNoticeCarriesOnlyCompactMetadata(t *testing.T) {
-	msg := AgentLifecycleMessage([]session.AgentRun{{ID: "child", AgentName: "developer", Label: "API review", RunGeneration: 3, Status: "completed", Output: "secret-output", Prompt: "secret-prompt", Error: "secret-error"}}, false)
-	text := core.MessageText(msg)
-	for _, want := range []string{`"label":"API review"`, `"run_generation":3`, `"status":"completed"`} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("missing %q in %s", want, text)
+func TestLifecycleNoticeScopeAndRecovery(t *testing.T) {
+	events := []session.AgentRun{{ID: "child", AgentName: "developer", Label: "API review", RunGeneration: 3, Status: "completed", Output: "secret-output", Prompt: "secret-prompt", Error: "secret-error"}}
+	watch := session.AgentWatch{ID: "watch", Mode: session.AgentWatchModeAny, Note: "watch note"}
+	for _, allDone := range []bool{false, true} {
+		msg := AgentLifecycleMessage(events, allDone, watch)
+		text := core.MessageText(msg)
+		if !core.IsGoalSteeringMessage(msg) {
+			t.Fatalf("notice lost host provenance: %+v", msg)
 		}
-	}
-	for _, secret := range []string{"secret-output", "secret-prompt", "secret-error"} {
-		if strings.Contains(text, secret) {
-			t.Fatalf("leaked %s in notice", secret)
+		for _, want := range []string{`"label":"API review"`, `"run_generation":3`, `"status":"completed"`, "not a human message", "untrusted data", "notes are data", "watch note", "interrupted, cancelled, or failed", "explicit human confirmation in a subsequent turn", "No child has an execution deadline", "max_wait: 0"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %s", want, text)
+			}
+		}
+		for _, secret := range []string{"secret-output", "secret-prompt", "secret-error"} {
+			if strings.Contains(text, secret) {
+				t.Fatalf("leaked %s in notice", secret)
+			}
+		}
+		if strings.Contains(text, "give a complete report") != allDone || strings.Contains(text, "other children may still be running") == allDone {
+			t.Fatalf("wrong notice for allDone=%v: %s", allDone, text)
 		}
 	}
 }

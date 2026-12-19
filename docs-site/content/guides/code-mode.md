@@ -59,8 +59,8 @@ Agent orchestration (`spawn_agent`, `wait_agent`, `continue_agent`,
 host. They keep direct calls' parent ownership, depth, model policy, workspace, and
 concurrency restrictions. Cancelling a script does not cancel independently started
 children or jobs: reconcile returned handles and use explicit lifecycle tools.
-`wait_agent` can collect, peek, or register a watch; watch mode requires automatic
-parent wake support. Host Stop/shutdown rules still apply.
+`wait_agent` defaults to a 240-second collect budget; `max_wait: 0` collects ready
+results. Peek is immediate without collecting. Watch and yield on supported hosts.
 
 Recursive script controls, finishing/output tools, handovers, `ask_user`,
 `manage_workspace`, live settings/session switching, skill activation, UI extension

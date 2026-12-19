@@ -224,6 +224,7 @@ func TestAgentLifecycleDetachQueueCancelResume(t *testing.T) {
 	runner := &lifecycleRunner{entered: make(chan string, 2), release: make(chan struct{})}
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300}, 0)
 	spawn.SetRunner(runner)
+	t.Cleanup(func() { _ = spawn.Shutdown(context.Background()) })
 	ctx := core.ContextWithSessionID(context.Background(), "parent-one")
 	first := lifecycleResult(t, lifecycleCall(t, spawn, ctx, `{"agent_name":"developer","prompt":"work","wait":0}`))
 	if first.AgentID == "" || (first.Status != "queued" && first.Status != "running") {
@@ -234,9 +235,24 @@ func TestAgentLifecycleDetachQueueCancelResume(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("first never started")
 	}
-	second := lifecycleResult(t, lifecycleCall(t, spawn, ctx, `{"agent_name":"developer","prompt":"another","wait":0}`))
+	second := lifecycleResult(t, lifecycleCall(t, spawn, ctx, `{"agent_name":"developer","prompt":"another","label":"queued child","wait":0}`))
 	if second.Status != "queued" {
 		t.Fatalf("second spawn = %+v", second)
+	}
+	steer := &agentControlTool{name: ContinueAgentToolName, spawn: spawn}
+	plain := lifecycleResult(t, lifecycleCall(t, steer, ctx, `{"agent_id":"`+second.AgentID+`"}`))
+	if plain.Status != "queued" || plain.InterventionDisposition != "" || plain.Next != second.Next {
+		t.Fatalf("queued continuation without correction = %+v", plain)
+	}
+	correction := lifecycleCall(t, steer, ctx, `{"agent_id":"`+second.AgentID+`","instructions":"private correction"}`)
+	queued := lifecycleResult(t, correction)
+	if correction.IsError || queued.Status != "queued" || queued.InterventionDisposition != InterventionUndelivered || queued.Resumable ||
+		queued.AgentID != second.AgentID || queued.SessionID != second.SessionID || queued.Label != second.Label || queued.RunGeneration != second.RunGeneration || queued.WakePolicy != second.WakePolicy {
+		t.Fatalf("queued correction = %+v", queued)
+	}
+	if !strings.Contains(queued.Next, "has not started") || !strings.Contains(queued.Next, "NOT delivered") || !strings.Contains(queued.Next, "once it is running") ||
+		strings.Contains(correction.Content, "private correction") || strings.Contains(queued.Next, "wait_agent") {
+		t.Fatalf("queued correction hint = %q", queued.Next)
 	}
 	cancelTool := &agentControlTool{name: CancelAgentToolName, spawn: spawn}
 	cancelled := lifecycleResult(t, lifecycleCall(t, cancelTool, ctx, `{"agent_id":"`+second.AgentID+`"}`))
@@ -244,14 +260,13 @@ func TestAgentLifecycleDetachQueueCancelResume(t *testing.T) {
 		t.Fatalf("queued cancel = %+v", cancelled)
 	}
 	runner.mu.Lock()
-	calls := runner.calls
+	calls, steered := runner.calls, runner.steered
 	runner.mu.Unlock()
-	if calls != 1 {
-		t.Fatalf("queued agent ran (%d calls)", calls)
+	if calls != 1 || steered != "" {
+		t.Fatalf("queued agent ran or received a correction (calls=%d, steered=%q)", calls, steered)
 	}
-	steer := &agentControlTool{name: ContinueAgentToolName, spawn: spawn}
 	output := lifecycleCall(t, steer, ctx, `{"agent_id":"`+first.AgentID+`","instructions":"focus on tests"}`)
-	if !strings.Contains(output.Content, `"intervention_disposition":"queued"`) || !strings.Contains(output.Content, `"resumable":false`) || !strings.Contains(output.Content, `"next":"wait_agent(`) {
+	if !strings.Contains(output.Content, `"intervention_disposition":"queued"`) || !strings.Contains(output.Content, `"resumable":false`) || !strings.Contains(output.Content, `\"max_wait\":240`) {
 		t.Fatalf("steering = %s", output.Content)
 	}
 	runner.mu.Lock()

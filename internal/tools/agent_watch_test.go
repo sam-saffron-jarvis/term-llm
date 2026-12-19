@@ -63,7 +63,7 @@ func TestWaitAgentWatchRegistersExactWatchAndReportsReadiness(t *testing.T) {
 	tool := newWatchTool(t, store)
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: tool}
 	parentCtx := core.ContextWithSessionID(ctx, "parent")
-	args := `{"agent_ids":["child-a","child-b"],"mode":"watch","return_when":"any","note":"  keep this  "}`
+	args := `{"agent_ids":["child-a","child-b"],"mode":"watch","return_when":"any","max_wait":null,"note":"  keep this  "}`
 	if out := lifecycleCall(t, wait, parentCtx, args); !out.IsError || !strings.Contains(out.Content, "automatic parent wake") {
 		t.Fatalf("unsupported host watch = %+v", out)
 	}

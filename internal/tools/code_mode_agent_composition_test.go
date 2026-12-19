@@ -71,9 +71,9 @@ const ids = replies.map(r => {
   if (!child.agent_id) throw Error(r.text);
   return child.agent_id;
 });
-const peek = await tools.wait_agent({agent_ids:ids,mode:'peek'});
+const peek = await tools.wait_agent({agent_ids:ids,mode:'peek',max_wait:null});
 if (peek.isError || peek.timedOut || JSON.parse(peek.text).some(c => !c.status_only || c.output)) throw Error(peek.text);
-const result = await tools.wait_agent({agent_ids:ids,max_wait:5});
+const result = await tools.wait_agent({agent_ids:ids});
 if (result.isError || result.timedOut) throw Error(result.text);
 const children = JSON.parse(result.text);
 if (children.length !== 2 || children.some(c => c.status !== 'completed')) throw Error(result.text);

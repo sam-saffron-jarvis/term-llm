@@ -326,7 +326,7 @@ func (t *SpawnAgentTool) Spec() core.ToolSpec {
 Guidelines:
 - Spawn multiple agents concurrently for independent analysis tasks
 - Each agent runs with its own context and tools
-- If the wait budget expires the child keeps running; use wait_agent, continue_agent, cancel_agent, or list_agents
+- The wait budget never limits execution. If the child is still working, follow its next hint. Keep doing non-overlapping work, yield for a supported wake, or block with wait_agent. Do not sleep, poll, or spawn a duplicate.
 - Use descriptive prompts that give the agent clear objectives
 - Only set model when the user explicitly asks for a specific model/provider, and use exact provider:model format`,
 		Schema: map[string]any{
@@ -347,7 +347,7 @@ Guidelines:
 					"maximum":     3600,
 				},
 				"wait":             map[string]any{"type": "integer", "description": "Seconds to wait before detaching; 0 returns immediately (default 300)", "minimum": 0, "maximum": 3600},
-				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent agent loop eagerly when this child finishes on supported interactive hosts (web and terminal chat); ignored elsewhere"},
+				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent eagerly on supported web and terminal-chat hosts, even while siblings run. Persists across continuation; ignored on other hosts."},
 				"cwd":              map[string]any{"type": "string", "description": "Optional existing child working directory; relative paths resolve against the parent's current working directory. Access still requires normal workspace approval."},
 				"label":            map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Optional short presentation label shown on lifecycle receipts and metadata notices; never identity or an instruction."},
 				"model": map[string]any{
@@ -577,7 +577,7 @@ func withIgnoredNotifyNotice(out core.ToolOutput, detached bool) core.ToolOutput
 	if !detached || json.Unmarshal([]byte(out.Content), &result) != nil {
 		return out
 	}
-	result.Notice = "notify_when_done was ignored; use wait_agent if you need this result"
+	result.Notice = "notify_when_done was ignored on this host"
 	out.Content = marshalAgentResult(result)
 	return out
 }
