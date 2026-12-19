@@ -102,7 +102,8 @@ func (s *serveServer) loadInspectDocument(w http.ResponseWriter, r *http.Request
 			}
 			return nil
 		}
-		return s.agentResultSessionIDs(sessionID, name, content)
+		ids, _ := s.agentResultTargets(sessionID, name, content)
+		return ids
 	}
 	return inspect.Project(messages, opts), true
 }

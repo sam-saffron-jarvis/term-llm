@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
+	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -93,6 +94,27 @@ func childSpawnProvenanceForParent(ctx context.Context, store session.Store, par
 	return provenance
 }
 
+// childAssignmentsForParent reads every delegated run of one parent in a
+// single batched query; the parent filter is the authorization boundary.
+func childAssignmentsForParent(ctx context.Context, store session.Store, parentID string) map[string]session.AgentRun {
+	runs := session.AsAgentRunStore(store)
+	if runs == nil {
+		return nil
+	}
+	list, err := runs.ListAgentRuns(ctx, parentID)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]session.AgentRun, len(list))
+	for _, run := range list {
+		if run.ParentSessionID == parentID {
+			run.Label = formatutil.NormalizeDisplayLabel(run.Label)
+			out[run.ID] = run
+		}
+	}
+	return out
+}
+
 // delegatedChildKind reads the one durable marker that separates the two child
 // kinds. buildChildExecutionRequest names a skill run "/skill @agent: …" and a
 // spawned subagent "@agent: …"; Session.IsSubagent is set in memory but has no
@@ -156,6 +178,7 @@ func (s *serveServer) projectSessionChildren(ctx context.Context, parentID strin
 	if err != nil {
 		return childProjection{}, fmt.Errorf("list child sessions: %w", err)
 	}
+	assignments := childAssignmentsForParent(ctx, s.store, parentID)
 	sort.SliceStable(children, func(i, j int) bool {
 		if children[i].UpdatedAt.Equal(children[j].UpdatedAt) {
 			return children[i].ID < children[j].ID
@@ -187,6 +210,9 @@ func (s *serveServer) projectSessionChildren(ctx context.Context, parentID strin
 		}
 		item.CostUSD, item.CostPartial = aggregateCost(child.Model, item.WebSessionMetrics)
 		terminal := child.Status == session.StatusComplete || child.Status == session.StatusError || child.Status == session.StatusInterrupted
+		if run, ok := assignments[child.ID]; ok {
+			item.Label, item.Handle = run.Label, run.Handle
+		}
 		if spawn, ok := spawnProvenance[child.ID]; ok {
 			item.ParentSpawnItemID = spawn.ItemID
 			item.ParentSpawnCallID = spawn.CallID

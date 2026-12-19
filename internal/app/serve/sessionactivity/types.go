@@ -41,8 +41,13 @@ type ChildRunProjection struct {
 	Title             string `json:"title"`
 	// Kind separates a spawned subagent from an isolated skill run. Both are
 	// children of the same parent, and the UI must not call one the other.
-	Kind        string                `json:"kind,omitempty"`
-	Agent       string                `json:"agent,omitempty"`
+	Kind  string `json:"kind,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	// Label is the current assignment and Handle the compact address of a
+	// delegated run, both from the parent's own run records. Neither is
+	// identity; links and lookups use SessionID.
+	Label       string                `json:"label,omitempty"`
+	Handle      string                `json:"handle,omitempty"`
 	TaskSummary string                `json:"task_summary,omitempty"`
 	State       session.SessionStatus `json:"state"`
 	Attention   bool                  `json:"attention"`
