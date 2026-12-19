@@ -63,6 +63,7 @@ type agentEntry struct {
 	wake                func(string)
 	manager             *agentManager
 	terminalUnsaved     bool
+	label               agentpolicy.LabelSync // pending label write; guarded separately
 }
 
 type agentManager struct {
@@ -105,13 +106,8 @@ func (m *agentManager) save(record session.AgentRun) bool {
 	return true
 }
 
-func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun) (*agentEntry, error) {
-	return m.launch(ctx, name, prompt, requestedModel, callID, cb, external, runner, depth, resume, instructions, existing, nil)
-}
-
-// launch starts a generation. A non-nil label is the assignment for the new
-// generation; existing stays the admission-rollback state.
-func (m *agentManager) launch(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun, label *string) (*agentEntry, error) {
+// start launches a generation; a non-nil label replaces existing's assignment.
+func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun, label *string) (*agentEntry, error) {
 	id := existing.ID
 	if id == "" {
 		id = session.NewID()
@@ -262,8 +258,7 @@ func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgent
 	e.record.Status = "running"
 	e.record.Started = true
 	e.record.UpdatedAt = time.Now()
-	record := e.record
-	record.Media = append([]core.MediaArtifact(nil), e.media...)
+	record := e.snapshotLocked()
 	m.mu.Unlock()
 	m.save(record)
 	cb := func(eventCallID string, event SubagentEvent) {
@@ -283,8 +278,7 @@ func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgent
 		if attachment != nil && attachment.callback != nil {
 			attachment.inFlight.Add(1)
 		}
-		record := e.record
-		record.Media = append([]core.MediaArtifact(nil), e.media...)
+		record := e.snapshotLocked()
 		m.mu.Unlock()
 		if attachment != nil && attachment.callback != nil {
 			func() {
@@ -328,12 +322,10 @@ func (m *agentManager) finish(e *agentEntry, result SpawnAgentRunResult, err err
 		// than making a transient admission failure terminal.
 		e.record = *e.prior
 		e.record.RunGeneration++ // rollback admission on the new durable generation
+		e.label.MarkDirty()      // the launch already wrote this generation's label
 		record := e.record
 		m.mu.Unlock()
-		saved := m.save(record)
-		if saved {
-			agentpolicy.PersistLabel(m.store, record) // the launch already wrote this generation's label
-		}
+		saved := m.save(record) && m.flushLabel(e)
 		m.mu.Lock()
 		e.terminalUnsaved = m.store != nil && !saved
 		m.mu.Unlock()
@@ -366,10 +358,9 @@ func (m *agentManager) finish(e *agentEntry, result SpawnAgentRunResult, err err
 		e.record.Error = err.Error()
 	}
 	e.record.UpdatedAt = time.Now()
-	record := e.record
-	record.Media = append([]core.MediaArtifact(nil), e.media...)
+	record := e.snapshotLocked()
 	m.mu.Unlock()
-	saved := m.save(record)
+	saved := m.save(record) && m.flushLabel(e)
 	m.mu.Lock()
 	e.terminalUnsaved = m.store != nil && !saved
 	m.mu.Unlock()
@@ -389,9 +380,8 @@ func lookupAgentRun(ctx context.Context, store session.AgentRunStore, owner, id,
 	var record session.AgentRun
 	if e != nil {
 		e.manager.mu.Lock()
-		record = e.record
+		record = e.snapshotLocked()
 		record.CurrentTool = e.currentTool
-		record.Media = append([]core.MediaArtifact(nil), e.media...)
 		e.manager.mu.Unlock()
 	}
 	if e == nil && store != nil {
@@ -435,9 +425,8 @@ func (m *agentManager) snapshot(ctx context.Context, parent string) ([]session.A
 	processAgentEntries.Range(func(_, value any) bool {
 		e := value.(*agentEntry)
 		e.manager.mu.Lock()
-		record := e.record
+		record := e.snapshotLocked()
 		record.CurrentTool = e.currentTool
-		record.Media = append([]core.MediaArtifact(nil), e.media...)
 		e.manager.mu.Unlock()
 		if record.ParentSessionID == parent && !seen[record.ID] {
 			runs = append(runs, record)

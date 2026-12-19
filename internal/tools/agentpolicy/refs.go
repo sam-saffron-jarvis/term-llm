@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/formatutil"
@@ -105,19 +107,43 @@ func ReserveHandle(store session.AgentRunStore, record session.AgentRun) (handle
 	return handle, true
 }
 
-// PersistLabel writes the label of record's exact generation, which an
-// ordinary upsert of an existing generation deliberately preserves.
-func PersistLabel(store session.AgentRunStore, record session.AgentRun) bool {
-	labels, ok := store.(session.AgentRunLabelStore)
+// LabelSync serializes one child's label writes. An ordinary upsert of an
+// existing generation deliberately preserves the stored label, so a changed
+// label stays dirty until a write of the latest snapshot succeeds. The zero
+// value is clean.
+type LabelSync struct {
+	mu    sync.Mutex
+	dirty atomic.Bool
+}
+
+// MarkDirty records that the in-memory label must be written.
+func (l *LabelSync) MarkDirty() { l.dirty.Store(true) }
+
+// Flush writes the latest snapshot's label when dirty and reports whether
+// nothing remains unsaved. Stores without label writes take the full latest
+// row through save. A failed write stays dirty for the next flush.
+func (l *LabelSync) Flush(store session.AgentRunStore, snapshot func() session.AgentRun, save func(session.AgentRun) bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.dirty.Swap(false) {
+		return true
+	}
+	record := snapshot()
+	ok := false
+	if labels, supported := store.(session.AgentRunLabelStore); supported {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := labels.SetAgentRunLabel(ctx, record.ID, record.RunGeneration, record.Label)
+		cancel()
+		if ok = err == nil; !ok {
+			runtimeoutput.Logf("agent run %s label persistence failed: %v", record.ID, err)
+		}
+	} else {
+		ok = save(record)
+	}
 	if !ok {
-		return false
+		l.dirty.Store(true)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := labels.SetAgentRunLabel(ctx, record.ID, record.RunGeneration, record.Label); err != nil {
-		runtimeoutput.Logf("agent run %s label persistence failed: %v", record.ID, err)
-	}
-	return true
+	return ok
 }
 
 // NormalizedLabel keeps omission/null (nil) distinct from a clear (""). The

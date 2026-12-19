@@ -21,11 +21,13 @@ func deliveryHooks() agentdelivery.Hooks {
 			processAgentEntries.Range(func(_, value any) bool {
 				e := value.(*agentEntry)
 				e.manager.mu.Lock()
-				record := e.record
-				record.Media = append([]core.MediaArtifact(nil), e.media...)
+				record := e.snapshotLocked()
 				entry := agentdelivery.LocalEntry{Record: record, Dirty: e.terminalUnsaved, Store: e.manager.store}
 				manager, id, generation := e.manager, record.ID, record.RunGeneration
 				entry.ClearDirty = func() {
+					if !manager.flushLabel(e) {
+						return // the row is saved but a changed label is not
+					}
 					manager.mu.Lock()
 					if e.record.ID == id && e.record.RunGeneration == generation {
 						e.terminalUnsaved = false

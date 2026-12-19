@@ -461,7 +461,7 @@ func (t *SpawnAgentTool) Execute(ctx context.Context, args json.RawMessage) (cor
 		emitExecutionSubagentEvent(executionCallback, callID, eventCallID, event)
 	}
 	initial := session.AgentRun{Label: label, Model: strings.TrimSpace(t.config.AgentModels[a.AgentName]), BaseDir: baseDir, NotifyWhenDone: a.NotifyWhenDone && !ignoreNotify, NotifyOrigin: origin}
-	entry, startErr := t.manager.start(ctx, a.AgentName, a.Prompt, requestedModel, callID, cb, t.GetEventCallback(), runner, currentDepth+1, false, "", initial)
+	entry, startErr := t.manager.start(ctx, a.AgentName, a.Prompt, requestedModel, callID, cb, t.GetEventCallback(), runner, currentDepth+1, false, "", initial, nil)
 	if startErr != nil {
 		return spawnAgentErrorOutput(t.formatError(ErrExecutionFailed, startErr.Error()), false), nil
 	}

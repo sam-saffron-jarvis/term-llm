@@ -53,6 +53,7 @@ func (r *handleRunner) lastAck() func() {
 }
 
 type handleFixture struct {
+	dbPath string
 	parent string
 	store  *session.SQLiteStore
 	runner *handleRunner
@@ -63,7 +64,8 @@ type handleFixture struct {
 
 func newHandleFixture(t *testing.T, parallel int) *handleFixture {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
+	dbPath := filepath.Join(t.TempDir(), "sessions.db")
+	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +79,7 @@ func newHandleFixture(t *testing.T, parallel int) *handleFixture {
 	runner := &handleRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 8), release: make(chan struct{})}, store: store}
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: parallel, MaxDepth: 2, DefaultTimeout: 300}, 0)
 	spawn.SetRunner(runner)
-	f := &handleFixture{parent: parent, store: store, runner: runner, spawn: spawn, ctx: ContextWithAgentWatchHost(core.ContextWithSessionID(context.Background(), parent)), tools: map[string]core.Tool{SpawnAgentToolName: spawn}}
+	f := &handleFixture{dbPath: dbPath, parent: parent, store: store, runner: runner, spawn: spawn, ctx: ContextWithAgentWatchHost(core.ContextWithSessionID(context.Background(), parent)), tools: map[string]core.Tool{SpawnAgentToolName: spawn}}
 	for _, name := range []string{WaitAgentToolName, ContinueAgentToolName, CancelAgentToolName, ListAgentsToolName} {
 		f.tools[name] = &agentControlTool{name: name, spawn: spawn}
 	}
