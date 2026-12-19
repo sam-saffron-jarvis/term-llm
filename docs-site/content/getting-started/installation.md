@@ -78,9 +78,15 @@ published SHA-256 checksum before installing `term-llm.exe`. Older releases may
 not include Windows builds.
 
 Windows supports `ask`, `exec`, `chat`, tools, sessions, and `serve web`/`serve api`.
-An explicit `SHELL` overrides automatic selection; otherwise it uses PowerShell 7,
-Windows PowerShell, then `COMSPEC`. Bash syntax is not automatically portable.
 Service installation and Windows ARM64 are unsupported.
+
+The shell tool honors an explicit `SHELL`; otherwise it tries PowerShell 7,
+Windows PowerShell, then `COMSPEC` (or `cmd.exe` if `COMSPEC` is unset).
+
+`term-llm exec` uses `SHELL` to choose the syntax for suggestions and defaults
+to Bash if `SHELL` is unset, even with `--print-only`. That flag skips running
+the suggestion. If `exec` runs the suggestion itself, it invokes the selected
+shell with `-c`.
 
 ```powershell
 irm https://raw.githubusercontent.com/term-llm/term-llm/main/install.ps1 | iex
