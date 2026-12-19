@@ -8,8 +8,6 @@ export type AgentCatalogEntry = { "name": string; "description"?: string; "sourc
 
 export type AgentCatalogResponse = { "agents": (AgentCatalogEntry)[] | null; "selectable"?: (string)[] | null; "approval_actions"?: Record<string, boolean>; };
 
-export type AgentTargetEntry = { "agent_id": string; "handle"?: string; "label"?: string; "agent_name"?: string; "run_generation"?: number; "intervention_disposition"?: string; };
-
 export type ChildRunProjection = SessionActivityMetrics & { "active"?: SessionActivityActiveTime; "model"?: string; "session_id": string; "parent_session_id": string; "parent_spawn_item_id"?: number; "parent_spawn_call_id"?: string; "title": string; "kind"?: string; "agent"?: string; "label"?: string; "handle"?: string; "task_summary"?: string; "state": SessionSessionStatus; "attention": boolean; "response_id"?: string; "run_epoch"?: number; "live"?: boolean; "steerable"?: boolean; "child_run_id"?: string; "pending_asks"?: number; "revision": number; "started_at"?: number; "ended_at"?: number; "approximate_times"?: boolean; "cost_usd"?: number; "cost_partial"?: boolean; };
 
 export type CreateWebSessionRequest = { "provider"?: string; "model"?: string; "reasoning_effort"?: string; "reasoning_mode"?: string; "agent"?: string; "project_id"?: string; "worktree_dir"?: string; "no_project"?: boolean; "use_default_workspace"?: boolean; };
@@ -82,7 +80,7 @@ export type SessionInterruptRequest = { "message": string; "content": unknown; "
 
 export type SessionMessageEntry = { "author"?: SessionAuthor; "id": number; "sequence": number; "role": string; "parts": (SessionMessagePartEntry)[] | null; "created_at": number; "compaction_tail"?: boolean; "client_message_id"?: string; "response_id"?: string; "assistant_segment_ordinal"?: number; "segment_start_sequence"?: number; "segment_end_sequence"?: number; };
 
-export type SessionMessagePartEntry = { "child_calls"?: (CoreCodeModeCallOutcome)[]; "reasoning_kind"?: string; "reasoning_title"?: string; "created_at"?: number; "type": string; "text"?: string; "skill_activation"?: CoreSkillActivationProvenance; "path_note"?: CorePathNoteProvenance; "job_notification"?: CoreJobNotificationProvenance; "diff_comment"?: CoreDiffComment; "model_swap"?: CoreModelSwapMarker; "tool_name"?: string; "tool_info"?: string; "tool_arguments"?: string; "tool_call_id"?: string; "tool_status"?: string; "ask_user_summary"?: string; "image_url"?: string; "images"?: (string)[]; "media"?: (WebMediaEntry)[]; "tool_error"?: boolean; "guardian_reviews"?: (CoreGuardianReview)[]; "spawn_agent"?: ToolsSpawnAgentResult; "spawn_agent_tool_calls"?: number; "agent_session_ids"?: (string)[]; "agent_targets"?: (AgentTargetEntry)[]; "mime_type"?: string; "file_url"?: string; "size_bytes"?: number; "kind"?: string; "width"?: number; "height"?: number; "content_parts"?: (Record<string, unknown> | null)[]; "parent_tool_call_id"?: string; };
+export type SessionMessagePartEntry = { "child_calls"?: (CoreCodeModeCallOutcome)[]; "reasoning_kind"?: string; "reasoning_title"?: string; "created_at"?: number; "type": string; "text"?: string; "skill_activation"?: CoreSkillActivationProvenance; "path_note"?: CorePathNoteProvenance; "job_notification"?: CoreJobNotificationProvenance; "diff_comment"?: CoreDiffComment; "model_swap"?: CoreModelSwapMarker; "tool_name"?: string; "tool_info"?: string; "tool_arguments"?: string; "tool_call_id"?: string; "tool_status"?: string; "ask_user_summary"?: string; "image_url"?: string; "images"?: (string)[]; "media"?: (WebMediaEntry)[]; "tool_error"?: boolean; "guardian_reviews"?: (CoreGuardianReview)[]; "spawn_agent"?: ToolsSpawnAgentResult; "spawn_agent_tool_calls"?: number; "agent_session_ids"?: (string)[]; "agent_targets"?: (SessionactivityAgentTarget)[]; "mime_type"?: string; "file_url"?: string; "size_bytes"?: number; "kind"?: string; "width"?: number; "height"?: number; "content_parts"?: (Record<string, unknown> | null)[]; "parent_tool_call_id"?: string; };
 
 export type SessionMessagesResponse = { "lastResponseId"?: string; "messages": (SessionMessageEntry)[] | null; "has_more": boolean; "next_offset"?: number; "next_before_seq"?: number; "compaction_seq"?: number; "compaction_count"?: number; };
 
@@ -115,6 +113,8 @@ export type JobsRunStatus = string;
 export type JobsRunnerType = string;
 
 export type JobsTriggerType = string;
+
+export type SessionactivityAgentTarget = { "agent_id": string; "handle"?: string; "label"?: string; "agent_name"?: string; "run_generation"?: number; "intervention_disposition"?: string; };
 
 export type WirePathNotesCancellation = { "cancelled": boolean; "note_saved": boolean; "status"?: WirePathNotesStatus; };
 
@@ -166,4 +166,6 @@ export type ShareProviderID = string;
 
 export type ShareVisibility = string;
 
-export type ToolsSpawnAgentResult = { "agent_name": string; "output"?: string; "error"?: string; "type"?: string; "duration_ms"?: number; "session_id"?: string; "agent_id"?: string; "handle"?: string; "label"?: string; "run_generation"?: number; "configured_model"?: string; "cwd"?: string; "turns_granted"?: number; "wake_policy"?: string; "status"?: string; "resumable": boolean; "next"?: string; "notice"?: string; "turns_used"?: number; "last_activity"?: string; "current_tool"?: string; "interventions"?: (string)[]; "intervention_disposition"?: string; "cancelled_by_user"?: boolean; };
+export type ToolsSpawnAgentResult = AgentdtoSpawnAgentResult;
+
+export type AgentdtoSpawnAgentResult = { "agent_name": string; "output"?: string; "error"?: string; "type"?: string; "duration_ms"?: number; "session_id"?: string; "agent_id"?: string; "handle"?: string; "label"?: string; "run_generation"?: number; "configured_model"?: string; "cwd"?: string; "turns_granted"?: number; "wake_policy"?: string; "status"?: string; "resumable": boolean; "next"?: string; "notice"?: string; "turns_used"?: number; "last_activity"?: string; "current_tool"?: string; "interventions"?: (string)[]; "intervention_disposition"?: string; "cancelled_by_user"?: boolean; };

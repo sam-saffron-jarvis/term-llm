@@ -25,37 +25,7 @@ import (
 type SpawnAgentArgs = agentdto.SpawnAgentArgs
 
 // SpawnAgentResult is the result returned by spawn_agent.
-type SpawnAgentResult struct {
-	AgentName       string    `json:"agent_name"`
-	Output          string    `json:"output,omitempty"`
-	Error           string    `json:"error,omitempty"`
-	Type            string    `json:"type,omitempty"` // Error type for structured handling
-	Duration        int64     `json:"duration_ms,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"` // Child session ID for inspector integration
-	AgentID         string    `json:"agent_id,omitempty"`
-	Handle          string    `json:"handle,omitempty"` // Compact address in the parent's namespace; never a canonical ID
-	Label           string    `json:"label,omitempty"`
-	RunGeneration   int64     `json:"run_generation,omitempty"`
-	ConfiguredModel string    `json:"configured_model,omitempty"` // Configured override only; never a fabricated effective model
-	CWD             string    `json:"cwd,omitempty"`
-	TurnsGranted    int       `json:"turns_granted,omitempty"`
-	WakePolicy      string    `json:"wake_policy,omitempty"`
-	Status          string    `json:"status,omitempty"`
-	Resumable       bool      `json:"resumable"`
-	Next            string    `json:"next,omitempty"`
-	Notice          string    `json:"notice,omitempty"` // Ignored-argument guidance
-	TurnsUsed       int       `json:"turns_used,omitempty"`
-	LastActivity    time.Time `json:"last_activity,omitempty"`
-	CurrentTool     string    `json:"current_tool,omitempty"`
-	// Interventions records corrections a human made to this delegated run while
-	// it was executing. They are local corrections inside the assignment this
-	// call already made; they never redefine the assignment itself.
-	Interventions []string `json:"interventions,omitempty"`
-	// InterventionDisposition is queued, consumed, undelivered, or mixed.
-	InterventionDisposition string `json:"intervention_disposition,omitempty"`
-	// CancelledByUser separates a human stop from an execution failure.
-	CancelledByUser bool `json:"cancelled_by_user,omitempty"`
-}
+type SpawnAgentResult = agentdto.SpawnAgentResult
 
 // ParseSpawnAgentResult decodes the durable JSON contract returned by
 // spawn_agent. Callers should use the matching tool call/result identity to
@@ -67,19 +37,12 @@ func ParseSpawnAgentResult(content string) (SpawnAgentResult, error) {
 	})
 }
 
-// Interventions carry a delivery disposition because queue acceptance is not
-// proof of consumption. A child can finish, fail, or be cancelled between the
-// moment a correction is accepted and the moment the agent could act on it.
+// Intervention dispositions; see agentdto.
 const (
-	// InterventionQueued means accepted by the child engine but not yet observed
-	// entering the conversation.
-	InterventionQueued = "queued"
-	// InterventionConsumed means the child engine committed it into the run.
-	InterventionConsumed = "consumed"
-	// InterventionUndelivered means the run ended before the child could act.
-	InterventionUndelivered = "undelivered"
-	// InterventionMixed means some corrections were consumed and some were not.
-	InterventionMixed = "mixed"
+	InterventionQueued      = agentdto.InterventionQueued
+	InterventionConsumed    = agentdto.InterventionConsumed
+	InterventionUndelivered = agentdto.InterventionUndelivered
+	InterventionMixed       = agentdto.InterventionMixed
 )
 
 // SubagentEventType identifies the type of subagent event.
@@ -319,49 +282,7 @@ func (t *SpawnAgentTool) GetEventCallback() SubagentEventCallback {
 }
 
 // Spec returns the tool specification.
-func (t *SpawnAgentTool) Spec() core.ToolSpec {
-	return core.ToolSpec{
-		Name: SpawnAgentToolName,
-		Description: `Spawn a sub-agent to handle a specific task autonomously. Use this to delegate work to specialized agents that can run in parallel.
-
-Guidelines:
-- Spawn multiple agents concurrently for independent analysis tasks
-- Each agent runs with its own context and tools
-- The wait budget never limits execution. If the child is still working, follow its next hint. Keep doing non-overlapping work, yield for a supported wake, or block with wait_agent. Do not sleep, poll, or spawn a duplicate.
-- Use descriptive prompts that give the agent clear objectives
-- Only set model when the user explicitly asks for a specific model/provider, and use exact provider:model format`,
-		Schema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"agent_name": map[string]any{
-					"type":        "string",
-					"description": "Name of the agent to spawn (e.g., 'developer', 'codebase', 'web-researcher'). Use 'codebase' for local source code questions; 'web-researcher' for external web research only.",
-				},
-				"prompt": map[string]any{
-					"type":        "string",
-					"description": "The task or prompt for the sub-agent to execute",
-				},
-				"timeout": map[string]any{
-					"type":        "integer",
-					"description": "Deprecated alias for wait; never cancels the child",
-					"minimum":     0,
-					"maximum":     3600,
-				},
-				"wait":             map[string]any{"type": "integer", "description": "Seconds to wait before detaching; 0 returns immediately (default 300)", "minimum": 0, "maximum": 3600},
-				"notify_when_done": map[string]any{"type": "boolean", "description": "Wake the parent eagerly on supported web and terminal-chat hosts, even while siblings run. Persists across continuation; ignored on other hosts."},
-				"cwd":              map[string]any{"type": "string", "description": "Optional existing child working directory; relative paths resolve against the parent's current working directory. Access still requires normal workspace approval."},
-				"label":            map[string]any{"type": "string", "maxLength": formatutil.MaxDisplayLabelRunes, "description": "Optional short user-visible assignment describing the work, not the template or model. Labels can repeat; address children only by returned handles or IDs."},
-				"model": map[string]any{
-					"type":        "string",
-					"description": "Optional model override in provider:model format. Use an exact model ID or a supported provider shorthand. If omitted, the sub-agent uses its configured/default model.",
-					"pattern":     `^[^:\s]+:\S+$`,
-				},
-			},
-			"required":             []string{"agent_name", "prompt"},
-			"additionalProperties": false,
-		},
-	}
-}
+func (t *SpawnAgentTool) Spec() core.ToolSpec { return agentwait.SpawnSpec() }
 
 type spawnAgentPolicyError struct {
 	typeName ToolErrorType
@@ -703,24 +624,7 @@ func (t *SpawnAgentTool) CancelDescendants(ctx context.Context) error {
 }
 
 // Preview returns a short description of the tool call.
-func (t *SpawnAgentTool) Preview(args json.RawMessage) string {
-	var a SpawnAgentArgs
-	if err := json.Unmarshal(args, &a); err != nil {
-		return ""
-	}
-	if a.AgentName == "" {
-		return ""
-	}
-	if label := formatutil.NormalizeDisplayLabel(a.Label); label != "" {
-		return fmt.Sprintf("@%s: %s", a.AgentName, label)
-	}
-	// Truncate prompt for preview
-	prompt := a.Prompt
-	if len(prompt) > 50 {
-		prompt = prompt[:47] + "..."
-	}
-	return fmt.Sprintf("@%s: %s", a.AgentName, prompt)
-}
+func (t *SpawnAgentTool) Preview(args json.RawMessage) string { return agentwait.SpawnPreview(args) }
 
 // classifySpawnAgentError maps runner/context errors to a stable tool error type.
 func classifySpawnAgentError(err error, parentCtx, childCtx context.Context) ToolErrorType {

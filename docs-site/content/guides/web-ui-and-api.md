@@ -116,7 +116,7 @@ known, even with bounded discovery. Coverage limits appear without making known
 finished executions unknown. A child's sheet shows only its own subtree and
 related jobs. Leaf agents without delegated work have no button. Back restores the
 parent's activity and unsent drafts. Agent rows lead with assignment labels; IDs
-and handles appear only in expanded details.
+and handles stay in expanded details.
 
 `GET /ui/v1/sessions/:id/activity` returns `agents`, `jobs`, independent
 `agents_availability` / `jobs_availability`, and `agents_partial` / `jobs_partial`.

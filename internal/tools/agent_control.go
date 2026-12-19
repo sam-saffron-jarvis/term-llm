@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools/agentpolicy"
 	"github.com/term-llm/term-llm/internal/tools/agentwait"
 )
 
@@ -28,31 +27,8 @@ type agentControlTool struct {
 
 func (t *agentControlTool) Spec() core.ToolSpec { return agentwait.Spec(t.name) }
 
-// Preview counts the agents a call targets. Rows never print IDs or handles;
-// interactive hosts swap in the children's labels when they know them.
 func (t *agentControlTool) Preview(args json.RawMessage) string {
-	if t.name == WaitAgentToolName {
-		a, err := agentwait.DecodeArgs(args)
-		if err != nil {
-			return ""
-		}
-		count := "1 subagent"
-		if n := len(a.AgentIDs); n != 1 {
-			count = strconv.Itoa(n) + " subagents"
-		}
-		if a.Mode == "peek" || a.Mode == "watch" {
-			return a.Mode + ": " + count
-		}
-		return count
-	}
-	var a agentControlArgs
-	if json.Unmarshal(args, &a) != nil {
-		return ""
-	}
-	if t.name == ListAgentsToolName {
-		return a.Status
-	}
-	return "subagent"
+	return agentwait.Preview(t.name, args)
 }
 
 type agentControlArgs = agentwait.ControlArgs
@@ -79,24 +55,22 @@ func (t *agentControlTool) Execute(ctx context.Context, args json.RawMessage) (c
 	case ListAgentsToolName:
 		out = t.list(ctx, parent, a)
 	case CancelAgentToolName:
-		if failure := t.resolveTarget(ctx, parent, &a); failure != nil {
-			return *failure, nil
+		if err := t.resolveTarget(ctx, parent, &a); err != nil {
+			return agentControlError(err.Error()), nil
 		}
 		out = t.cancel(ctx, parent, a)
 	case ContinueAgentToolName:
 		if agentLifecycleRestricted(ctx) {
 			return agentControlError("This host lifecycle turn cannot continue child work."), nil
 		}
-		if a.Label != nil {
-			if err := formatutil.ValidDisplayLabel(*a.Label); err != nil {
-				return agentControlError(err.Error()), nil
-			}
+		if err := agentpolicy.ContinueLabelError(a.Label, "", ""); err != nil {
+			return agentControlError(err.Error()), nil
 		}
-		if failure := t.resolveTarget(ctx, parent, &a); failure != nil {
+		if err := t.resolveTarget(ctx, parent, &a); err != nil {
 			if agentRecoveryNotice(ctx) {
 				return agentControlError(agentRecoveryRestartPolicy), nil
 			}
-			return *failure, nil
+			return agentControlError(err.Error()), nil
 		}
 		out = t.continueRun(ctx, parent, a)
 	default:
@@ -133,14 +107,12 @@ func (t *agentControlTool) list(ctx context.Context, parent string, a agentContr
 }
 
 // resolveTarget replaces an exact ID or handle with the canonical child ID.
-func (t *agentControlTool) resolveTarget(ctx context.Context, parent string, a *agentControlArgs) *core.ToolOutput {
+func (t *agentControlTool) resolveTarget(ctx context.Context, parent string, a *agentControlArgs) error {
 	ids, err := t.spawn.manager.resolveAgentRefs(ctx, parent, []string{a.AgentID})
-	if err != nil {
-		out := agentControlError(err.Error())
-		return &out
+	if err == nil {
+		a.AgentID = ids[0]
 	}
-	a.AgentID = ids[0]
-	return nil
+	return err
 }
 
 func (t *agentControlTool) wait(ctx context.Context, parent string, raw json.RawMessage) core.ToolOutput {
@@ -148,10 +120,8 @@ func (t *agentControlTool) wait(ctx context.Context, parent string, raw json.Raw
 	if err != nil {
 		return agentControlError(fmt.Sprintf("invalid arguments: %v", err))
 	}
-	if len(a.AgentIDs) > 0 {
-		if a.AgentIDs, err = t.spawn.manager.resolveAgentRefs(ctx, parent, a.AgentIDs); err != nil {
-			return agentControlError(err.Error())
-		}
+	if a.AgentIDs, err = t.spawn.manager.resolveAgentRefs(ctx, parent, a.AgentIDs); err != nil {
+		return agentControlError(err.Error())
 	}
 	out, err := agentwait.Wait(ctx, parent, a, &agentWaitHost{ctx: ctx, m: t.spawn.manager})
 	if err != nil {
@@ -188,11 +158,8 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 	}
 	policy := agentLifecyclePolicyFor(ctx, m.store, record)
 	if e != nil {
-		switch record.Status {
-		case "queued", "running", "awaiting_approval":
-			if a.Label != nil && strings.TrimSpace(a.Instructions) == "" {
-				return agentControlError("label requires nonblank instructions while the agent is queued or running; it was not changed")
-			}
+		if err := agentpolicy.ContinueLabelError(a.Label, record.Status, a.Instructions); err != nil {
+			return agentControlError(err.Error())
 		}
 		switch record.Status {
 		case "queued":
@@ -200,7 +167,7 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 			var result SpawnAgentResult
 			if strings.TrimSpace(a.Instructions) != "" && json.Unmarshal([]byte(out.Content), &result) == nil {
 				result.InterventionDisposition = InterventionUndelivered
-				result.Next = "The agent has not started; your instructions were NOT delivered. Retry the correction with continue_agent once it is running." + retryLabelAdvice(a.Label)
+				result.Next = "The agent has not started; your instructions were NOT delivered. Retry the correction with continue_agent once it is running." + agentpolicy.RetryLabelAdvice(a.Label)
 				out.Content = marshalAgentResult(result)
 			}
 			return out
@@ -248,7 +215,7 @@ func (t *agentControlTool) continueRun(ctx context.Context, parent string, a age
 	if !resume && strings.TrimSpace(a.Instructions) != "" {
 		prompt += "\n\nAdditional instructions: " + a.Instructions
 	}
-	entry, startErr := m.launch(ctx, record.AgentName, prompt, "", core.CallIDFromContext(ctx), SubagentEventCallbackFromContext(ctx), t.spawn.GetEventCallback(), runner, depth+1, resume, a.Instructions, record, normalizedLabel(a.Label))
+	entry, startErr := m.launch(ctx, record.AgentName, prompt, "", core.CallIDFromContext(ctx), SubagentEventCallbackFromContext(ctx), t.spawn.GetEventCallback(), runner, depth+1, resume, a.Instructions, record, agentpolicy.NormalizedLabel(a.Label))
 	if startErr != nil {
 		return agentControlError(startErr.Error())
 	}
@@ -273,8 +240,8 @@ func (t *agentControlTool) steer(ctx context.Context, record session.AgentRun, e
 		return agentControlError("instructions required to steer a running agent")
 	}
 	var id, disposition string
-	if label := normalizedLabel(a.Label); label != nil {
-		acknowledged, ok := runner.(AgentAcknowledgedSteering)
+	if label := agentpolicy.NormalizedLabel(a.Label); label != nil {
+		acknowledged, ok := runner.(agentpolicy.AcknowledgedSteering)
 		if !ok {
 			return agentControlError("this host cannot confirm when steering is delivered, so it cannot change the label; nothing was sent. Retry without label.")
 		}
@@ -294,10 +261,10 @@ func (t *agentControlTool) steer(ctx context.Context, record session.AgentRun, e
 		result[key] = value
 	}
 	if a.Label != nil && disposition == InterventionQueued {
-		result["pending_label"] = *normalizedLabel(a.Label) // applied only once this instruction is consumed
+		result["pending_label"] = *agentpolicy.NormalizedLabel(a.Label) // applied only once this instruction is consumed
 	}
 	if disposition == "undelivered" {
-		result["next"] = fmt.Sprintf("instruction was NOT delivered; call continue_agent({\"agent_id\":%q,\"instructions\":%q}) again after the agent stops", a.AgentID, a.Instructions) + retryLabelAdvice(a.Label)
+		result["next"] = fmt.Sprintf("instruction was NOT delivered; call continue_agent({\"agent_id\":%q,\"instructions\":%q}) again after the agent stops", a.AgentID, a.Instructions) + agentpolicy.RetryLabelAdvice(a.Label)
 	}
 	data, _ := json.Marshal(result)
 	return core.TextOutput(string(data))

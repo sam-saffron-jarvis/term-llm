@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools/agentpolicy"
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
 	"github.com/term-llm/term-llm/internal/tools/agentwait"
 	"github.com/term-llm/term-llm/internal/tools/spawnmodel"
@@ -215,11 +216,7 @@ func (m *agentManager) launch(ctx context.Context, name, prompt, requestedModel,
 	m.agents[id] = e
 	processAgentEntries.Store(id, e)
 	m.mu.Unlock()
-	if existing.ID == "" {
-		m.saveInitial(e, record)
-	} else {
-		m.save(record)
-	}
+	m.saveLaunch(e, record, existing.ID == "")
 	go func() {
 		defer releaseReload()
 		m.run(detached, e, runner, depth, requestedModel, resume, instructions)
@@ -335,7 +332,7 @@ func (m *agentManager) finish(e *agentEntry, result SpawnAgentRunResult, err err
 		m.mu.Unlock()
 		saved := m.save(record)
 		if saved {
-			persistLabel(m.store, record) // the launch already wrote this generation's label
+			agentpolicy.PersistLabel(m.store, record) // the launch already wrote this generation's label
 		}
 		m.mu.Lock()
 		e.terminalUnsaved = m.store != nil && !saved

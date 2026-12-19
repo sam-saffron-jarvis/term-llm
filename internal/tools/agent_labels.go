@@ -2,49 +2,32 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"sync"
-	"time"
 
-	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools/agentpolicy"
 )
 
-// AgentAcknowledgedSteering is implemented by hosts that can report when one
-// specific steering instruction is committed into a live child run. The host
-// must register onCommit before enqueueing, call it at most once on the
-// matching commit, and discard it if the run ends first. A labeled steer is
-// rejected on hosts without this capability.
-type AgentAcknowledgedSteering interface {
-	SteerAgentAcknowledged(id, instructions string, onCommit func()) (string, string)
-}
-
-// AgentLabelObserver is optionally implemented by runners whose hosts cache
-// child presentation, so an applied assignment invalidates it.
-type AgentLabelObserver interface {
-	AgentLabelChanged(childID, parentID string)
-}
-
-// normalizedLabel keeps omission/null (nil) distinct from a clear (""). The
-// caller has already rejected invalid labels.
-func normalizedLabel(label *string) *string {
-	if label == nil {
-		return nil
+// saveLaunch persists a launched generation. A fresh run reserves its handle
+// in the same transaction where supported; it is exposed only after commit.
+func (m *agentManager) saveLaunch(e *agentEntry, record session.AgentRun, fresh bool) {
+	if !fresh {
+		m.save(record)
+	} else if handle, saved := agentpolicy.ReserveHandle(m.store, record); !saved {
+		m.save(record)
+	} else if handle != "" {
+		m.mu.Lock()
+		e.record.Handle = handle
+		m.mu.Unlock()
 	}
-	normalized := formatutil.NormalizeDisplayLabel(*label)
-	return &normalized
 }
 
-// retryLabelAdvice preserves the requested assignment in retry guidance
-// without presenting it as accepted.
-func retryLabelAdvice(label *string) string {
-	normalized := normalizedLabel(label)
-	if normalized == nil {
-		return ""
-	}
-	return fmt.Sprintf(" The label was NOT changed; include \"label\":%q when retrying.", *normalized)
+func (m *agentManager) resolveAgentRefs(ctx context.Context, parent string, refs []string) ([]string, error) {
+	return agentpolicy.ResolveRefs(ctx, m.store, parent, refs, func(id string) error {
+		_, _, err := m.get(ctx, id, parent)
+		return err
+	}, errAgentNotFound)
 }
 
 // labelOnCommit binds one assignment change to a child generation before the
@@ -52,45 +35,24 @@ func retryLabelAdvice(label *string) string {
 // generation is current, and never replays the instruction.
 func (m *agentManager) labelOnCommit(e *agentEntry, generation int64, label string) func() {
 	var once sync.Once
-	return func() {
-		once.Do(func() { m.applyLabel(e, generation, label) })
-	}
+	return func() { once.Do(func() { m.applyLabel(e, generation, label) }) }
 }
 
 func (m *agentManager) applyLabel(e *agentEntry, generation int64, label string) {
 	m.mu.Lock()
-	if e.record.RunGeneration != generation {
+	if e.record.RunGeneration != generation || e.record.Label == label {
 		m.mu.Unlock()
 		return
 	}
-	changed := e.record.Label != label
 	e.record.Label = label
 	record := e.record
 	record.Media = append([]core.MediaArtifact(nil), e.media...)
 	store, runner := m.store, m.runner
 	m.mu.Unlock()
-	if !changed {
-		return
-	}
-	if !persistLabel(store, record) {
+	if !agentpolicy.PersistLabel(store, record) {
 		m.save(record)
 	}
-	if observer, ok := runner.(AgentLabelObserver); ok {
+	if observer, ok := runner.(agentpolicy.LabelObserver); ok {
 		observer.AgentLabelChanged(record.ID, record.ParentSessionID)
 	}
-}
-
-// persistLabel writes the label of record's exact generation, which an
-// ordinary upsert of an existing generation deliberately preserves.
-func persistLabel(store session.AgentRunStore, record session.AgentRun) bool {
-	labels, ok := store.(session.AgentRunLabelStore)
-	if !ok {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := labels.SetAgentRunLabel(ctx, record.ID, record.RunGeneration, record.Label); err != nil {
-		runtimeoutput.Logf("agent run %s label persistence failed: %v", record.ID, err)
-	}
-	return true
 }

@@ -13,6 +13,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
+	"github.com/term-llm/term-llm/internal/tools/agentpolicy"
 )
 
 const (
@@ -495,4 +496,29 @@ func (h *childRunHandle) state() childRunLiveState {
 		state.Steerable = state.Live
 	}
 	return state
+}
+
+// SteerAgentAcknowledged queues steering whose commit, observed on the shared
+// runner event path, triggers onCommit once.
+func (r *SpawnAgentRunner) SteerAgentAcknowledged(id, instructions string, onCommit func()) (string, string) {
+	r.enginesMu.Lock()
+	eng := r.engines[id]
+	r.enginesMu.Unlock()
+	if eng == nil {
+		return "", tools.InterventionUndelivered
+	}
+	return r.steerAcks.Steer(eng, id, instructions, onCommit)
+}
+
+// AgentLabelChanged invalidates Web child and activity projections.
+func (r *SpawnAgentRunner) AgentLabelChanged(childID, parentID string) {
+	if observer, ok := r.currentChildRunObserver().(agentpolicy.LabelObserver); ok {
+		observer.AgentLabelChanged(childID, parentID)
+	}
+}
+
+func (r *childRunRegistry) AgentLabelChanged(childID, parentID string) {
+	if r != nil {
+		r.srv.publishChildrenChanged(childID, parentID, "subagent_label")
+	}
 }

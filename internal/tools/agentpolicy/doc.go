@@ -1,2 +1,2 @@
-// Package agentpolicy shares continuation policy.
+// Package agentpolicy shares continuation and addressing policy.
 package agentpolicy

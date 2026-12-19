@@ -30,6 +30,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/app/serve/modelcatalog"
 	"github.com/term-llm/term-llm/internal/app/serve/servepath"
+	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
 	"github.com/term-llm/term-llm/internal/app/serve/uiasset"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/app/uploads"
@@ -1652,7 +1653,7 @@ func (s *serveServer) appendSessionMessageToolResult(entry *sessionMessageEntry,
 	if isSpawnAgentResult {
 		spawnResult, spawnToolCalls = s.sessionMessageSpawnResult(index.parentSessionID, result)
 	}
-	agentIDs, agentTargets := s.agentResultTargets(index.parentSessionID, result.Name, result.Content)
+	agentIDs, agentTargets := sessionactivity.ResultTargets(result.Name, result.Content, func(id string) string { return s.validatedSpawnChildID(index.parentSessionID, id) })
 	includeResult := tools.IsCodeModeTool(result.Name) || result.IsError || core.ToolResultHasDisplayMedia(result) || len(result.GuardianReviews) > 0 || isPlanResult || isAskUserResult || spawnResult != nil || len(agentIDs) > 0
 	if !includeResult {
 		return

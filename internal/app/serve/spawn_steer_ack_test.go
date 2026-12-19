@@ -51,7 +51,7 @@ func TestSteerAgentAcknowledgedFiresOnCommit(t *testing.T) {
 		}
 		mu.Unlock()
 		runner.enginesMu.Lock()
-		pending := len(runner.steerAcks)
+		pending := runner.steerAcks.Pending()
 		runner.enginesMu.Unlock()
 		if pending != 0 {
 			t.Fatalf("observer=%v: %d acknowledgements retained", observer, pending)
@@ -63,7 +63,7 @@ func TestSteerAgentAcknowledgedRejectsMissingEngine(t *testing.T) {
 	f := newChildRunFixture(t, true)
 	runner := f.env.runtime.spawnRunner
 	called := false
-	if _, disposition := runner.SteerAgentAcknowledged("missing", "focus", func() { called = true }); disposition != tools.InterventionUndelivered || called || len(runner.steerAcks) != 0 {
+	if _, disposition := runner.SteerAgentAcknowledged("missing", "focus", func() { called = true }); disposition != tools.InterventionUndelivered || called || runner.steerAcks.Pending() != 0 {
 		t.Fatalf("missing engine = %q called=%v", disposition, called)
 	}
 	var spawn struct {

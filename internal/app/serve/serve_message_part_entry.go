@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -33,7 +34,7 @@ type sessionMessagePartEntry struct {
 	SpawnAgent          *tools.SpawnAgentResult         `json:"spawn_agent,omitempty"`
 	SpawnAgentToolCalls *int                            `json:"spawn_agent_tool_calls,omitempty"`
 	AgentSessionIDs     []string                        `json:"agent_session_ids,omitempty"`
-	AgentTargets        []agentTargetEntry              `json:"agent_targets,omitempty"`
+	AgentTargets        []sessionactivity.AgentTarget   `json:"agent_targets,omitempty"`
 	MimeType            string                          `json:"mime_type,omitempty"`
 	FileURL             string                          `json:"file_url,omitempty"`
 	SizeBytes           int64                           `json:"size_bytes,omitempty"`
