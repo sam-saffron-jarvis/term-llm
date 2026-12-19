@@ -145,7 +145,11 @@ func Wait(ctx context.Context, parent string, a WaitArgs, h Host) (core.ToolOutp
 		}
 		if state.Handle != nil && a.MaxWait > 0 {
 			if remaining := time.Until(deadline); remaining > 0 {
+				attached := h.Attach(state.Handle)
 				h.Wait(ctx, state.Handle, remaining)
+				if attached != nil {
+					h.Detach(state.Handle, attached)
+				}
 			}
 			snap := h.Snapshot(ctx, parent, []string{id})
 			if len(snap) == 1 {

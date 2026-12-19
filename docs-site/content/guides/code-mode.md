@@ -56,12 +56,13 @@ tools or grants permissions.
 Agent orchestration (`spawn_agent`, `wait_agent`, `await_agents`, `continue_agent`,
 `cancel_agent`, `list_agents`), durable jobs (`queue_agent`, `wait_for_jobs`), `update_plan`,
 `search_skills` and `run_agent_script` can be composed when enabled and bound by the
-host. They retain the same parent ownership, depth, model policy, workspace and
-concurrency restrictions as direct calls. Cancelling a script does not itself mean
-that independently started children or jobs were cancelled: reconcile the returned
-handles, and use explicit lifecycle tools. `await_agents` returns immediately and
-requires a host that can wake the parent; `wait_agent` supports `return_when: any`
-and non-destructive `peek`. Host Stop/shutdown rules still apply.
+host. They keep direct calls' parent ownership, depth, model policy, workspace, and
+concurrency restrictions. Cancelling a script does not cancel independently started
+children or jobs: reconcile returned handles and use explicit lifecycle tools.
+`await_agents` returns immediately and requires an owned streamed web request or
+supported chat host; API-only hosts and `stream:false` requests reject it. `wait_agent`
+supports `return_when: any` and non-destructive `peek`. Host Stop/shutdown rules
+still apply.
 
 Recursive script controls, finishing/output tools, handovers, `ask_user`,
 `manage_workspace`, live settings/session switching, skill activation, UI extension
