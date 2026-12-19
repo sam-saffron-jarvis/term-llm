@@ -14,8 +14,8 @@ Run an agent in a loop until a completion condition is met. State persists in th
 # Run until tests pass
 term-llm loop --done "go test ./..." --tools all "fix the failing tests"
 
-# Run until file contains marker
-term-llm loop --done-file TODO.md:COMPLETE \
+# Run until file contains marker (up to 20 iterations)
+term-llm loop --done-file TODO.md:COMPLETE --tools read_file,write_file,edit_file --max 20 \
   "Implement features in {{TODO.md}}. Mark COMPLETE when done."
 ```
 
