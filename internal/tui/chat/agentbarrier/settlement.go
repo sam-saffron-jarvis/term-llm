@@ -131,7 +131,7 @@ func PersistNotice(ctx context.Context, store session.Store, events []session.Ag
 	return PersistNoticeWatches(ctx, store, events, nil, messages, boundary, complete)
 }
 
-// PersistNoticeWatches also embeds compact satisfied await_agents metadata.
+// PersistNoticeWatches also embeds compact satisfied watch metadata.
 func PersistNoticeWatches(ctx context.Context, store session.Store, events []session.AgentRun, watches []session.AgentWatch, messages []core.Message, boundary *runboundary.Tracker, allDone bool) ([]core.Message, *session.Message, error) {
 	if err := CheckRun(ctx); err != nil {
 		return nil, nil, err

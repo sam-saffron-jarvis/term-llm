@@ -2,18 +2,10 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools/agentdelivery"
 	"github.com/term-llm/term-llm/internal/tools/agentwake"
-)
-
-const (
-	AwaitAgentsToolName     = agentwake.AwaitAgentsToolName
-	MaxAwaitAgentsNoteRunes = agentwake.MaxAwaitAgentsNoteRunes
-	AgentAwaitDefaultNext   = agentwake.AgentAwaitDefaultNext
 )
 
 type AgentWatchMatch = agentwake.AgentWatchMatch
@@ -68,26 +60,7 @@ func AgentWakeNeedsAcknowledgment(ctx context.Context, store session.AgentRunDel
 	return agentdelivery.WakeNeedsAcknowledgment(ctx, store, parent, events, watches)
 }
 
-// agentAwaitHostSupported reports whether this host owns automatic lifecycle
-// wake delivery (web, terminal chat, or a delegated child's barrier loop).
-func agentAwaitHostSupported(ctx context.Context) bool {
-	return agentwake.HostSupported(ctx, agentCompletionWake(ctx) != nil)
-}
-
-// ContextWithAgentAwaitHost marks a host that can deliver durable watches.
-func ContextWithAgentAwaitHost(ctx context.Context) context.Context {
-	return agentwake.ContextWithAwaitHost(ctx)
-}
-
-func (t *agentControlTool) await(ctx context.Context, parent string, a agentControlArgs) core.ToolOutput {
-	m := t.spawn.manager
-	result, errMsg := agentwake.Register(ctx, parent, a.AgentIDs, a.Mode, a.FailFast, a.Note, m.store, watchResolver(), func(ctx context.Context, id, parent string) (session.AgentRun, error) {
-		record, _, err := m.get(ctx, id, parent)
-		return record, err
-	})
-	if errMsg != "" {
-		return agentControlError(errMsg)
-	}
-	data, _ := json.Marshal(result)
-	return core.TextOutput(string(data))
+// ContextWithAgentWatchHost marks a host that can deliver durable watches.
+func ContextWithAgentWatchHost(ctx context.Context) context.Context {
+	return agentwake.ContextWithWatchHost(ctx)
 }

@@ -25,7 +25,7 @@ var recentSessionMigrations = []migration{
 	{version: 77, description: "repair missing active turn fence on pre-release databases", up: activetimedb.MigrateV77},
 	{version: 78, description: "persist last resolved main model selection", up: modelevidence.MigrateV78},
 	{version: 79, description: "persist delegated agent presentation label", up: MigrateAgentRunLabelV79},
-	{version: 80, description: "persist durable await_agents watches", up: MigrateAgentWatchesV80},
+	{version: 80, description: "persist durable agent watches", up: MigrateAgentWatchesV80},
 }
 
 // migration represents a schema migration.

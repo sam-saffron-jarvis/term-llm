@@ -120,7 +120,7 @@ type responseRun struct {
 	activeParent            *responseRun              // immutable after admission
 	linkedDeviceID          string                    // immutable verified origin, empty for owner runs
 	agentEvents             []session.AgentRun        // immutable host-offered lifecycle generations
-	agentWatches            []session.AgentWatchClaim // immutable offered await_agents claims
+	agentWatches            []session.AgentWatchClaim // immutable offered agent watch claims
 	agentCollectionScope    *tools.AgentCollectionScope
 	typedClientTools        *typedClientToolRunner
 	clientToolLease         *core.ClientToolLease

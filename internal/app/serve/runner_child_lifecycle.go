@@ -96,7 +96,7 @@ func (o *childLifecycleTurnOutcome) adopt(latest childLifecycleTurnOutcome) {
 func (env *cmdRunEnvironment) runChildLifecycleTurns(ctx context.Context, sink runpkg.EventSink, turn childLifecycleTurn) (runpkg.Result, error) {
 	boundary, _ := sink.(childLifecycleSink)
 	if env.childLifecycleEnabled() {
-		ctx = tools.ContextWithAgentAwaitHost(ctx)
+		ctx = tools.ContextWithAgentWatchHost(ctx)
 	}
 
 	first := env.runChildLifecycleTurn(ctx, true, sink, turn, env.inputMessages, env.llmReq)
@@ -290,7 +290,7 @@ func (env *cmdRunEnvironment) resetChildOutputCapture() {
 // reporting: it may not create or continue work.
 func (env *cmdRunEnvironment) childLifecycleTurnContext(ctx context.Context, restricted bool) context.Context {
 	ctx = tools.ContextWithAgentRecoveryNotice(ctx)
-	ctx = tools.ContextWithAgentAwaitHost(ctx)
+	ctx = tools.ContextWithAgentWatchHost(ctx)
 	if restricted {
 		ctx = tools.ContextWithAgentLifecycleRestricted(ctx)
 	}

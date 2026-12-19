@@ -12,24 +12,25 @@ import (
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
-func TestAgentAwaitAgentsWatchWakesWebWithNoteAndLeavesSibling(t *testing.T) {
+func TestAgentWatchAllWakesWebForBothTargetsWhileSiblingRuns(t *testing.T) {
 	provider := mockprovider.NewMockProvider("debug").
 		AddTextResponse("watch wake handled").
 		AddTextResponse("sibling barrier handled")
 	srv, store, _ := newAgentWakeFixture(t, provider)
 	ctx := context.Background()
 	done := session.AgentRun{ID: "watch-done", ParentSessionID: "wake-parent", AgentName: "developer", Prompt: "secret prompt", Status: "completed", StopReason: "completed", RunGeneration: 1, Output: "SECRET CHILD OUTPUT", OwnerInstanceID: "finished", UpdatedAt: time.Now()}
-	running := session.AgentRun{ID: "watch-running", ParentSessionID: "wake-parent", AgentName: "developer", Status: "running", RunGeneration: 1, OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}
-	for _, row := range []session.AgentRun{done, running} {
+	running := session.AgentRun{ID: "watch-sibling", ParentSessionID: "wake-parent", AgentName: "developer", Status: "running", RunGeneration: 1, OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}
+	second := session.AgentRun{ID: "watch-second", ParentSessionID: done.ParentSessionID, RunGeneration: 2, Status: "completed", StopReason: "completed", NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb, UpdatedAt: time.Now()}
+	for _, row := range []session.AgentRun{done, second, running} {
 		if err := store.PutAgentRun(ctx, row); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now := time.Now().UTC()
 	watch := session.AgentWatch{
-		ID: "watch-web", ParentSessionID: "wake-parent", Mode: session.AgentWatchModeAny,
+		ID: "watch-web", ParentSessionID: "wake-parent", Mode: session.AgentWatchModeAll,
 		Note: "deploy watch note", State: session.AgentWatchStatePending, OwnerInstanceID: "host:1:1", CreatedAt: now, UpdatedAt: now,
-		Targets: []session.AgentWatchTarget{{ChildSessionID: done.ID, RunGeneration: 1, Position: 0}, {ChildSessionID: running.ID, RunGeneration: 1, Position: 1}},
+		Targets: []session.AgentWatchTarget{{ChildSessionID: done.ID, RunGeneration: 1, Position: 0}, {ChildSessionID: second.ID, RunGeneration: 2, Position: 1}},
 	}
 	if err := store.CreateAgentWatch(ctx, watch); err != nil {
 		t.Fatal(err)
@@ -45,12 +46,13 @@ func TestAgentAwaitAgentsWatchWakesWebWithNoteAndLeavesSibling(t *testing.T) {
 		t.Fatalf("watch wake turns = %d, want 1", len(requests))
 	}
 	notice := coreMessageText(requests[0].Messages)
-	if !strings.Contains(notice, "watch-web") || !strings.Contains(notice, "deploy watch note") || !strings.Contains(notice, "watch-done") || strings.Contains(notice, "SECRET CHILD OUTPUT") || strings.Contains(notice, "All subagents") {
+	if !strings.Contains(notice, "watch-web") || !strings.Contains(notice, "deploy watch note") || !strings.Contains(notice, "watch-done") || strings.Count(notice, `"agent_id":"watch-second"`) != 1 || strings.Contains(notice, running.ID) || strings.Contains(notice, "SECRET CHILD OUTPUT") || strings.Contains(notice, "All subagents") {
 		t.Fatalf("web watch notice = %s", notice)
 	}
 	storedDone, _ := store.GetAgentRun(ctx, done.ID)
 	storedRunning, _ := store.GetAgentRun(ctx, running.ID)
-	if storedDone.NotifiedAt.IsZero() || storedRunning.NotifiedAt != (time.Time{}) || !storedRunning.CollectedAt.IsZero() {
+	storedSecond, _ := store.GetAgentRun(ctx, second.ID)
+	if storedDone.NotifiedAt.IsZero() || storedSecond.NotifiedAt.IsZero() || storedRunning.NotifiedAt != (time.Time{}) || !storedRunning.CollectedAt.IsZero() {
 		t.Fatalf("after watch wake done=%+v running=%+v", storedDone, storedRunning)
 	}
 	// The unrelated sibling later settles through the normal all-children barrier.

@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools/agentcollect"
 )
 
 const (
-	AwaitAgentsToolName     = "await_agents"
-	MaxAwaitAgentsNoteRunes = 1000
-	AgentAwaitDefaultNext   = "the host will wake this parent when the watch is satisfied; yield without blocking or finish the turn"
-	AgentAwaitSettledNext   = "the watch is already settled and no wake will be sent; proceed without waiting"
+	watchPending = "pending"
+	watchReady   = "ready"
+	watchSettled = "settled"
 )
 
 // AgentWatchMatch is one durable watch satisfied by currently uncollected
@@ -121,7 +121,7 @@ func PendingWatches(ctx context.Context, store session.AgentRunStore, parent str
 		if watch.State != session.AgentWatchStatePending || watch.WakeSuppressed {
 			continue
 		}
-		match, ready, retire, err := evaluateWatch(ctx, store, parent, watch, resolver)
+		match, status, retire, err := evaluateWatch(ctx, store, parent, watch, resolver)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +131,7 @@ func PendingWatches(ctx context.Context, store session.AgentRunStore, parent str
 			}
 			continue
 		}
-		if ready {
+		if status == watchReady {
 			matches = append(matches, match)
 		}
 	}
@@ -159,74 +159,72 @@ func watchTargetRecord(ctx context.Context, store session.AgentRunStore, parent 
 		return record, found, nil
 	}
 	if local, ok := resolver.LocalRecord(target.ChildSessionID); ok && local.ParentSessionID == parent && local.RunGeneration >= target.RunGeneration {
-		if !found || local.RunGeneration > record.RunGeneration || (local.RunGeneration == record.RunGeneration && (resolver.Terminal(local.Status) || local.UpdatedAt.After(record.UpdatedAt))) {
-			record, found = local, true
+		if !found || local.RunGeneration > record.RunGeneration {
+			return local, true, nil
+		}
+		if local.RunGeneration == record.RunGeneration {
+			if (resolver.Terminal(local.Status) && !resolver.Terminal(record.Status)) || local.UpdatedAt.After(record.UpdatedAt) {
+				record, local = local, record
+			}
+			// A local snapshot can lag collection or notification in the store,
+			// and vice versa. Suppression is monotonic within a generation.
+			if record.CollectedAt.IsZero() {
+				record.CollectedAt = local.CollectedAt
+			}
+			if record.NotifiedAt.IsZero() {
+				record.NotifiedAt = local.NotifiedAt
+			}
+			record.WakeSuppressed = record.WakeSuppressed || local.WakeSuppressed || local.StopReason == "parent_stopped"
 		}
 	}
 	return record, found, nil
 }
 
-func evaluateWatch(ctx context.Context, store session.AgentRunStore, parent string, watch session.AgentWatch, resolver Resolver) (AgentWatchMatch, bool, bool, error) {
+func evaluateWatch(ctx context.Context, store session.AgentRunStore, parent string, watch session.AgentWatch, resolver Resolver) (AgentWatchMatch, string, bool, error) {
 	var match AgentWatchMatch
-	targets := append([]session.AgentWatchTarget(nil), watch.Targets...)
-	sort.SliceStable(targets, func(i, j int) bool {
-		if targets[i].Position != targets[j].Position {
-			return targets[i].Position < targets[j].Position
-		}
-		return targets[i].ChildSessionID < targets[j].ChildSessionID
-	})
-	resolved, candidates := 0, 0
-	nonSuccess := false
+	outstanding, failed, provisional := false, false, false
 	var events []session.AgentRun
-	for _, target := range targets {
+	for _, target := range watch.Targets {
 		record, found, err := watchTargetRecord(ctx, store, parent, target, resolver)
 		if err != nil {
-			return match, false, false, err
+			return match, "", false, err
 		}
-		if !found {
-			resolved++
-			continue
-		}
-		if record.ParentSessionID != parent || record.RunGeneration < target.RunGeneration {
-			resolved++
+		if !found || record.ParentSessionID != parent || record.RunGeneration < target.RunGeneration {
 			continue
 		}
 		if record.RunGeneration > target.RunGeneration {
-			return match, false, true, nil
+			return match, watchSettled, true, nil
 		}
+		eligible := record.CollectedAt.IsZero() && record.NotifiedAt.IsZero() && !record.WakeSuppressed && record.StopReason != "parent_stopped"
 		if !resolver.Terminal(record.Status) && resolver.OwnerGone(record) {
 			record.Status = "interrupted"
 			record.StopReason = "host_restarted"
 		}
 		if !resolver.Terminal(record.Status) {
+			outstanding = true
 			continue
 		}
-		resolved++
-		if record.Status != "completed" {
-			nonSuccess = true
+		if !eligible {
+			continue
 		}
-		if record.CollectedAt.IsZero() && record.NotifiedAt.IsZero() && !record.WakeSuppressed && record.StopReason != "parent_stopped" {
-			candidates++
-			events = append(events, record)
+		if !agentcollect.ScopeFrom(ctx).CollectedAt(record.ID, record.RunGeneration).IsZero() {
+			provisional = true
+			continue
 		}
+		failed = failed || record.Status != "completed"
+		events = append(events, record)
 	}
-	satisfied := resolved == len(targets)
-	if watch.Mode == session.AgentWatchModeAny {
-		satisfied = resolved > 0
-	} else if watch.FailFast && nonSuccess {
-		satisfied = true
+	if watch.Ready(outstanding, len(events) > 0, failed) {
+		match.Watch = watch
+		match.Events = events
+		match.Claim = session.AgentWatchClaim{WatchID: watch.ID}
+		return match, watchReady, false, nil
 	}
-	if !satisfied {
-		return match, false, false, nil
+	if !outstanding {
+		// Do not durably retire based on a collection that may roll back.
+		return match, watchSettled, !provisional, nil
 	}
-	if candidates == 0 || len(events) == 0 {
-		return match, false, true, nil
-	}
-	watch.Targets = targets
-	match.Watch = watch
-	match.Events = events
-	match.Claim = session.AgentWatchClaim{WatchID: watch.ID}
-	return match, true, false, nil
+	return match, watchPending, false, nil
 }
 
 // AcknowledgeWatchesForParent marks exact pending watches notified.
@@ -289,17 +287,17 @@ func WatchesNeedAcknowledgment(ctx context.Context, store session.AgentRunStore,
 	return false
 }
 
-type awaitHostKey struct{}
+type watchHostKey struct{}
 
 // HostSupported reports whether the context carries an automatic wake host.
 func HostSupported(ctx context.Context, completionWake bool) bool {
-	if supported, _ := ctx.Value(awaitHostKey{}).(bool); supported {
+	if supported, _ := ctx.Value(watchHostKey{}).(bool); supported {
 		return true
 	}
 	return completionWake
 }
 
-// ContextWithAwaitHost marks a host that can deliver durable watches.
-func ContextWithAwaitHost(ctx context.Context) context.Context {
-	return context.WithValue(ctx, awaitHostKey{}, true)
+// ContextWithWatchHost marks a host that can deliver durable watches.
+func ContextWithWatchHost(ctx context.Context) context.Context {
+	return context.WithValue(ctx, watchHostKey{}, true)
 }

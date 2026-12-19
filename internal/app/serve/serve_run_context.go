@@ -39,9 +39,9 @@ func (rt *serveRuntime) prepareRunContext(ctx context.Context, collaboration too
 		ctx = tools.ContextWithAskUserUIFunc(ctx, askUser)
 	}
 	if rt.platform == "web" {
-		if rt.completionWake != nil && responseRunOwnsAwaitHost(ctx, req.SessionID) {
+		if rt.completionWake != nil && responseRunOwnsWatchHost(ctx, req.SessionID) {
 			ctx = tools.ContextWithAgentCompletionWake(ctx, rt.completionWake)
-			ctx = tools.ContextWithAgentAwaitHost(ctx)
+			ctx = tools.ContextWithAgentWatchHost(ctx)
 		}
 		if callback := rt.subagentProgressCallback(); callback != nil {
 			ctx = tools.ContextWithSubagentEventCallback(ctx, callback)
@@ -69,10 +69,10 @@ func (rt *serveRuntime) prepareRunContext(ctx context.Context, collaboration too
 	return ctx, model, effort
 }
 
-// responseRunOwnsAwaitHost reports whether this context is an admitted streamed
+// responseRunOwnsWatchHost reports whether this context is an admitted streamed
 // response run for the parent session. Non-streaming Responses execute outside
 // the response-run slot, so a web wake could race and consume the turn.
-func responseRunOwnsAwaitHost(ctx context.Context, sessionID string) bool {
+func responseRunOwnsWatchHost(ctx context.Context, sessionID string) bool {
 	run := responseRunFromContext(ctx)
 	return run != nil && run.id != "" && sessionID != "" && run.sessionID == sessionID
 }

@@ -44,15 +44,15 @@ func TestChildBarrierWatchDeliversWhileSiblingRunsAndSupportsNestedHost(t *testi
 		t.Fatal(err)
 	}
 	manager.GetSpawnAgentTool().SetRunner(&serveWaitStoreRunner{store: store})
-	awaitTool, ok := manager.Registry.Get(tools.AwaitAgentsToolName)
+	waitTool, ok := manager.Registry.Get(tools.WaitAgentToolName)
 	if !ok {
-		t.Fatal("await_agents tool missing")
+		t.Fatal("wait_agent tool missing")
 	}
-	awaitCall := func(turnCtx context.Context, note string) core.ToolOutput {
-		args, _ := json.Marshal(map[string]any{"agent_ids": []string{"grandchild-running"}, "mode": "any", "note": note})
-		out, callErr := awaitTool.Execute(turnCtx, args)
+	watchCall := func(turnCtx context.Context, note string) core.ToolOutput {
+		args, _ := json.Marshal(map[string]any{"agent_ids": []string{"grandchild-running"}, "mode": "watch", "return_when": "any", "note": note})
+		out, callErr := waitTool.Execute(turnCtx, args)
 		if callErr != nil {
-			t.Fatalf("await_agents error: %v", callErr)
+			t.Fatalf("wait_agent watch error: %v", callErr)
 		}
 		return out
 	}
@@ -62,17 +62,17 @@ func TestChildBarrierWatchDeliversWhileSiblingRunsAndSupportsNestedHost(t *testi
 	_, err = env.runChildLifecycleTurns(ctx, eventSinkFunc(nil), func(turnCtx context.Context, own bool, messages []core.Message, _ core.Request, _ func(core.Event) error) (serveRunResult, error) {
 		calls++
 		if own {
-			// The child's own turn also owns a durable await host.
-			out := awaitCall(turnCtx, "own nested watch")
-			if out.IsError || !strings.Contains(out.Content, `"status":"pending"`) {
-				t.Fatalf("nested own await_agents = %+v", out)
+			// The child's own turn also owns a durable watch host.
+			out := watchCall(turnCtx, "own nested watch")
+			if out.IsError || !strings.Contains(out.Content, `"watch_status":"pending"`) {
+				t.Fatalf("nested own wait_agent watch = %+v", out)
 			}
 			return serveRunResult{}, nil
 		}
 		// Lifecycle turns inherit the same supported host marker.
-		out := awaitCall(turnCtx, "lifecycle nested watch")
-		if out.IsError || !strings.Contains(out.Content, `"status":"pending"`) {
-			t.Fatalf("nested lifecycle await_agents = %+v", out)
+		out := watchCall(turnCtx, "lifecycle nested watch")
+		if out.IsError || !strings.Contains(out.Content, `"watch_status":"pending"`) {
+			t.Fatalf("nested lifecycle wait_agent watch = %+v", out)
 		}
 		for _, message := range messages {
 			notices = append(notices, core.MessageText(message))

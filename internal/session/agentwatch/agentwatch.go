@@ -24,7 +24,7 @@ type AgentWatchTarget struct {
 	Position       int    `json:"-"`
 }
 
-// AgentWatch is a durable parent-scoped await_agents registration. It is
+// AgentWatch is a durable parent-scoped watch registration. It is
 // independent from notification_awaited_agents, which remains turn-join
 // ownership metadata rather than a watch table.
 type AgentWatch struct {
@@ -43,6 +43,13 @@ type AgentWatch struct {
 	Targets          []AgentWatchTarget `json:"targets"`
 }
 
+// Ready applies the watch predicate to exact target generations. Already
+// observed targets can satisfy all, but only eligible results can trigger an
+// any or fail-fast wake.
+func (w AgentWatch) Ready(outstanding, eligible, failed bool) bool {
+	return eligible && (!outstanding || w.Mode == AgentWatchModeAny || w.FailFast && failed)
+}
+
 // AgentWatchClaim names a watch whose offered generations are part of one
 // lifecycle wake. Admission and acknowledgement both recheck durable state.
 type AgentWatchClaim struct {
@@ -57,7 +64,7 @@ type OfferedEvent struct {
 	StopReason string
 }
 
-// SchemaV80 creates the durable await_agents watch tables.
+// SchemaV80 creates the durable agent watch tables.
 const SchemaV80 = `
 CREATE TABLE IF NOT EXISTS session_agent_watches (
  watch_id TEXT PRIMARY KEY,
@@ -84,7 +91,7 @@ CREATE TABLE IF NOT EXISTS session_agent_watch_targets (
 CREATE INDEX IF NOT EXISTS idx_session_agent_watch_targets_child ON session_agent_watch_targets(child_session_id, run_generation);
 `
 
-// Migrate creates the durable await_agents watch tables.
+// Migrate creates the durable agent watch tables.
 func Migrate(db sqliteutil.Executor) error {
 	_, err := db.Exec(SchemaV80)
 	return err
@@ -284,7 +291,7 @@ func ValidateTx(ctx context.Context, tx *sql.Tx, sessionID string, offered []Off
 		if len(targets) == 0 {
 			return fmt.Errorf("%w: agent watch %s has no targets", errOwned, claim.WatchID)
 		}
-		resolvedCount, candidateCount, nonSuccess := 0, 0, false
+		outstanding, eligible, failed := false, false, false
 		for _, target := range targets {
 			var rowParent, status, stopReason string
 			var generation int64
@@ -292,48 +299,34 @@ func ValidateTx(ctx context.Context, tx *sql.Tx, sessionID string, offered []Off
 			var wakeSuppressed bool
 			err := tx.QueryRowContext(ctx, `SELECT parent_session_id,run_generation,run_status,stop_reason,collected_at,notified_at,wake_suppressed FROM session_agent_runs WHERE child_session_id=?`, target.ChildSessionID).Scan(&rowParent, &generation, &status, &stopReason, &collected, &notified, &wakeSuppressed)
 			if errors.Is(err, sql.ErrNoRows) {
-				resolvedCount++
 				continue
 			}
 			if err != nil {
 				return err
 			}
 			if rowParent != sessionID || generation < target.RunGeneration {
-				resolvedCount++
 				continue
 			}
 			if generation > target.RunGeneration {
 				return fmt.Errorf("%w: agent watch %s target %s advanced generation", errOwned, claim.WatchID, target.ChildSessionID)
 			}
-			recovered := false
 			if !terminalStatus(status) {
 				if event, ok := offeredKeys[runKey(target.ChildSessionID, target.RunGeneration)]; ok && event.Status == "interrupted" && event.StopReason == "host_restarted" {
-					status, stopReason, recovered = "interrupted", "host_restarted", true
+					status = "interrupted"
 				} else {
+					outstanding = true
 					continue
 				}
-			}
-			resolvedCount++
-			if status != "completed" {
-				nonSuccess = true
 			}
 			if !collected.Valid && !notified.Valid && !wakeSuppressed && stopReason != "parent_stopped" {
 				if _, ok := offeredKeys[runKey(target.ChildSessionID, target.RunGeneration)]; !ok {
 					return fmt.Errorf("%w: agent watch %s event %s was not offered", errOwned, claim.WatchID, target.ChildSessionID)
 				}
-				if recovered {
-					// The recovery event is already eligible by generic validation.
-				}
-				candidateCount++
+				eligible = true
+				failed = failed || status != "completed"
 			}
 		}
-		satisfied := resolvedCount == len(targets)
-		if mode == AgentWatchModeAny {
-			satisfied = resolvedCount > 0
-		} else if failFast && nonSuccess {
-			satisfied = true
-		}
-		if !satisfied || candidateCount == 0 {
+		if !(AgentWatch{Mode: mode, FailFast: failFast}).Ready(outstanding, eligible, failed) {
 			return fmt.Errorf("%w: agent watch %s was invalidated before admission", errOwned, claim.WatchID)
 		}
 	}

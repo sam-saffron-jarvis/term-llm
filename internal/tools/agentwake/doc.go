@@ -1,2 +1,2 @@
-// Package agentwake evaluates await_agents watches.
+// Package agentwake evaluates agent watches.
 package agentwake

@@ -18,7 +18,7 @@ const (
 // AgentWatchTarget pins one explicit child generation at watch registration.
 type AgentWatchTarget = agentwatch.AgentWatchTarget
 
-// AgentWatch is a durable parent-scoped await_agents registration. It is
+// AgentWatch is a durable parent-scoped watch registration. It is
 // independent from notification_awaited_agents, which remains turn-join
 // ownership metadata rather than a watch table.
 type AgentWatch = agentwatch.AgentWatch
@@ -58,7 +58,7 @@ func AgentWatchStoreFrom(runStore AgentRunStore) AgentWatchStore {
 
 const agentWatchSchemaV80 = agentwatch.SchemaV80
 
-// MigrateAgentWatchesV80 creates the durable await_agents watch tables.
+// MigrateAgentWatchesV80 creates the durable agent watch tables.
 func MigrateAgentWatchesV80(db sqliteutil.Executor) error { return agentwatch.Migrate(db) }
 
 func (s *SQLiteStore) CreateAgentWatch(ctx context.Context, watch AgentWatch) error {

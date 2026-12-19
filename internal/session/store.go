@@ -245,7 +245,7 @@ type ResponseRunAdmission struct {
 	// AgentEvents fences a host wake against collection/stop/new generations
 	// in the same transaction as durable parent admission; only ID/generation matter.
 	AgentEvents []AgentRun
-	// AgentWatches fences durable await_agents claims in the same admission.
+	// AgentWatches fences durable agent watch claims in the same admission.
 	AgentWatches []AgentWatchClaim
 	// AgentBarrier additionally fences against any outstanding direct children.
 	AgentBarrier    bool
@@ -321,7 +321,7 @@ type ResponseRunTerminal struct {
 	// become durable only when that turn completes successfully, before
 	// notification join ownership is settled.
 	CollectedAgents []AgentRun
-	// AgentWatches are durable await_agents registrations satisfied by this
+	// AgentWatches are durable child watch registrations satisfied by this
 	// wake; they are acknowledged only by successful settlement.
 	AgentWatches []AgentWatchClaim
 }

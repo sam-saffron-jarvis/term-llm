@@ -211,7 +211,7 @@ func TestPersistedDetachedReceiptClosedByLaterMatchingLifecycleResult(t *testing
 		return *session.NewMessage(m.sess.ID, core.ToolResultMessage("result", tool, body, nil), 0)
 	}
 	m.messages = append([]session.Message{receipt(tools.CancelAgentToolName, `{"agent_id":"child","status":"cancelled"}`)}, spawn...)
-	m.messages = append(m.messages, receipt(tools.WaitAgentToolName, `[{"agent_id":"other","status":"failed"},{"agent_id":"child","status":"turn_limit"}]`), receipt(tools.ContinueAgentToolName, `{"agent_id":"child","status":"completed"}`))
+	m.messages = append(m.messages, receipt(tools.WaitAgentToolName, `[{"agent_id":"child","status":"failed","status_only":true,"watch_status":"ready"}]`), receipt(tools.WaitAgentToolName, `[{"agent_id":"other","status":"failed"},{"agent_id":"child","status":"turn_limit"}]`), receipt(tools.ContinueAgentToolName, `{"agent_id":"child","status":"completed"}`))
 	m.loadPersistedSubagentsCmd()
 	if got := m.persistedSubagents["spawn"].SubagentStatus; got != "turn_limit" {
 		t.Fatalf("status = %q", got)

@@ -299,7 +299,7 @@ func TestServeInspectValidatedChildren(t *testing.T) {
 		{"spawn_agent", `{"session_id":"child"}`, []string{"child"}},
 		{"spawn_agent", `{"session_id":"stranger"}`, nil},
 		{"spawn_agent", `{"session_id":"does-not-exist"}`, nil},
-		{"wait_agent", `[{"session_id":"stranger"},{"session_id":"child"},{"agent_id":"child"}]`, []string{"child"}},
+		{"wait_agent", `[{"session_id":"stranger"},{"session_id":"child"},{"agent_id":"child","status_only":true,"watch_status":"ready"}]`, []string{"child"}},
 		{"continue_agent", `{"agent_id":"child"}`, []string{"child"}},
 		{"continue_agent", `{"session_id":"stranger"}`, nil},
 		{"other_tool", `{"session_id":"child"}`, nil},

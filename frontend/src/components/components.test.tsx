@@ -444,7 +444,7 @@ describe('Preact-owned chat surfaces', () => {
     store.dispose();
   });
 
-  it('opens detached agents from wait and continue cards, including restored history', async () => {
+  it('labels status-only waits and links detached agents, including restored history', async () => {
     const store = createStore();
     store.sessions.value[0] = {
       ...store.sessions.value[0],
@@ -459,12 +459,13 @@ describe('Preact-owned chat surfaces', () => {
               id: 'wait-live',
               name: 'wait_agent',
               status: 'running',
-              arguments: '{"agent_ids":["child-a","other"]}',
+              arguments: '{"agent_ids":["child-a","other"],"mode":"peek"}',
             },
             {
               id: 'wait-saved',
               name: 'wait_agent',
               status: 'done',
+              arguments: '{"agent_ids":["child-a","child-b"],"mode":"watch"}',
               agentSessionIds: ['child-a', 'child-b'],
             },
             {
@@ -500,6 +501,8 @@ describe('Preact-owned chat surfaces', () => {
       </StoreContext.Provider>,
     );
 
+    expect(screen.getByText(/Status only/)).toBeVisible();
+    expect(screen.getByText(/Completion watch/)).toBeVisible();
     const links = screen.getAllByRole('button', { name: /Open subagent/ });
     expect(links).toHaveLength(4);
     await userEvent.click(links[0]);

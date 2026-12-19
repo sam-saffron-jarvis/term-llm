@@ -62,7 +62,7 @@ func observeReceipt(r *core.ToolResult, byCall, open map[string]*Source) {
 		return
 	}
 	for _, receipt := range lifecycleReceipts(r) {
-		if s := open[receipt.AgentID]; s != nil && agentrun.Terminal(receipt.Status) {
+		if s := open[receipt.AgentID]; s != nil && !receipt.StatusOnly && agentrun.Terminal(receipt.Status) {
 			s.Parsed.Status = receipt.Status
 			delete(open, receipt.AgentID)
 		}
@@ -70,8 +70,9 @@ func observeReceipt(r *core.ToolResult, byCall, open map[string]*Source) {
 }
 
 type lifecycleReceipt struct {
-	AgentID string `json:"agent_id"`
-	Status  string `json:"status"`
+	AgentID    string `json:"agent_id"`
+	Status     string `json:"status"`
+	StatusOnly bool   `json:"status_only"`
 }
 
 func lifecycleReceipts(r *core.ToolResult) []lifecycleReceipt {

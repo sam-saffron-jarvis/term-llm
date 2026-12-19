@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/schema"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools/agentwait"
 )
@@ -43,7 +44,7 @@ func TestWaitAgentReturnWhenAnyReturnsFirstTerminalWithoutConsumingSiblings(t *t
 	select {
 	case out := <-waited:
 		var items []SpawnAgentResult
-		if err := json.Unmarshal([]byte(out.Content), &items); err != nil || len(items) != 1 || items[0].AgentID != b.AgentID || items[0].Status != "completed" {
+		if err := json.Unmarshal([]byte(out.Content), &items); err != nil || len(items) != 2 || items[0].AgentID != a.AgentID || items[0].Output != "" || items[1].AgentID != b.AgentID || items[1].Status != "completed" || items[1].Output == "" {
 			t.Fatalf("any B result = %s err=%v", out.Content, err)
 		}
 	case <-time.After(3 * time.Second):
@@ -92,7 +93,7 @@ func TestWaitAgentReturnWhenAnySkipsCollectedFastChildAndSnapshotsAllCollected(t
 	// The fast child completes first and is collected by the first any wait.
 	close(childB.release)
 	var first []SpawnAgentResult
-	if err := json.Unmarshal([]byte(lifecycleCall(t, wait, ctx, args).Content), &first); err != nil || len(first) != 1 || first[0].AgentID != b.AgentID {
+	if err := json.Unmarshal([]byte(lifecycleCall(t, wait, ctx, args).Content), &first); err != nil || len(first) != 2 || first[0].AgentID != a.AgentID || first[0].Output != "" || first[1].AgentID != b.AgentID || first[1].Output == "" {
 		t.Fatalf("first any wait = %+v err=%v", first, err)
 	}
 	storedB, err := store.GetAgentRun(ctx, b.AgentID)
@@ -108,7 +109,7 @@ func TestWaitAgentReturnWhenAnySkipsCollectedFastChildAndSnapshotsAllCollected(t
 	var second []SpawnAgentResult
 	select {
 	case out := <-secondCh:
-		if err := json.Unmarshal([]byte(out.Content), &second); err != nil || len(second) != 1 || second[0].AgentID != a.AgentID || second[0].Status != "completed" {
+		if err := json.Unmarshal([]byte(out.Content), &second); err != nil || len(second) != 2 || second[0].AgentID != a.AgentID || second[0].Status != "completed" || second[0].Output == "" || second[1].Output != "" {
 			t.Fatalf("repeated any wait = %s err=%v", out.Content, err)
 		}
 	case <-time.After(3 * time.Second):
@@ -172,7 +173,7 @@ func TestWaitAgentReturnWhenAnySkipsProvisionallyCollectedFastChild(t *testing.T
 
 	close(childB.release)
 	var first []SpawnAgentResult
-	if err := json.Unmarshal([]byte(lifecycleCall(t, wait, scopeCtx, args).Content), &first); err != nil || len(first) != 1 || first[0].AgentID != b.AgentID {
+	if err := json.Unmarshal([]byte(lifecycleCall(t, wait, scopeCtx, args).Content), &first); err != nil || len(first) != 2 || first[0].AgentID != a.AgentID || first[0].Output != "" || first[1].AgentID != b.AgentID || first[1].Output == "" {
 		t.Fatalf("provisional first any = %+v err=%v", first, err)
 	}
 	storedB, err := store.GetAgentRun(ctx, b.AgentID)
@@ -189,7 +190,7 @@ func TestWaitAgentReturnWhenAnySkipsProvisionallyCollectedFastChild(t *testing.T
 	var second []SpawnAgentResult
 	select {
 	case out := <-secondCh:
-		if err := json.Unmarshal([]byte(out.Content), &second); err != nil || len(second) != 1 || second[0].AgentID != a.AgentID || second[0].Status != "completed" {
+		if err := json.Unmarshal([]byte(out.Content), &second); err != nil || len(second) != 2 || second[0].AgentID != a.AgentID || second[0].Status != "completed" || second[0].Output == "" || second[1].Output != "" {
 			t.Fatalf("provisional repeated any = %s err=%v", out.Content, err)
 		}
 	case <-time.After(3 * time.Second):
@@ -229,7 +230,7 @@ func TestWaitAgentReturnWhenAnySnapshotAndPeekAreNonDestructive(t *testing.T) {
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: tool}
 	// any snapshot picks the terminal child regardless of input order and
 	// leaves the other terminal sibling uncollected.
-	peek := lifecycleCall(t, wait, ctx, `{"agent_ids":["running-child","done-child"],"peek":true,"max_wait":5}`)
+	peek := lifecycleCall(t, wait, ctx, `{"agent_ids":["running-child","done-child"],"mode":"peek"}`)
 	if len(peek.Media) != 0 {
 		t.Fatalf("peek returned media: %+v", peek.Media)
 	}
@@ -246,7 +247,7 @@ func TestWaitAgentReturnWhenAnySnapshotAndPeekAreNonDestructive(t *testing.T) {
 	}
 	snapshot := lifecycleCall(t, wait, ctx, `{"agent_ids":["running-child","done-child"],"return_when":"any","max_wait":0}`)
 	var snapshotItems []SpawnAgentResult
-	if err := json.Unmarshal([]byte(snapshot.Content), &snapshotItems); err != nil || len(snapshotItems) != 1 || snapshotItems[0].AgentID != "done-child" || snapshotItems[0].Status != "completed" || snapshotItems[0].Output != "done output" {
+	if err := json.Unmarshal([]byte(snapshot.Content), &snapshotItems); err != nil || len(snapshotItems) != 2 || snapshotItems[0].Output != "" || snapshotItems[1].AgentID != "done-child" || snapshotItems[1].Status != "completed" || snapshotItems[1].Output != "done output" {
 		t.Fatalf("any snapshot = %s err=%v", snapshot.Content, err)
 	}
 	if len(snapshot.Media) != 1 || snapshot.Media[0].Path() != media.Path() {
@@ -260,5 +261,59 @@ func TestWaitAgentReturnWhenAnySnapshotAndPeekAreNonDestructive(t *testing.T) {
 	}
 	if invalid := lifecycleCall(t, wait, ctx, `{"agent_ids":["done-child"],"return_when":"some"}`); !invalid.IsError || !strings.Contains(invalid.Content, "return_when") {
 		t.Fatalf("invalid return_when = %+v", invalid)
+	}
+}
+
+func TestWaitAgentValidationLeavesResultsUncollected(t *testing.T) {
+	store := newWatchToolStore(t, "parent")
+	ctx := ContextWithAgentWatchHost(core.ContextWithSessionID(context.Background(), "parent"))
+	row := session.AgentRun{ID: "done", ParentSessionID: "parent", RunGeneration: 1, Status: "completed", Output: "result", UpdatedAt: time.Now()}
+	if err := store.PutAgentRun(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	wait := &agentControlTool{name: WaitAgentToolName, spawn: newWatchTool(t, store)}
+	for _, tc := range []struct{ extra, want string }{
+		{`"peek":true`, "peek"},
+		{`"mode":"any"`, "mode"},
+		{`"mode":"watch","max_wait":1`, "max_wait"},
+		{`"mode":"peek","max_wait":1`, "max_wait"},
+		{`"mode":"peek","return_when":"any"`, "return_when"},
+		{`"mode":"peek","fail_fast":true`, "fail_fast"},
+		{`"mode":"watch","return_when":"any","fail_fast":true`, "fail_fast"},
+		{`"return_when":"any","fail_fast":true`, "fail_fast"},
+		{`"mode":"peek","note":"ignored?"`, "note"},
+		{`"note":"ignored?"`, "note"},
+	} {
+		t.Run(tc.extra, func(t *testing.T) {
+			out := lifecycleCall(t, wait, ctx, `{"agent_ids":["done"],`+tc.extra+`}`)
+			if !out.IsError || !strings.Contains(out.Content, tc.want) {
+				t.Fatalf("invalid wait = %+v", out)
+			}
+		})
+	}
+	stored, err := store.GetAgentRun(ctx, row.ID)
+	if err != nil || !stored.CollectedAt.IsZero() {
+		t.Fatalf("invalid wait collected result: %+v, %v", stored, err)
+	}
+	if watches, err := store.ListAgentWatches(ctx, "parent"); err != nil || len(watches) != 0 {
+		t.Fatalf("invalid wait registered watches: %+v, %v", watches, err)
+	}
+	peek := lifecycleCall(t, wait, ctx, `{"agent_ids":["done"],"mode":"peek","return_when":"all","fail_fast":false,"max_wait":0,"note":""}`)
+	if peek.IsError || !strings.Contains(peek.Content, `"status_only":true`) || strings.Contains(peek.Content, `"output"`) {
+		t.Fatalf("peek with neutral defaults = %+v", peek)
+	}
+	// A strict provider can fill every optional argument with null. Default
+	// collection must still return the ready result, not a status-only row.
+	raw := json.RawMessage(`{"agent_ids":["done"],"mode":null,"return_when":null,"max_wait":null,"fail_fast":null,"note":null}`)
+	params, ok := schema.StrictToolParameters(wait.Spec().Schema)
+	if !ok || params["additionalProperties"] != false || len(params["required"].([]string)) != 6 {
+		t.Fatalf("wait schema not lowered to strict form: %+v", params)
+	}
+	if lowered := schema.DropStrictNulls(wait.Spec().Schema, raw); strings.Contains(string(lowered), "null") {
+		t.Fatalf("strict lowering left optional nulls in %s", lowered)
+	}
+	out := lifecycleCall(t, wait, ctx, string(raw))
+	if out.IsError || !strings.Contains(out.Content, `"output":"result"`) {
+		t.Fatalf("wait with optional nulls = %+v", out)
 	}
 }

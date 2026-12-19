@@ -1,2 +1,2 @@
-// Package agentwatch persists durable await_agents watches.
+// Package agentwatch persists durable agent watches.
 package agentwatch

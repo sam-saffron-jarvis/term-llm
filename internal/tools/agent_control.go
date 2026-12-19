@@ -28,13 +28,22 @@ func (t *agentControlTool) Spec() core.ToolSpec { return agentwait.Spec(t.name) 
 
 // Preview names the agents a call targets; the tool name is already shown.
 func (t *agentControlTool) Preview(args json.RawMessage) string {
+	if t.name == WaitAgentToolName {
+		a, err := agentwait.DecodeArgs(args)
+		if err != nil {
+			return ""
+		}
+		ids := strings.Join(a.AgentIDs, ", ")
+		if a.Mode == "peek" || a.Mode == "watch" {
+			return a.Mode + ": " + ids
+		}
+		return ids
+	}
 	var a agentControlArgs
 	if json.Unmarshal(args, &a) != nil {
 		return ""
 	}
 	switch t.name {
-	case WaitAgentToolName, AwaitAgentsToolName:
-		return strings.Join(a.AgentIDs, ", ")
 	case ListAgentsToolName:
 		return a.Status
 	}
@@ -44,10 +53,6 @@ func (t *agentControlTool) Preview(args json.RawMessage) string {
 type agentControlArgs = agentwait.ControlArgs
 
 func (t *agentControlTool) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
-	var a agentControlArgs
-	if err := json.Unmarshal(args, &a); err != nil {
-		return agentControlError(fmt.Sprintf("invalid arguments: %v", err)), nil
-	}
 	parent := agentParent(ctx)
 	if parent == "" {
 		if provider, ok := t.spawn.snapshotLocalSpawnPolicy().runner.(interface{ ParentAgentSessionID() string }); ok {
@@ -57,14 +62,17 @@ func (t *agentControlTool) Execute(ctx context.Context, args json.RawMessage) (c
 	if parent == "" {
 		return agentControlError("agent lifecycle requires a parent session"), nil
 	}
+	if t.name == WaitAgentToolName {
+		return t.wait(ctx, parent, args), nil
+	}
+	var a agentControlArgs
+	if err := json.Unmarshal(args, &a); err != nil {
+		return agentControlError(fmt.Sprintf("invalid arguments: %v", err)), nil
+	}
 	var out core.ToolOutput
 	switch t.name {
 	case ListAgentsToolName:
 		out = t.list(ctx, parent, a)
-	case WaitAgentToolName:
-		out = t.wait(ctx, parent, a)
-	case AwaitAgentsToolName:
-		out = t.await(ctx, parent, a)
 	case CancelAgentToolName:
 		out = t.cancel(ctx, parent, a)
 	case ContinueAgentToolName:
@@ -105,10 +113,12 @@ func (t *agentControlTool) list(ctx context.Context, parent string, a agentContr
 	return core.TextOutput(string(data))
 }
 
-func (t *agentControlTool) wait(ctx context.Context, parent string, a agentControlArgs) core.ToolOutput {
-	out, err := agentwait.Wait(ctx, parent, agentwait.WaitArgs{
-		AgentIDs: a.AgentIDs, MaxWait: a.MaxWait, ReturnWhen: a.ReturnWhen, Peek: a.Peek,
-	}, &agentWaitHost{ctx: ctx, m: t.spawn.manager})
+func (t *agentControlTool) wait(ctx context.Context, parent string, raw json.RawMessage) core.ToolOutput {
+	a, err := agentwait.DecodeArgs(raw)
+	if err != nil {
+		return agentControlError(fmt.Sprintf("invalid arguments: %v", err))
+	}
+	out, err := agentwait.Wait(ctx, parent, a, &agentWaitHost{ctx: ctx, m: t.spawn.manager})
 	if err != nil {
 		return agentControlError(err.Error())
 	}

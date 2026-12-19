@@ -29,7 +29,7 @@ func RunContext(ctx context.Context, sessionID string, stopped *atomic.Bool, bar
 	ctx = tools.ContextWithQueueAgentOrigin(ctx, tools.QueueAgentOriginContext{Origin: tools.QueueAgentOriginTUI, SessionID: sessionID, ResponseID: parentResponseID(ctx)})
 	ctx = tools.ContextWithAgentCompletionWake(ctx, wake)
 	if wake != nil {
-		ctx = tools.ContextWithAgentAwaitHost(ctx)
+		ctx = tools.ContextWithAgentWatchHost(ctx)
 	}
 	if barrier {
 		ctx, _ = tools.WithAgentCollectionScope(ctx)
@@ -45,7 +45,7 @@ func Pending(ctx context.Context, store session.Store, parentID string) ([]sessi
 }
 
 // PendingWakeState coalesces the barrier, eager notify_when_done events and
-// durable await_agents watches for one TUI lifecycle admission.
+// durable agent watches for one TUI lifecycle admission.
 func PendingWakeState(ctx context.Context, store session.Store, parentID string) (tools.PendingAgentWakeResult, error) {
 	var result tools.PendingAgentWakeResult
 	parent, err := store.Get(ctx, parentID)

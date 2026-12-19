@@ -345,6 +345,17 @@ function progressJobCount(tool: ToolCall): number {
   }
 }
 
+function agentWaitMode(tool: ToolCall): string {
+  try {
+    const mode = JSON.parse(tool.arguments || '{}')?.mode;
+    if (mode === 'peek') return 'Status only';
+    if (mode === 'watch') return 'Completion watch';
+  } catch {
+    // The call is still streaming or has invalid arguments.
+  }
+  return '';
+}
+
 const progressPhaseLabels: Record<string, string> = {
   starting: 'Starting',
   thinking: 'Thinking',
@@ -528,6 +539,10 @@ function SubagentProgressLine({
   }
   if (progress && progress.callsActive > 0) parts.push(`${progress.callsActive} active`);
   if (name === 'wait_for_jobs') parts.push('jobs keep running if stopped');
+  if (name === 'wait_agent') {
+    const mode = agentWaitMode(tool);
+    if (mode) parts.unshift(mode);
+  }
   const running =
     tool.status === 'running' &&
     (!progress || !['completed', 'failed', 'cancelled'].includes(progress.state));

@@ -250,7 +250,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session` — owns durable sessions, messages, steering persistence and SQLite storage.
 - `internal/session/activetimedb` — owns SQLite operations for response leases and active time.
 - `internal/session/agentrundb` — stores durable subagent run records and delivery state.
-- `internal/session/agentwatch` — persists durable await_agents watches.
+- `internal/session/agentwatch` — persists durable agent watches.
 - `internal/session/authordb` — owns the additive display-attribution schema and batched directory queries.
 - `internal/session/branchtree` — defines and orders the persisted conversation fork tree.
 - `internal/session/cacherouting` — owns the sessions.cache_routing_id schema and SQL: the provider prompt-cache routing ID that forks inherit and compaction replaces.
@@ -301,7 +301,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/tools/agentprogress` — waits for child progress.
 - `internal/tools/agentrun` — classifies child run statuses, ownership, and completion errors.
 - `internal/tools/agentwait` — carries exact, generation-scoped child wait evidence for host turn finalization.
-- `internal/tools/agentwake` — evaluates await_agents watches.
+- `internal/tools/agentwake` — evaluates agent watches.
 - `internal/tools/gitidentity` — validates checkout membership before sharing a Git approval identity.
 - `internal/tools/localmedia` — implements bounded local media inspection and prepares results for media presentation.
 - `internal/tools/sessionrecall` — provides the two turn-bound session recall tools.
