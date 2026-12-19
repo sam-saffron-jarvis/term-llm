@@ -347,16 +347,19 @@ func (s *serveServer) routeSessionResources(w http.ResponseWriter, r *http.Reque
 		return true
 	}
 
-	if suffix == "transcript" || suffix == "transcript/bodies" {
+	if suffix == "transcript" || suffix == "transcript/bodies" || suffix == "transcript/prompts" {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
 			writeOpenAIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method not allowed")
 			return true
 		}
-		if suffix == "transcript" {
+		switch suffix {
+		case "transcript":
 			s.handleSessionTranscript(w, r, sessionID)
-		} else {
+		case "transcript/bodies":
 			s.handleSessionTranscriptBodies(w, r, sessionID)
+		default:
+			s.handleSessionTranscriptPrompts(w, r, sessionID)
 		}
 		return true
 	}

@@ -71,6 +71,13 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // Bounded prompt navigation for UI extensions: only the JS host
+              // imports it, keeping stock and CSS-only pages unaffected.
+              name: 'extension-transcript',
+              test: /\/src\/api\/extension-transcript\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               // Skill files, drafts and AI generation: only the JS host
               // imports them, with the file codec agents share.
               name: 'extension-skills',

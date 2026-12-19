@@ -428,6 +428,26 @@ export const endpoints = (api: APIClient) => ({
       `/v1/sessions/${encoded(id)}/transcript/bodies?ids=${anchors.join(',')}`,
       signal,
     ),
+  transcriptPromptTurn: (id: string, promptId: number, signal?: AbortSignal) =>
+    api.get<Record<string, unknown>>(
+      `/v1/sessions/${encoded(id)}/transcript/bodies?ids=${promptId}&prompt=1`,
+      signal,
+    ),
+  transcriptPrompts: (
+    id: string,
+    options: { limit?: number; before?: number; after?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams();
+    if (options.limit != null) query.set('limit', String(options.limit));
+    if (options.before != null) query.set('before', String(options.before));
+    if (options.after != null) query.set('after', String(options.after));
+    const suffix = query.toString();
+    return api.get<Record<string, unknown>>(
+      `/v1/sessions/${encoded(id)}/transcript/prompts${suffix ? `?${suffix}` : ''}`,
+      signal,
+    );
+  },
   sessionState: (id: string, signal?: AbortSignal) =>
     api.get<Record<string, unknown>>(`/v1/sessions/${encoded(id)}/state`, signal),
   createSessionShare: (id: string, body: unknown) =>

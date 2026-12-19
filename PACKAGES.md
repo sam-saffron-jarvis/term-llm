@@ -258,6 +258,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session/countdb` — owns the triggers that maintain sessions.message_count.
 - `internal/session/modelevidence` — owns SQL for a session's observed model selection and context window.
 - `internal/session/notificationdb` — implements durable logical-turn ownership and fenced notification delivery on the session SQLite transaction.
+- `internal/session/promptnav` — reads bounded pages of visible user prompts and individual turns.
 - `internal/session/recall` — provides bounded, read-only views of a saved conversation and (on explicitly trusted personal hosts) other conversations with the same agent.
 - `internal/session/searchindex` — owns the frozen visible-message predicate and covering index for session search.
 - `internal/session/searchrank` — ranks sessions by title and conversation matches.

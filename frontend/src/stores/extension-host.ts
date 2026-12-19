@@ -10,6 +10,7 @@ import type { WebExtension } from './extension-runtime';
 import { extensionJobs, type ExtensionJobs } from '../api/extension-jobs';
 import { extensionSkills, type ExtensionSkills } from '../api/extension-skills';
 import { extensionAI, type ExtensionAI } from '../api/extension-ai';
+import { extensionTranscript, type ExtensionTranscript } from '../api/extension-transcript';
 
 export async function activateExtension(
   store: AppStore,
@@ -48,6 +49,7 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   jobs: ExtensionJobs;
   skills: ExtensionSkills;
   ai: ExtensionAI;
+  transcript: ExtensionTranscript;
 }
 
 export function extensionHost(
@@ -88,5 +90,6 @@ export function extensionHost(
     jobs: extensionJobs(store),
     skills: extensionSkills(store),
     ai: extensionAI(store),
+    transcript: extensionTranscript(store),
   });
 }

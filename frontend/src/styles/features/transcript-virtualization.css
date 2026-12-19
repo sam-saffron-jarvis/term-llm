@@ -22,3 +22,12 @@
   border-radius: var(--radius-full);
   background: var(--surface, var(--bg));
 }
+
+.transcript-jump-banner {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-local-raised);
+  width: 100%;
+  margin: 0;
+  justify-content: space-between;
+}

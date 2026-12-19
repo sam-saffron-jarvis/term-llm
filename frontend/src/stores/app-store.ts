@@ -1877,6 +1877,8 @@ export class AppStore {
   async send(options: SendOptions = {}): Promise<void> {
     if (this.warnIfPathNotesPending()) return;
     if (this.sendBlocked.peek() && !this.runEngine.sendBlocked.peek()) return;
+    // Always cancel any pending jump fetch and exit an active jump window on send.
+    this.selectionStore.clearTranscriptJump(Boolean(this.selectionStore.transcriptJump.peek()));
     // Sending a follow-up is unambiguous engagement with the selected outcome.
     this.attentionAck.evaluate({ immediate: true });
     await this.runEngine.send(options);

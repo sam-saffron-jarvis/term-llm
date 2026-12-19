@@ -194,43 +194,31 @@ After edits, **Rescan files** and refresh. `ui_extensions` rescans; `ui_activate
 
 ## Loading and updates
 
-Startup and rescans snapshot validated assets. CSS loads in order in `<head>` before signed-in first paint; JavaScript activates in order after startup.
+Startup and rescans snapshot validated assets. CSS loads sequentially in `<head>` before signed-in first paint; JavaScript activates sequentially after startup.
 
-Direct and Hub URLs include the generation and bypass the service-worker cache. Private caches revalidate unchanged assets without retransmission. Reload to reset stale JavaScript effects.
+Generation-specific direct and Hub URLs bypass service-worker caching. Private caches revalidate unchanged assets without retransmission. Reload to reset JavaScript effects.
 
 ## JavaScript helpers
 
-An extension may export `activate(ui)`:
-
 ```js
 export function activate(ui) {
-  const label = document.createElement('span');
-  label.textContent = 'My workspace';
-  ui.mount.append(label);
-
-  ui.onSessionChanged((sessionId) => {
-    label.title = sessionId || 'New conversation';
-  });
-
-  ui.onContextUsageChanged((usage) => {
-    if (!usage) {
-      label.textContent = '';
-      return;
-    }
-    const limit = usage.inputLimit ? `/${usage.inputLimit}` : '';
-    label.textContent = `~${usage.usedTokens}${limit}`;
-  });
+  ui.onSessionChanged(id => console.log(id));
 }
 ```
 
-- `root`: Preact root. Prefer CSS and `mount`; private selectors change. CSS can't restyle terminal canvas contents.
-- `getContext()`: `sessionId`, frontend `version` and app `prefix`.
-- `getContextUsage()`: current snapshot or `null`. Show estimates as `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
+- `root`: Preact root. Prefer CSS and `mount`; private selectors change. CSS cannot restyle terminal content.
+- `getContext()`: `sessionId`, frontend `version`, app `prefix`.
+- `getContextUsage()`: snapshot or `null`. Mark estimates `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
 - `onSessionChanged(callback)` and `onContextUsageChanged(callback)` return unsubscribe. Both fire immediately and on changes; usage also fires on loads and completed responses.
-- `insertComposerText(text)`: append without sending.
-- `icon(name)`: new `<svg>` including replacements.
+- `insertComposerText(text)` appends without sending; `icon(name)` returns fresh SVG including replacements.
 
-Agent, skill, AI, memory, job and title-refresh helpers are owner-only, not for linked devices.
+Agent, skill, AI, memory, job and title-refresh helpers are owner-only (no linked devices).
+
+### Prompt navigation
+
+`const page = await ui.transcript.prompts()` lists prompts including unmounted turns (latest 200; `limit` ≤ 250). Follow `nextBefore`/`nextAfter` with `before`/`after`, even across empty pages. Oversized rows are skipped. Inexact totals and ordinals are `null` (`totalExact: false`).
+
+For `{id, snippet}` in `page.prompts`, check `(await ui.transcript.jumpTo(id, page)).ok` on selection. `ui.transcript.returnToLatest()` exits history. Debounce refreshes from `ui.transcript.onChanged(callback)`.
 
 ### Project sidebar and sessions
 

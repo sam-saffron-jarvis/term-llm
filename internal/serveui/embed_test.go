@@ -254,10 +254,12 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/BranchModals.js":      {raw: 9_500, gzip: 3_650},
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
-		// Importing the separate skills/AI chunk and exposing ui.skills and ui.ai
-		// takes it from 1.46/0.81 to 1.54/0.84 kB raw/gzip; that import is the
-		// cost of keeping their code out of the host.
-		"dist/chunks/extension-host.js": {raw: 1_600, gzip: 900},
+		// Importing the separate skills/AI and transcript-navigation chunks takes it
+		// to ~1.61/0.87 kB raw/gzip; those imports keep their code out of the host.
+		"dist/chunks/extension-host.js": {raw: 1_700, gzip: 900},
+		// Bounded prompt navigation (ui.transcript) loads only with the JS host:
+		// measured 5.61/2.02 kB raw/gzip.
+		"dist/chunks/extension-transcript.js": {raw: 5_850, gzip: 2_150},
 		// Skill files, drafts, AI generation and the file codec agents share:
 		// measured 1.92/0.99 kB raw/gzip, loaded only by the JS host.
 		"dist/chunks/extension-skills.js": {raw: 2_000, gzip: 1_050},
@@ -336,7 +338,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// those components import, measuring 119.34/24.54 kB.
 		// Inline .file-link chip styles in transcript.css measure 121.66/25.06 kB;
 		// the preview modal sheet stays lazy above.
-		"dist/app.css": {raw: 122_000, gzip: 25_200},
+		// Sticky .transcript-jump-banner positioning adds ~100 raw bytes: 122.10/25.13 kB.
+		"dist/app.css": {raw: 122_250, gzip: 25_200},
 		// Measured after the completed standalone port: 67.7/21.5 KiB JS and
 		// 16.7/4.1 KiB CSS. These limits retain modest growth headroom without
 		// allowing chat-only rendering dependencies into the Hub graph. The

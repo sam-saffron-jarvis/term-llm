@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/promptnav"
 )
 
 const (
@@ -52,20 +53,7 @@ type transcriptStartupSideload struct {
 	Bodies    transcriptBodiesResponse `json:"bodies"`
 }
 
-func transcriptRoleCode(role string) byte {
-	switch role {
-	case "user":
-		return 'u'
-	case "assistant":
-		return 'a'
-	case "tool":
-		return 't'
-	case "event":
-		return 'e'
-	default:
-		return '?'
-	}
-}
+func transcriptRoleCode(role string) byte { return wire.TranscriptRoleCode(role) }
 
 func (s *serveServer) transcriptIndexerForWeb() (session.TranscriptIndexer, bool) {
 	if s == nil || s.store == nil {
@@ -199,34 +187,7 @@ func (s *serveServer) handleSessionTranscript(w http.ResponseWriter, r *http.Req
 }
 
 func parseTranscriptBodyAnchors(raw string) ([]int64, error) {
-	if len(raw) > transcriptBodiesMaxQueryBytes {
-		return nil, fmt.Errorf("transcript bodies query is too long")
-	}
-	parts := strings.Split(strings.TrimSpace(raw), ",")
-	seen := make(map[int64]struct{}, len(parts))
-	anchors := make([]int64, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		id, err := strconv.ParseInt(part, 10, 64)
-		if err != nil || id <= 0 {
-			return nil, fmt.Errorf("invalid transcript body anchor %q", part)
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		anchors = append(anchors, id)
-		if len(anchors) > transcriptBodiesMaxAnchors {
-			return nil, fmt.Errorf("transcript bodies request exceeds %d turn anchors", transcriptBodiesMaxAnchors)
-		}
-	}
-	if len(anchors) == 0 {
-		return nil, fmt.Errorf("ids is required")
-	}
-	return anchors, nil
+	return wire.ParseTranscriptBodyAnchors(raw, transcriptBodiesMaxQueryBytes, transcriptBodiesMaxAnchors)
 }
 
 func expandTranscriptTurnRanges(items []session.TranscriptIndexItem, requested []int64) []session.TranscriptRange {
@@ -341,6 +302,15 @@ func (s *serveServer) handleSessionTranscriptBodies(w http.ResponseWriter, r *ht
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
+	promptJump, err := wire.ParseTranscriptPromptJumpFlag(r.URL.Query().Get("prompt"))
+	if err != nil {
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return
+	}
+	if promptJump {
+		s.handleSessionTranscriptPromptTurn(w, r, indexer, sessionID, requested)
+		return
+	}
 
 	snapshot, messages, err := readCoherentTranscriptProjection(r.Context(), indexer, sessionID, func(snapshot session.TranscriptSnapshot) []session.TranscriptRange {
 		return expandTranscriptTurnRanges(snapshot.Items, requested)
@@ -361,4 +331,34 @@ func (s *serveServer) handleSessionTranscriptBodies(w http.ResponseWriter, r *ht
 		Rev:      snapshot.Rev,
 		Messages: s.sessionMessageEntries(messages),
 	})
+}
+
+func (s *serveServer) handleSessionTranscriptPromptTurn(w http.ResponseWriter, r *http.Request, indexer session.TranscriptIndexer, sessionID string, requested []int64) {
+	wire.ServeTranscriptPromptTurn(w, r, requested, func(id int64) (int64, any, error) {
+		reader, ok := indexer.(session.TranscriptPromptTurnReader)
+		if !ok {
+			return 0, nil, session.ErrTranscriptRevisionUnsupported
+		}
+		rev, messages, err := reader.GetTranscriptPromptTurn(r.Context(), sessionID, id)
+		if err != nil {
+			return 0, nil, err
+		}
+		return rev, transcriptBodiesResponse{Rev: rev, Messages: s.sessionMessageEntries(messages)}, nil
+	}, writeTranscriptJSON)
+}
+
+func (s *serveServer) handleSessionTranscriptPrompts(w http.ResponseWriter, r *http.Request, sessionID string) {
+	indexer, ok := s.transcriptIndexerForWeb()
+	if !ok {
+		writeOpenAIError(w, http.StatusNotFound, "not_found_error", "revisioned transcript is unavailable")
+		return
+	}
+	reader, ok := indexer.(session.TranscriptPromptReader)
+	if !ok {
+		writeOpenAIError(w, http.StatusNotImplemented, "not_implemented_error", "bounded transcript prompt index is unavailable for this store")
+		return
+	}
+	wire.ServeTranscriptPrompts(w, r, func(query promptnav.Query) (promptnav.Page, error) {
+		return reader.GetTranscriptPrompts(r.Context(), sessionID, query)
+	}, writeTranscriptJSON)
 }

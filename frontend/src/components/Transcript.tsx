@@ -1262,6 +1262,7 @@ const MessageRow = memo(function MessageRow({
   bylineAuthor,
   resolveMedia,
   clock,
+  historical = false,
 }: {
   message: Message;
   streaming: boolean;
@@ -1270,6 +1271,7 @@ const MessageRow = memo(function MessageRow({
   bylineAuthor?: Message['author'] | null;
   resolveMedia: MarkdownMediaResolver;
   clock: ReadonlySignal<number>;
+  historical?: boolean;
 }) {
   const store = useStore();
   const [expanded, setExpanded] = useState(false);
@@ -1370,7 +1372,8 @@ const MessageRow = memo(function MessageRow({
             rebase={rebase}
             onMedia={media}
           />
-          {!['complete', 'completed', 'failed', 'cancelled'].includes(String(message.status)) &&
+          {!historical &&
+            !['complete', 'completed', 'failed', 'cancelled'].includes(String(message.status)) &&
             message.runId && (
               <button
                 class="text-action"
@@ -1440,7 +1443,7 @@ const MessageRow = memo(function MessageRow({
       {message.role === 'assistant' && message.content && copyTarget && (
         <div class="turn-action-panel">
           <TurnCopyButton text={responseText || message.content} />
-          {!store.linkedDevicesMode.value && !streaming && message.durableRowId && (
+          {!historical && !store.linkedDevicesMode.value && !streaming && message.durableRowId && (
             <button
               class="turn-action-btn turn-share-btn"
               type="button"
@@ -1451,7 +1454,7 @@ const MessageRow = memo(function MessageRow({
               <Icon name="share" />
             </button>
           )}
-          {message.durableRowId && (
+          {!historical && message.durableRowId && (
             <button
               class="turn-action-btn turn-branch-btn"
               type="button"
@@ -1471,17 +1474,20 @@ const MessageRow = memo(function MessageRow({
         {/* A user-message fork keeps the message and drops the reply, so the
             new path can redirect the same ask. Live steering and queued rows
             are not settled branch points yet. */}
-        {message.role === 'user' && message.durableRowId && !message.interruptState && (
-          <button
-            class="turn-action-btn turn-branch-btn"
-            type="button"
-            title="Branch after this message"
-            aria-label="Branch after this message"
-            onClick={() => store.openBranchContext(String(message.durableRowId))}
-          >
-            <Icon name="fork" />
-          </button>
-        )}
+        {!historical &&
+          message.role === 'user' &&
+          message.durableRowId &&
+          !message.interruptState && (
+            <button
+              class="turn-action-btn turn-branch-btn"
+              type="button"
+              title="Branch after this message"
+              aria-label="Branch after this message"
+              onClick={() => store.openBranchContext(String(message.durableRowId))}
+            >
+              <Icon name="fork" />
+            </button>
+          )}
       </MessageMeta>
     </article>
   );
@@ -1506,19 +1512,23 @@ export function Transcript() {
   const historySentinel = useRef<HTMLButtonElement>(null);
   const localExpanding = useRef(false);
   const prependAnchor = useRef<{ id: string; top: number } | null>(null);
-  const sourceMessages = store.visibleMessages.value;
+  const sessionId = store.activeSession.value?.id;
+  const activeJump = store.selectionStore.transcriptJump.value;
+  const jumpWindow = activeJump && activeJump.sessionId === sessionId ? activeJump : null;
+  const sourceMessages = jumpWindow
+    ? (jumpWindow.messages as Message[])
+    : store.visibleMessages.value;
   const thinkingPolicy = store.thinking.policy.value;
   const messages = useMemo(
     () => thinkingTranscript(sourceMessages, thinkingPolicy),
     [sourceMessages, thinkingPolicy],
   );
-  const sessionId = store.activeSession.value?.id;
   // Attention is only acknowledged while the completed outcome is in view.
   useEffect(() => {
     if (!sessionId) return;
-    store.attentionAck.setAtTail(sessionId, nearTail);
+    store.attentionAck.setAtTail(sessionId, !jumpWindow && nearTail);
     return () => store.attentionAck.setAtTail(sessionId, false);
-  }, [store, sessionId, nearTail]);
+  }, [store, sessionId, nearTail, jumpWindow]);
   useLayoutEffect(() => {
     const root = scroll.current;
     if (root) return bindTranscriptMedia(root);
@@ -1567,12 +1577,15 @@ export function Transcript() {
   }, [editingInline]);
   const mediaLimit = mediaWindowLimit(store, messages, turnLimit);
   const runs = useMemo(
-    () => windowTranscript(messages, mediaLimit, nearTail),
-    [messages, mediaLimit, nearTail],
+    () =>
+      jumpWindow
+        ? [{ type: 'messages' as const, key: `jump-${jumpWindow.targetId}`, messages }]
+        : windowTranscript(messages, mediaLimit, nearTail),
+    [jumpWindow, messages, mediaLimit, nearTail],
   );
-  const localGap = runs.find((run) => run.type === 'gap');
-  const olderAnchors = store.activeSession.value?.olderTranscriptAnchors;
-  const hasEarlier = Boolean(localGap || olderAnchors?.length);
+  const localGap = jumpWindow ? undefined : runs.find((run) => run.type === 'gap');
+  const olderAnchors = jumpWindow ? undefined : store.activeSession.value?.olderTranscriptAnchors;
+  const hasEarlier = Boolean(!jumpWindow && (localGap || olderAnchors?.length));
   const historyLoading = store.selectionStore.historyLoading.value === sessionId;
   const historyError = store.selectionStore.historyError.value === sessionId;
   const capturePrependAnchor = useCallback(() => {
@@ -1718,7 +1731,7 @@ export function Transcript() {
     if (wasHydratingTranscript.current && !hydratingTranscript) programmaticScrollTops.current = [];
     wasHydratingTranscript.current = hydratingTranscript;
     const element = scroll.current;
-    if (element && stickToTail.current) {
+    if (element && stickToTail.current && !jumpWindow) {
       element.scrollTop = element.scrollHeight;
       const pinnedTop = element.scrollTop;
       const recentTops = programmaticScrollTops.current;
@@ -1726,7 +1739,39 @@ export function Transcript() {
         programmaticScrollTops.current = [...recentTops.slice(-7), pinnedTop];
       }
     }
-  }, [messages, hydratingTranscript]);
+  }, [messages, hydratingTranscript, jumpWindow]);
+  const scrollRequest = store.selectionStore.transcriptScrollRequest.value;
+  useLayoutEffect(() => {
+    const element = scroll.current;
+    if (!element || !scrollRequest || scrollRequest.sessionId !== sessionId) return;
+    if (scrollRequest.kind === 'tail') {
+      stickToTail.current = true;
+      setNearTail(true);
+      element.scrollTop = element.scrollHeight;
+      const pinnedTop = element.scrollTop;
+      const recentTops = programmaticScrollTops.current;
+      if (recentTops.at(-1) !== pinnedTop) {
+        programmaticScrollTops.current = [...recentTops.slice(-7), pinnedTop];
+      }
+    } else {
+      const durableId = scrollRequest.id;
+      const row = [
+        ...element.querySelectorAll<HTMLElement>('[data-durable-id], [data-durable-ids]'),
+      ].find(
+        (candidate) =>
+          Number(candidate.dataset.durableId) === durableId ||
+          candidate.dataset.durableIds?.split(' ').includes(String(durableId)),
+      );
+      stickToTail.current = false;
+      programmaticScrollTops.current = [];
+      if (row) {
+        element.scrollTop +=
+          row.getBoundingClientRect().top - element.getBoundingClientRect().top - 16;
+      }
+      setNearTail(false);
+    }
+    store.selectionStore.consumeTranscriptScroll(scrollRequest.seq);
+  }, [scrollRequest, sessionId, messages, store]);
   useLayoutEffect(() => {
     const element = scroll.current;
     const anchor = prependAnchor.current;
@@ -1833,7 +1878,7 @@ export function Transcript() {
         } else if (distanceFromTail > 1) {
           programmaticScrollTops.current = [];
           stickToTail.current = false;
-        } else if (distanceFromTail <= 0) stickToTail.current = true;
+        } else if (distanceFromTail <= 0 && !jumpWindow) stickToTail.current = true;
 
         setNearTail(distanceFromTail < 96);
         maybeLoadEarlier();
@@ -1848,7 +1893,23 @@ export function Transcript() {
         aria-busy={hydratingTranscript || undefined}
         aria-label={hydratingTranscript ? 'Loading conversation' : undefined}
       >
-        {!messages.length && !hydratingTranscript && (
+        {jumpWindow && (
+          <nav class="delegated-presence transcript-jump-banner" aria-label="Transcript navigation">
+            <span>
+              {store.streaming.value
+                ? 'Viewing earlier turn · Response streaming'
+                : 'Viewing earlier turn'}
+            </span>
+            <button
+              type="button"
+              class="text-action"
+              onClick={() => store.selectionStore.clearTranscriptJump(true)}
+            >
+              Back to latest
+            </button>
+          </nav>
+        )}
+        {!messages.length && !hydratingTranscript && !jumpWindow && (
           <div class="empty-chat">
             <h2>{store.config.title || 'How can I help?'}</h2>
             <p>Start a conversation with your agent.</p>
@@ -1908,22 +1969,25 @@ export function Transcript() {
                       }
                       resolveMedia={resolverForMessage(message.id, mediaByReference)}
                       clock={clock}
+                      historical={Boolean(jumpWindow)}
                     />
                     {placement?.after === message && divider}
                   </Fragment>
                 );
               }),
         )}
-        {sessionId && store.branchStore.notesJobs.value.has(sessionId) && (
+        {!jumpWindow && sessionId && store.branchStore.notesJobs.value.has(sessionId) && (
           <PathNotesPending sessionId={sessionId} />
         )}
-        {activeRun?.phase && (
+        {!jumpWindow && activeRun?.phase && (
           <div class="message phase transient" role="status">
             {activeRun.phase}
           </div>
         )}
-        {activeRun?.modelSwap && <ModelSwapBoundary swap={activeRun.modelSwap} transient />}
-        {livenessUnknown && (
+        {!jumpWindow && activeRun?.modelSwap && (
+          <ModelSwapBoundary swap={activeRun.modelSwap} transient />
+        )}
+        {!jumpWindow && livenessUnknown && (
           <div
             class="streaming-indicator streaming-indicator-unknown"
             role="status"
@@ -1933,7 +1997,7 @@ export function Transcript() {
             <span class="streaming-indicator-text">{livenessText}</span>
           </div>
         )}
-        {showActivity && activity && (
+        {!jumpWindow && showActivity && activity && (
           <div
             class={`streaming-indicator streaming-indicator-${activity.kind}`}
             role={activity.kind === 'thinking' ? undefined : 'status'}

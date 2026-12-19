@@ -6,6 +6,7 @@ import type {
   AskUserPrompt,
   CurrentPlan,
   Goal,
+  Message,
   Session,
 } from '../domain/types';
 import { olderTranscriptAnchors, transcriptMutationHeadID } from '../domain/transcript';
@@ -30,9 +31,28 @@ import { approvalPrompt, askUserPrompt, listFrom, recordValue } from './store-ut
 /** Result of one authoritative hydration of the selected session. */
 export type SessionLoadOutcome = 'loaded' | 'missing' | 'failed' | 'superseded';
 
+/** Isolated local transcript window for jumping to an unmounted historical turn. */
+export interface TranscriptJumpWindow {
+  readonly sessionId: string;
+  readonly rev: number;
+  readonly targetId: number;
+  readonly messages: readonly Message[];
+}
+
+/** One-shot scroll instruction consumed by Transcript after committing DOM updates. */
+export type TranscriptScrollRequest =
+  | { readonly sessionId: string; readonly kind: 'tail'; readonly seq: number }
+  | {
+      readonly sessionId: string;
+      readonly kind: 'durable';
+      readonly id: number;
+      readonly seq: number;
+    };
+
 /** Owns navigation, selection generations, and authoritative session hydration. */
 export class SelectionStore {
   private epoch = 0;
+  private scrollRequestSeq = 0;
   readonly headerLoading = signal(false);
   /**
    * Selected session whose visible transcript came from the persistent
@@ -52,7 +72,10 @@ export class SelectionStore {
   readonly transcriptLoading = signal('');
   readonly historyLoading = signal('');
   readonly historyError = signal('');
+  readonly transcriptJump = signal<TranscriptJumpWindow | null>(null);
+  readonly transcriptScrollRequest = signal<TranscriptScrollRequest | null>(null);
   private historyRequest: AbortController | undefined;
+  private jumpRequest: AbortController | undefined;
   private headerDeadline: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -75,8 +98,62 @@ export class SelectionStore {
   dispose(): void {
     ++this.epoch;
     this.cancelHistoryRequest();
+    this.clearTranscriptJump();
     clearTimeout(this.headerDeadline);
     this.transcriptLoading.value = '';
+  }
+
+  beginTranscriptJumpRequest(): AbortController {
+    this.jumpRequest?.abort();
+    const controller = new AbortController();
+    this.jumpRequest = controller;
+    return controller;
+  }
+
+  finishTranscriptJumpRequest(controller: AbortController): boolean {
+    if (this.jumpRequest !== controller) return false;
+    this.jumpRequest = undefined;
+    return true;
+  }
+
+  setTranscriptJump(window: TranscriptJumpWindow): void {
+    batch(() => {
+      this.transcriptJump.value = window;
+      this.queueTranscriptScroll(window.sessionId, 'durable', window.targetId);
+    });
+  }
+
+  clearTranscriptJump(scrollToTail = false): void {
+    this.jumpRequest?.abort();
+    this.jumpRequest = undefined;
+    const previous = this.transcriptJump.peek();
+    const sessionId = this.sessionsStore.activeSessionId.peek();
+    batch(() => {
+      this.transcriptJump.value = null;
+      if (scrollToTail && sessionId) {
+        this.queueTranscriptScroll(sessionId, 'tail');
+      } else if (
+        previous &&
+        !scrollToTail &&
+        this.transcriptScrollRequest.peek()?.sessionId === previous.sessionId
+      ) {
+        this.transcriptScrollRequest.value = null;
+      }
+    });
+  }
+
+  queueTranscriptScroll(sessionId: string, kind: 'tail' | 'durable', id?: number): void {
+    const seq = ++this.scrollRequestSeq;
+    this.transcriptScrollRequest.value =
+      kind === 'durable' && id != null
+        ? { sessionId, kind: 'durable', id, seq }
+        : { sessionId, kind: 'tail', seq };
+  }
+
+  consumeTranscriptScroll(seq: number): void {
+    if (this.transcriptScrollRequest.peek()?.seq === seq) {
+      this.transcriptScrollRequest.value = null;
+    }
   }
 
   private setUnverified(id: string, unverified: boolean): void {
@@ -105,6 +182,7 @@ export class SelectionStore {
     this.sideQuestions.reset();
     const epoch = ++this.epoch;
     this.cancelHistoryRequest();
+    this.clearTranscriptJump();
     clearTimeout(this.headerDeadline);
     batch(() => {
       // Verification is per session: navigating away and back must not turn
@@ -210,6 +288,7 @@ export class SelectionStore {
     this.sideQuestions.reset();
     ++this.epoch;
     this.cancelHistoryRequest();
+    this.clearTranscriptJump();
     clearTimeout(this.headerDeadline);
     this.headerLoading.value = false;
     this.transcriptLoading.value = '';
@@ -647,6 +726,7 @@ export class SelectionStore {
         expected_head_id: headID,
       });
       await this.runEngine.refreshSessionMessages(owner, Number(result.rev) || 0);
+      if (this.transcriptJump.peek()?.sessionId === owner) this.clearTranscriptJump();
       if (this.sessionsStore.activeSessionId.peek() === owner)
         this.composer.prompt.value = operation === 'undo' ? String(result.user_text || '') : '';
       this.services.toast(

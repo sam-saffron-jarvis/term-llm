@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
 	"github.com/term-llm/term-llm/internal/session/compactiondb"
 	"github.com/term-llm/term-llm/internal/session/modelevidence"
 	"github.com/term-llm/term-llm/internal/session/notificationdb"
+	"github.com/term-llm/term-llm/internal/session/promptnav"
 )
 
 func (s *SQLiteStore) AddMessage(ctx context.Context, sessionID string, msg *Message) error {
@@ -1197,42 +1197,7 @@ func (s *SQLiteStore) RedoLastUserTurn(ctx context.Context, sessionID string, ex
 }
 
 func transcriptRowHasDisplayBody(role core.Role, parts []core.Part, planToolCalls map[string]bool) bool {
-	if role == core.RoleEvent {
-		msg := core.Message{Role: role, Parts: parts}
-		if _, ok := core.ParseModelSwapMarker(msg); ok {
-			return true
-		}
-		if _, ok := llm.ParseRunErrorMarker(msg); ok {
-			return true
-		}
-	}
-	for _, part := range parts {
-		switch part.Type {
-		case core.PartText:
-			if part.Text != "" {
-				return true
-			}
-		case core.PartImage:
-			return true
-		case core.PartSkillActivation:
-			if role == core.RoleEvent && part.SkillActivation != nil {
-				return true
-			}
-		case core.PartToolActivity:
-			if part.ToolActivity != nil {
-				return true
-			}
-		case core.PartToolCall:
-			if part.ToolCall != nil {
-				return true
-			}
-		case core.PartToolResult:
-			if part.ToolResult != nil && (part.ToolResult.IsError || core.ToolResultHasDisplayMedia(part.ToolResult) || len(part.ToolResult.GuardianReviews) > 0 || part.ToolResult.Name == "update_plan" || part.ToolResult.Name == "ask_user" || planToolCalls[part.ToolResult.ID]) {
-				return true
-			}
-		}
-	}
-	return false
+	return promptnav.RowHasDisplayBody(role, parts, planToolCalls)
 }
 
 func (s *SQLiteStore) queryDB() *sql.DB {
@@ -1472,13 +1437,7 @@ func (s *SQLiteStore) GetMessagesByTranscriptRanges(ctx context.Context, session
 		if closeErr != nil {
 			return 0, nil, fmt.Errorf("close transcript bodies: %w", closeErr)
 		}
-		visible := messages[:0]
-		for i := range messages {
-			if !messages[i].hiddenFromTranscript() {
-				visible = append(visible, messages[i])
-			}
-		}
-		messages = visible
+		messages = filterVisibleTranscriptMessages(messages)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, nil, fmt.Errorf("commit transcript bodies read: %w", err)
