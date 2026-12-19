@@ -942,82 +942,16 @@
 }
 
 .subagent-row-copy {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-inline-size: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .subagent-row-title {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 0.86rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.subagent-row-time {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.subagent-open {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  min-inline-size: 28px;
-  min-block-size: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--link);
-  cursor: pointer;
-}
-
-.subagent-open:hover,
-.subagent-open:focus-visible,
-.subagent-link:hover,
-.subagent-link:focus-visible {
-  background: var(--surface-2);
-}
-
-.subagent-target-links {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.subagent-targets .subagent-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  max-inline-size: 100%;
-  color: var(--link);
-  text-align: start;
-}
-
-.subagent-link-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.subagent-identity {
-  margin: 0 0 0.5rem;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-}
-
-.subagent-identity dt {
   color: var(--text);
 }
 
-.subagent-identity dd {
-  margin: 0 0 0.25rem;
-  overflow-wrap: anywhere;
+.subagent-link {
+  color: var(--link);
 }
 
 .tool-progress-quiet {

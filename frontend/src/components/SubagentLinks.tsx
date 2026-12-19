@@ -15,13 +15,13 @@ export function SubagentLink({
 }) {
   return (
     <button
-      class={iconOnly ? 'subagent-open' : 'text-action subagent-link'}
+      class="text-action subagent-link"
       type="button"
       aria-label={`Open subagent: ${title}`}
       title={iconOnly ? `Open subagent: ${title}` : undefined}
       onClick={() => onOpen(sessionId)}
     >
-      {!iconOnly && <span class="subagent-link-title">{title}</span>}
+      {!iconOnly && title}
       <Icon class="glyph-icon" name="arrow-up-right" />
     </button>
   );
@@ -38,16 +38,13 @@ export function SubagentTargetLinks({
   if (!targets.length) return null;
   const titles = subagentTitles(targets);
   return (
-    <span class="subagent-target-links">
+    <div class="subagent-target-links">
       {targets.map((target, index) => (
-        <SubagentLink
-          key={target.sessionId}
-          title={titles[index]}
-          sessionId={target.sessionId}
-          onOpen={onOpen}
-        />
+        <div key={target.sessionId}>
+          <SubagentLink title={titles[index]} sessionId={target.sessionId} onOpen={onOpen} />
+        </div>
       ))}
-    </span>
+    </div>
   );
 }
 
@@ -56,17 +53,14 @@ export function SubagentIdentity({ targets }: { targets: SubagentTarget[] }) {
   if (!targets.length) return null;
   const titles = subagentTitles(targets);
   return (
-    <dl class="subagent-identity">
+    <div class="subagent-identity">
       {targets.map((target, index) => (
         <div key={target.sessionId}>
-          <dt>{titles[index]}</dt>
-          <dd>
-            {target.handle && <code>{target.handle}</code>}
-            {target.handle && ' · '}
-            <code>{target.sessionId}</code>
-          </dd>
+          <strong>{titles[index]}</strong> {target.handle && <code>{target.handle}</code>}
+          {target.handle && ' · '}
+          <code>{target.sessionId}</code>
         </div>
       ))}
-    </dl>
+    </div>
   );
 }

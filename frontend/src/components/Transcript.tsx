@@ -548,15 +548,15 @@ function SubagentProgressLine({
     const meta = [target?.agentName, target?.model, ...parts].filter(Boolean);
     return (
       <div class="tool-progress subagent-row">
-        <span class="subagent-row-copy">
+        <div class="subagent-row-copy">
           {labelled && <strong class="subagent-row-title">{title}</strong>}
-          <span class="subagent-row-meta">
+          <div class="subagent-row-meta">
             {meta.join(' · ')}
             {quiet}
-          </span>
-        </span>
+          </div>
+        </div>
         {labelled && tool.startedAt && (
-          <span class="subagent-row-time">
+          <span>
             <ElapsedDuration
               startedAt={tool.startedAt}
               durationMs={tool.durationMs}
