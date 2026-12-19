@@ -1,4 +1,5 @@
-// Package exchange derives short-lived relay credentials using the OAuth 2.0 JWT bearer grant.
+// Package exchange derives short-lived relay credentials using OAuth 2.0 JWT
+// bearer or refresh-token grants.
 package exchange
 
 import (
@@ -23,10 +24,10 @@ type Config struct {
 	Secret                   string  `json:"secret" yaml:"secret"`
 	TokenURL                 string  `json:"token_url" yaml:"token_url"`
 	AllowedOrigin            string  `json:"allowed_origin" yaml:"allowed_origin"`
-	Signing                  Signing `json:"signing" yaml:"signing"`
+	Signing                  Signing `json:"signing,omitzero" yaml:"signing,omitempty"`
 	AssertionLifetimeSeconds int     `json:"assertion_lifetime_seconds,omitempty" yaml:"assertion_lifetime_seconds,omitempty"`
 	Scope                    string  `json:"scope,omitempty" yaml:"scope,omitempty"`
-	Claims                   Claims  `json:"claims" yaml:"claims"`
+	Claims                   Claims  `json:"claims,omitzero" yaml:"claims,omitempty"`
 }
 type Signing struct {
 	Algorithm string `json:"algorithm" yaml:"algorithm"`
@@ -47,6 +48,7 @@ type Claims struct {
 type signingSecret struct {
 	keys     map[string]*rsa.PrivateKey
 	metadata map[string]string
+	refresh  *refreshCredential
 }
 
 func privateKey(value string) *rsa.PrivateKey {
@@ -72,7 +74,7 @@ func privateKey(value string) *rsa.PrivateKey {
 }
 
 func parseSecret(format, value string) (signingSecret, error) {
-	s := signingSecret{map[string]*rsa.PrivateKey{}, map[string]string{}}
+	s := signingSecret{keys: map[string]*rsa.PrivateKey{}, metadata: map[string]string{}}
 	if len(value) > 16<<10 || strings.ContainsRune(value, 0) {
 		return s, errors.New("signing secret exceeds 16 KiB or contains a NUL")
 	}
@@ -84,7 +86,11 @@ func parseSecret(format, value string) (signingSecret, error) {
 	case "json":
 		var fields map[string]json.RawMessage
 		if json.Unmarshal([]byte(value), &fields) != nil || fields == nil {
-			return s, errors.New("expected a JSON object with a signing key")
+			return s, errors.New("expected a JSON object with a signing key or OAuth refresh credential")
+		}
+		refresh, hasRefresh, err := parseRefreshFields(fields)
+		if err != nil {
+			return s, err
 		}
 		for name, raw := range fields {
 			var v string
@@ -105,11 +111,15 @@ func parseSecret(format, value string) (signingSecret, error) {
 				}
 			}
 		}
+		if hasRefresh && len(s.keys) > 0 {
+			return s, errors.New("JSON secret cannot combine RSA signing keys and an OAuth refresh token")
+		}
+		s.refresh = refresh
 	default:
-		return s, errors.New("a JSON or PEM signing secret is required")
+		return s, errors.New("a JSON or PEM structured secret is required")
 	}
-	if len(s.keys) == 0 {
-		return s, errors.New("expected an unencrypted RSA signing key (2048–8192 bits)")
+	if len(s.keys) == 0 && s.refresh == nil {
+		return s, errors.New("expected an unencrypted RSA signing key (2048–8192 bits) or an OAuth authorized-user JSON with client_id and refresh_token")
 	}
 	return s, nil
 }
@@ -139,11 +149,23 @@ func validateURL(raw string, originOnly bool) bool {
 	return !originOnly || u.EscapedPath() == "" || u.EscapedPath() == "/"
 }
 func validateConfig(c Config) error {
-	switch {
-	case c.Type != "oauth2_jwt_bearer" || c.Signing.Algorithm != "RS256":
-		return errors.New("expected an OAuth JWT bearer exchange with RS256 signing")
-	case !validateURL(c.TokenURL, false) || !validateURL(c.AllowedOrigin, true):
+	if !validateURL(c.TokenURL, false) || !validateURL(c.AllowedOrigin, true) {
 		return errors.New("expected an HTTPS token endpoint and HTTPS upstream origin without user info, query or fragment")
+	}
+	switch c.Type {
+	case TypeJWTBearer:
+		return validateJWTBearerConfig(c)
+	case TypeRefreshToken:
+		return validateRefreshConfig(c)
+	default:
+		return errors.New("expected an oauth2_jwt_bearer or oauth2_refresh_token exchange")
+	}
+}
+
+func validateJWTBearerConfig(c Config) error {
+	switch {
+	case c.Signing.Algorithm != "RS256":
+		return errors.New("expected an OAuth JWT bearer exchange with RS256 signing")
 	case c.AssertionLifetimeSeconds < 1 || c.AssertionLifetimeSeconds > 3600:
 		return errors.New("assertion lifetime must be 1–3600 seconds")
 	case c.Scope != "" && c.Claims.Scope != "":
@@ -161,14 +183,36 @@ func validateConfig(c Config) error {
 	return nil
 }
 
+func validateRefreshConfig(c Config) error {
+	if c.TokenURL != googleTokenURL {
+		return errors.New("OAuth refresh token exchange token_url must be https://oauth2.googleapis.com/token")
+	}
+	if c.AllowedOrigin != colabAllowedOrigin {
+		return errors.New("OAuth refresh token exchange allowed_origin must be https://colab.research.google.com")
+	}
+	if c.Signing != (Signing{}) || c.AssertionLifetimeSeconds != 0 || c.Claims != (Claims{}) {
+		return errors.New("OAuth refresh token exchange does not accept signing, assertion_lifetime_seconds, or claims")
+	}
+	if c.Scope != "" && (!safeText(c.Scope, 4096) || strings.Contains(c.Scope, "-----BEGIN")) {
+		return errors.New("invalid OAuth scope")
+	}
+	return nil
+}
+
 // Waiting allows an explicitly declared stored key to be provisioned after
 // operator-file startup. No grant made in this state can authorize a live key.
 func Waiting(c Config, format string) (*Source, error) {
-	if c.AssertionLifetimeSeconds == 0 {
+	if c.Type == TypeJWTBearer && c.AssertionLifetimeSeconds == 0 {
 		c.AssertionLifetimeSeconds = 300
 	}
 	if err := validateConfig(c); err != nil {
 		return nil, err
+	}
+	if c.Type == TypeRefreshToken {
+		if format != "json" {
+			return nil, errors.New("OAuth refresh token exchange requires a JSON secret")
+		}
+		return &Source{config: c, fingerprint: "unavailable:" + authority(c, ""), lastErr: errors.New("OAuth refresh secret missing; store the declared credential in Credentials")}, nil
 	}
 	if format == "pem" && (c.Signing.KeyField != "" || c.Signing.Kid != nil || c.Claims.IssuerField != "") || format == "json" && c.Signing.KeyField == "" {
 		return nil, errors.New("signing fields do not match declared secret format")
@@ -176,13 +220,16 @@ func Waiting(c Config, format string) (*Source, error) {
 	return &Source{config: c, fingerprint: "unavailable:" + authority(c, ""), lastErr: errors.New("signing secret missing; store the declared key in Credentials")}, nil
 }
 
-// Compile parses a signing credential and resolves public claims without contacting the issuer.
+// Compile parses a signing or refresh credential and resolves public claims without contacting the issuer.
 func Compile(c Config, format, value string) (*Source, error) {
-	if c.AssertionLifetimeSeconds == 0 {
+	if c.Type == TypeJWTBearer && c.AssertionLifetimeSeconds == 0 {
 		c.AssertionLifetimeSeconds = 300
 	}
 	if err := validateConfig(c); err != nil {
 		return nil, err
+	}
+	if c.Type == TypeRefreshToken {
+		return compileRefresh(c, format, value)
 	}
 	s, err := parseSecret(format, value)
 	if err != nil {
@@ -209,6 +256,31 @@ func Compile(c Config, format, value string) (*Source, error) {
 	return &Source{config: c, issuer: issuer, kid: kid, key: key, fingerprint: authority(c, issuer), client: newClient()}, nil
 }
 
+func compileRefresh(c Config, format, value string) (*Source, error) {
+	if format != "json" {
+		return nil, errors.New("OAuth refresh token exchange requires a JSON secret")
+	}
+	s, err := parseSecret(format, value)
+	if err != nil {
+		return nil, err
+	}
+	if s.refresh == nil {
+		return nil, errors.New("OAuth refresh secret requires client_id and refresh_token")
+	}
+	issuer := s.refresh.clientID
+	digest := s.refresh.digest()
+	// client_id is shared across Google Colab CLI users, so bind the grant
+	// fingerprint to the credential digest too: switching users requires reapproval.
+	return &Source{
+		config:      c,
+		issuer:      issuer,
+		refreshCred: s.refresh,
+		credDigest:  digest,
+		fingerprint: authority(c, issuer+":"+digest),
+		client:      newClient(),
+	}, nil
+}
+
 // Keep this encoding independent of config additions. The assertion's TTL is
 // not the lifetime or authority of the access token granted to the relay.
 func authority(c Config, issuer string) string {
@@ -223,9 +295,12 @@ func authority(c Config, issuer string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-// HealthFingerprint invalidates old diagnostic evidence on key rotation, even
-// when the approved principal and its grant fingerprint remain the same.
+// HealthFingerprint invalidates old diagnostic evidence on key or credential
+// rotation, even when the approved principal and its grant fingerprint remain the same.
 func (s *Source) HealthFingerprint() string {
+	if s.refreshCred != nil {
+		return s.Fingerprint() + ":" + s.credDigest
+	}
 	if s.key == nil {
 		return s.Fingerprint()
 	}

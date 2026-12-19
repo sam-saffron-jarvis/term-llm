@@ -24,7 +24,12 @@ func (s *Service) fetchNativeUsageBinding(ctx context.Context, snap *snapshot, b
 	access := b.apiKey
 	var a accountRecord
 	var err error
-	if b.identity != "" {
+	if b.route.exchange != nil {
+		access, err = b.route.exchange.Token(ctx)
+		if err != nil {
+			return nativeUsageReport{}, err
+		}
+	} else if b.identity != "" {
 		a, access, err = s.nativeUsageAccess(ctx, snap, b)
 		if err != nil {
 			return nativeUsageReport{}, err
@@ -120,6 +125,9 @@ func (s *Service) requestNativeUsage(ctx context.Context, bound func() bool, kin
 	case "opencode-go":
 		rp.ApplyOpenCodeGoAttributionHeaders(headers, "")
 		endpoint, decode = rp.OpenCodeGoBaseURL+"/usage", nativeusage.DecodeOpenCodeGo
+	case "colab":
+		headers.Set("X-Colab-Client-Agent", "colab-cli")
+		endpoint, decode = "https://colab.research.google.com"+colabUsagePath+"?authuser=0", nativeusage.DecodeColab
 	case "openrouter":
 		endpoint, decode = "https://openrouter.ai/api/v1/key", nativeusage.DecodeOpenRouter
 	default:

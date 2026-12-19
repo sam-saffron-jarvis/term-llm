@@ -287,31 +287,23 @@ A relay can serve GitHub, Discourse, or a private HTTPS API without a preset.
 Relays are not advertised in term-llm provider discovery. Use the service's own
 client or make HTTP requests directly to the relay mount.
 
-1. Open **Providers → Add provider → Relay to an HTTPS API**. Enter the
-   upstream URL, the header and optional prefix clients use for their tokens,
-   and the header, prefix and secret the proxy uses upstream. Add any fixed or
-   per-client headers, then enter the allowed methods and paths.
-2. In **Access**, approve an existing client or choose **New client**. For
-   per-client headers, enter one value for every declared name. Values are
-   stored with that client's approval, with no default or inheritance. Changing
-   a value re-approves the client without issuing a new token. Changing the set
-   of per-client header names or the client token header or prefix requires
+1. Under **Providers → Add provider → Relay to an HTTPS API**, enter the upstream
+   URL, client and upstream token headers and prefixes, upstream secret, fixed
+   or per-client headers, and allowed methods and paths.
+2. In **Access**, approve a client. Supply every per-client header value; none
+   are inherited. Changing a value reapproves that client without rotating its
+   token. Changing header names or the client token header or prefix requires
    fresh approvals.
-3. Share the base URL and token header shown in the connection instructions.
-   A new token is shown only once. The proxy sets the upstream API key and the
-   fixed and per-client headers; clients do not need to send those values.
+3. Share the displayed base URL, header and one-time token. The proxy supplies
+   upstream secrets and managed headers.
 
-To contact the service, open **Test**, enter a path such as `/t/123` (not a
-full URL or the local mount), then select **Send GET**. If the relay uses
-per-client headers, choose an approved client. A draft uses temporary header
-values instead. This sends one request to the configured upstream, without
-following redirects. No preview or extra confirmation is required.
+**Test → Send GET** sends one request without confirmation or redirects. Use a
+relative path (`/t/123`), not a URL or local mount. Select an approved client
+for per-client headers; drafts use temporary values.
 
-For a local preview instead, in **Connection → Dry run**, select a client and enter an HTTP method and
-path relative to the relay mount, such as `/t/123?sort=date`. The preview
-shows whether the request would be allowed, the matched entry, the upstream
-URL when available, and the managed headers with secrets redacted. It never
-contacts the upstream or consumes rate-limit capacity.
+**Connection → Dry run** previews a client's method and relative path
+(`/t/123?sort=date`), decision, matched rule, destination if available and
+redacted managed headers without contacting upstream or consuming quota.
 
 ### Relay restrictions
 
@@ -351,34 +343,24 @@ following one bypasses the proxy.
 
 ### Credential exchanges for relays
 
-When an API requires a short-lived bearer token, configure the proxy to sign
-and exchange a JWT instead of giving the client a private key. This implements
-the [OAuth 2.0 JWT bearer authorization grant](https://www.rfc-editor.org/rfc/rfc7523#section-2.1),
+For short-lived bearer tokens, let the proxy exchange protected credentials.
+**Credentials → Exchanges** creates [JWT bearer grants](https://www.rfc-editor.org/rfc/rfc7523#section-2.1),
 not JWT client authentication. Google service account and Salesforce templates
-prefill the same generic settings as **Custom JWT bearer**.
+prefill **Custom JWT bearer** settings. For personal Google credentials, see
+[Colab](#google-colab).
 
-1. In **Credentials → Secrets**, choose **Add secret**. Select JSON or PEM and
-   supply a private file or paste the signing credential. Use an unencrypted
-   RSA key (PKCS#8 or PKCS#1, 2048–8192 bits). For JSON the PEM must be a
-   top-level string. Plain-text API keys and signing secrets are not interchangeable.
-2. In **Credentials → Exchanges**, add an exchange. Select the signing secret,
-   trusted HTTPS token endpoint and **one** allowed upstream origin (scheme,
-   host and optional port, no path). Review the audience and issuer under
-   **Signing & JWT claims**. A subject may impersonate a user. Only configure
-   it when the issuer requires it. Choose whether scope belongs in the signed
-   claims or in the token request form, not both.
-3. **Test exchange** contacts the token endpoint with a signed assertion and
-   discards the returned token. It does not exercise API permissions. Saving
-   alone does not make a request. Only use trusted endpoints: the issuer
-   receives a signed assertion and the relay destination receives the token.
-4. Under **Providers**, add an HTTPS relay or edit its **Connection**. Choose
-   **Use a credential exchange**, select an exchange or choose **New exchange**
-   to create one for the current origin, and restrict the methods
-   and paths. Approve clients under **Access**. Clients keep sending their own
-   proxy tokens, not upstream credentials.
+1. Under **Credentials → Secrets**, upload or paste an unencrypted RSA key
+   (PKCS#8 or PKCS#1, 2048–8192 bits) as PEM or a top-level JSON string field.
+   Structured secrets cannot serve as static headers.
+2. Add an exchange. Trust both the HTTPS token endpoint receiving the assertion
+   and the single origin receiving its token. Check audience and issuer. Only
+   set a subject if required: it can impersonate a user. Specify scope in either
+   claims or the request form.
+3. **Test exchange** mints and discards a token without testing API permissions.
+4. In the relay's **Connection**, select **Use a credential exchange**, restrict
+   methods and paths, then approve clients under **Access**.
 
-For example, an operator file could bind a reporting identity to a BigQuery
-relay. Replace `my-project` with your query execution project:
+BigQuery example (replace `my-project`):
 
 ```yaml
 secrets:
@@ -413,29 +395,48 @@ routes:
       - GET /queries/*
 ```
 
-For **Admin → Import configuration**, store the JSON secret first and use
-`analytics-sa: {format: json, stored: analytics-sa}`. Choose **Merge** to add
-this example alongside your other providers. For PEM, omit `key_field`
-and `kid`, and use a literal `iss` rather than `iss_field`. Only `client_email`,
-`client_id`, `issuer`, `project_id`, `private_key_id` and `kid` are available
-as public metadata fields. Treat claim settings as public configuration. The
-assertion lifetime (default 300 seconds, maximum 3600) is independent of the
-issued access token. Tokens are cached in memory per exchange and refreshed on
-demand before expiry, at most an hour after issue (five minutes if no expiry
-was supplied). A 401 invalidates the rejected token without replaying the request.
-Repeated rejections within five seconds pause minting for five seconds. If an
-early refresh fails, an unexpired token remains usable until its actual expiry.
-A relay dry run never mints a token.
+For **Admin → Import configuration → Merge**, store the secret first and
+use `stored: analytics-sa` instead of `file`. For PEM omit `key_field` and
+`kid`; use literal `iss`. Claims are public. Only `client_email`, `client_id`,
+`issuer`, `project_id`, `private_key_id` and `kid` are public metadata fields.
 
-Only allow trusted API paths. Response bodies are forwarded unchanged, so do
-not allow endpoints that echo authorization headers or issue credentials.
-Payload debugging skips response bodies on exchange-backed relays.
+Assertion lifetime (default 300s, maximum 3600s) is independent of token
+lifetime. Exchanges cache tokens in memory for at most one hour (five minutes
+without expiry). Failed early refresh preserves unexpired tokens. A 401 evicts
+without replay; repeated rejections within five seconds pause minting for five
+seconds. Dry runs never mint. Payload debugging skips exchange response bodies,
+but clients receive them unchanged. Avoid credential-echoing endpoints.
 
-Changing signing references, claims, scopes, endpoints or the resolved issuer
-requires fresh approvals on affected relays. Changing only the assertion lifetime
-does not. Rotating only the key for the same identity clears the
-cache but retains approvals. The relay cannot inspect SQL or enforce a billing
-limit. Restrict dataset access with IAM and set appropriate project quotas.
+Changing signing references, claims, scopes, endpoints or resolved issuer
+requires reapproval. Changing assertion lifetime or rotating the same identity's
+signing key does not. Rotation clears cached tokens. Enforce SQL permissions
+and spending limits through IAM and project quotas, not relay paths.
+
+### Google Colab
+
+**Only approve trusted devices.** Clients can spend compute units and control
+all active runtimes. Runtime tokens go directly to clients and can outlive
+proxy revocation. Drive credential propagation and SSH aren't supported.
+
+Use [colab.yaml](https://github.com/term-llm/term-llm/blob/main/examples/proxy/colab.yaml).
+Point `file` at a private (0600) copy of `~/.config/colab-cli/token.json` on
+the proxy. Alternatively, store that JSON as `colab-oauth` under **Credentials
+→ Secrets**, substitute `stored: colab-oauth` for `file`, then **Import
+configuration → Merge**. The refresh grant pins Google's token endpoint and
+Colab origin. Changing credentials requires reapproval. **Usage** shows
+account balance, hourly rate and active assignments.
+
+Install `google-colab-cli` 0.7.4 or 0.8.1 on the client. Save its approved
+proxy token in a private file. Put native flags after `--`:
+
+```sh
+export TERM_LLM_COLAB_PROXY_URL=https://proxy.example.com/colab
+export TERM_LLM_COLAB_PROXY_TOKEN_FILE=/run/secrets/colab-client
+term-llm proxy run colab usage
+term-llm proxy run colab -- new -s demo
+term-llm proxy run colab -- exec -s demo -f script.py
+term-llm proxy run colab -- stop -s demo
+```
 
 ### Discourse example
 

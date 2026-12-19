@@ -37,6 +37,8 @@ type Source struct {
 	config                   Config
 	issuer, kid, fingerprint string
 	key                      *rsa.PrivateKey
+	refreshCred              *refreshCredential
+	credDigest               string
 	client                   *http.Client
 	mu                       sync.Mutex
 	cached                   token
@@ -44,6 +46,8 @@ type Source struct {
 	lastErr                  error
 	retry, lastRejection     time.Time
 }
+
+func (s *Source) ready() bool { return s.key != nil || s.refreshCred != nil }
 
 func newClient() *http.Client {
 	return &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -93,7 +97,7 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 			s.mu.Unlock()
 			return v, nil
 		}
-		if s.key == nil || now.Before(s.retry) {
+		if !s.ready() || now.Before(s.retry) {
 			err := s.lastErr
 			s.mu.Unlock()
 			return "", err
@@ -160,17 +164,13 @@ func (s *Source) assertion(now time.Time) (string, error) {
 }
 
 func (s *Source) mint(ctx context.Context) (token, error) {
-	if s.key == nil {
+	if !s.ready() {
 		return token{}, ErrUnavailable
 	}
 	start := time.Now()
-	jwt, err := s.assertion(start)
+	form, expectedRefresh, err := s.mintForm(start)
 	if err != nil {
-		return token{}, errors.New("could not sign JWT assertion")
-	}
-	form := url.Values{"grant_type": {grant}, "assertion": {jwt}}
-	if s.config.Scope != "" {
-		form.Set("scope", s.config.Scope)
+		return token{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.config.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -191,7 +191,33 @@ func (s *Source) mint(ctx context.Context) (token, error) {
 	if resp.StatusCode != http.StatusOK {
 		return token{}, endpointError(resp.StatusCode, body)
 	}
-	return parseToken(body, start)
+	return parseToken(body, start, expectedRefresh)
+}
+
+func (s *Source) mintForm(start time.Time) (url.Values, string, error) {
+	if s.refreshCred != nil {
+		form := url.Values{
+			"grant_type":    {refreshGrant},
+			"refresh_token": {s.refreshCred.refreshToken},
+			"client_id":     {s.refreshCred.clientID},
+		}
+		if s.refreshCred.clientSecret != "" {
+			form.Set("client_secret", s.refreshCred.clientSecret)
+		}
+		if s.config.Scope != "" {
+			form.Set("scope", s.config.Scope)
+		}
+		return form, s.refreshCred.refreshToken, nil
+	}
+	jwt, err := s.assertion(start)
+	if err != nil {
+		return nil, "", errors.New("could not sign JWT assertion")
+	}
+	form := url.Values{"grant_type": {grant}, "assertion": {jwt}}
+	if s.config.Scope != "" {
+		form.Set("scope", s.config.Scope)
+	}
+	return form, "", nil
 }
 func endpointError(code int, body []byte) error {
 	var reply struct {
@@ -204,14 +230,18 @@ func endpointError(code int, body []byte) error {
 	}
 	return fmt.Errorf("token endpoint: HTTP %d", code)
 }
-func parseToken(body []byte, start time.Time) (token, error) {
+func parseToken(body []byte, start time.Time, expectedRefresh string) (token, error) {
 	var out struct {
 		Access  string `json:"access_token"`
 		Type    string `json:"token_type"`
 		Expires *int64 `json:"expires_in"`
+		Refresh string `json:"refresh_token"`
 	}
 	if json.Unmarshal(body, &out) != nil || !strings.EqualFold(out.Type, "Bearer") || !safeText(out.Access, 16<<10) || strings.IndexFunc(out.Access, func(r rune) bool { return r <= 32 || r > 126 }) >= 0 {
 		return token{}, errors.New("invalid bearer token response")
+	}
+	if expectedRefresh != "" && out.Refresh != "" && out.Refresh != expectedRefresh {
+		return token{}, errors.New("token endpoint returned a rotated refresh token; rotating refresh tokens are not supported")
 	}
 	// An omitted expiry is never an indefinite lease. Refresh long leases at least hourly.
 	seconds := int64(300)

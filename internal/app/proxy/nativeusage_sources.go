@@ -92,6 +92,8 @@ func (s *Service) nativeUsageSourcesLocked() []nativeUsageSource {
 	return out
 }
 
+const colabUsagePath = "/tun/m/ccu-info"
+
 func usageBinding(r activeRoute, a accountRecord) (nativeUsageBinding, bool) {
 	b := nativeUsageBinding{route: r}
 	if r.target == nil || r.target.RawQuery != "" || r.target.ForceQuery || r.Billing == "local" {
@@ -123,9 +125,18 @@ func usageBinding(r activeRoute, a accountRecord) (nativeUsageBinding, bool) {
 		b.key = b.identity
 		return b, true
 	}
+	if r.exchange != nil {
+		// A relay may be deliberately limited to a subset of control calls.
+		if r.origin != "https://colab.research.google.com:443" || root != "" || !policyAllows(r.Route, http.MethodGet, colabUsagePath) {
+			return b, false
+		}
+		b.kind = "colab"
+		b.key = nativeUsageKey(b.kind, r.exchange.HealthFingerprint())
+		return b, true
+	}
 	// A static key must have been installed on this exact vendor destination.
 	// A CallerAuth credential is incoming only, never a vendor key.
-	b.kind, b.apiKey = nativeUsageStaticKey(r, root)
+	b.kind, b.apiKey = nativeusage.StaticKey(r.origin, root, r.headers)
 	if b.apiKey == "" {
 		return b, false
 	}
@@ -143,34 +154,6 @@ func usableNativeUsageAccount(a accountRecord, origin string) bool {
 	// Never let quota polling drive an OAuth exchange via an operator fixture
 	// override. Requests with the defaults still go through custody refresh.
 	return len(a.operator.Origins) == 0 && a.operator.Issuer == "" && a.operator.ClientID == "" && a.credentials.AccessToken != "" && a.credentials.AccountID != ""
-}
-
-func nativeUsageStaticKey(r activeRoute, root string) (kind, key string) {
-	switch r.origin {
-	case "https://opencode.ai:443":
-		switch root {
-		case "/zen/go/v1":
-			key = nativeUsageBearer(r.headers)
-		case "/zen/go":
-			key = r.headers.Get("X-Api-Key")
-		case "/inference/go/v1":
-			key = r.headers.Get("X-Goog-Api-Key")
-		}
-		return "opencode-go", strings.TrimSpace(key)
-	case "https://openrouter.ai:443":
-		if root == "/api/v1" {
-			return "openrouter", nativeUsageBearer(r.headers)
-		}
-	}
-	return "", ""
-}
-
-func nativeUsageBearer(headers http.Header) string {
-	scheme, secret, ok := strings.Cut(headers.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return ""
-	}
-	return strings.TrimSpace(secret)
 }
 
 var errNativeUsageChanged = errors.New("native usage route or account changed")

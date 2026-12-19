@@ -209,6 +209,23 @@ describe('Credentials parent tab and navigation', () => {
 });
 
 describe('Structured secrets management', () => {
+  it('accepts Colab authorized-user JSON and clears the write-only field', async () => {
+    const { root, api } = setup(state());
+    const write = vi.spyOn(api, 'secret').mockResolvedValue();
+    await waitFor(() => expect(getByRole(root, 'heading', { name: 'Secrets' })).toBeVisible());
+    await click(root, 'Add secret');
+    const value = JSON.stringify({ client_id: 'fixture', refresh_token: 'private-fixture' });
+    fireEvent.input(getByLabelText(root, 'Secret name'), { target: { value: 'colab-oauth' } });
+    fireEvent.change(getByLabelText(root, 'Secret format'), { target: { value: 'json' } });
+    fireEvent.change(getByLabelText(root, 'Input method'), { target: { value: 'paste' } });
+    const field = getByLabelText(root, 'Pasted secret');
+    fireEvent.input(field, { target: { value } });
+    await click(root, 'Store secret');
+    await waitFor(() => expect(write).toHaveBeenCalledWith('colab-oauth', value, false, 'json'));
+    expect(field).toHaveValue('');
+    expect(root.textContent).not.toContain('private-fixture');
+  });
+
   it('stores a JSON signing secret from a private file without exposing contents or persisting credentials', async () => {
     const { root, api } = setup(state());
     const write = vi.spyOn(api, 'secret').mockResolvedValue();

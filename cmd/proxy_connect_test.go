@@ -82,3 +82,38 @@ func TestProxyRunAgyHelpDocumentsPersonalLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyRunColabCommandAndHelp(t *testing.T) {
+	root := newProxyCommand()
+	leaf, args, err := root.Find([]string{"run", "colab"})
+	if err != nil || len(args) != 0 || leaf.Annotations["isolated-startup"] != "true" {
+		t.Fatal("Colab proxy run must use isolated startup", err, args)
+	}
+	for _, name := range []string{"url", "token-file", "token", "colab-command"} {
+		if leaf.Flags().Lookup(name) == nil {
+			t.Fatal("missing flag", name)
+		}
+	}
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"run", "colab", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	help := out.String()
+	for _, want := range []string{"--url", "--token-file", "--colab-command", "TERM_LLM_COLAB_PROXY_URL", "TERM_LLM_COLAB_PROXY_TOKEN_FILE", "-f script.py"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("colab help missing %q:\n%s", want, help)
+		}
+	}
+
+	// Rejects forbidden subcommands before any network or exec call.
+	root = newProxyCommand()
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs([]string{"run", "colab", "--", "drivemount"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("drivemount was not rejected: %v", err)
+	}
+}

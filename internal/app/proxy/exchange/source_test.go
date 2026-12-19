@@ -175,12 +175,12 @@ func TestSigningFieldBoundaries(t *testing.T) {
 }
 func TestTokenResponseValidation(t *testing.T) {
 	start := time.Now()
-	v, err := parseToken([]byte(`{"token_type":"bearer","access_token":"demo"}`), start)
+	v, err := parseToken([]byte(`{"token_type":"bearer","access_token":"demo"}`), start, "")
 	if err != nil || v.expiry.Sub(start) != 5*time.Minute {
 		t.Fatal("expected bounded fallback lifetime")
 	}
 	for _, body := range []string{`{}`, `{"token_type":"Basic","access_token":"demo"}`, `{"token_type":"Bearer","access_token":"demo\nheader"}`, `{"token_type":"Bearer","access_token":"demo","expires_in":0}`} {
-		if _, err := parseToken([]byte(body), start); err == nil {
+		if _, err := parseToken([]byte(body), start, ""); err == nil {
 			t.Error("invalid token response accepted")
 		}
 	}

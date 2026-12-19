@@ -624,9 +624,12 @@ export function exchangeToYAML(name: string, exchange: ProxyExchange): string {
     `    secret: ${yamlKey(exchange.secret)}`,
     `    token_url: ${q(exchange.token_url)}`,
     `    allowed_origin: ${q(exchange.allowed_origin)}`,
-    '    signing:',
-    `      algorithm: ${exchange.signing.algorithm}`,
   ];
+  if (exchange.type === 'oauth2_refresh_token') {
+    if (exchange.scope) lines.push(`    scope: ${q(exchange.scope)}`);
+    return lines.join('\n');
+  }
+  lines.push('    signing:', `      algorithm: ${exchange.signing.algorithm}`);
   if (exchange.signing.key_field) lines.push(`      key_field: ${q(exchange.signing.key_field)}`);
   if (exchange.signing.kid?.field) {
     lines.push('      kid:', `        field: ${q(exchange.signing.kid.field)}`);

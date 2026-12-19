@@ -54,12 +54,12 @@ export type SecretFormat = NonNullable<ProxySecret['format']>;
 const MAX_STRUCTURED_SECRET_BYTES = 16 * 1024;
 const secretFormatLabels: Record<SecretFormat, string> = {
   text: 'Plain text (API key / token)',
-  json: 'JSON signing key (service account)',
+  json: 'JSON (service account or Google Colab)',
   pem: 'PEM signing key (RSA private key)',
 };
 const secretFormatBadges: Record<SecretFormat, string> = {
   text: 'Plain text',
-  json: 'JSON signing key',
+  json: 'JSON credential',
   pem: 'PEM signing key',
 };
 
@@ -86,25 +86,41 @@ function formatFileBytes(bytes: number): string {
 
 // Errors deliberately omit pasted/file content and JSON parser exception messages.
 function validateStructuredCredential(format: 'json' | 'pem', raw: string): void {
-  if (!raw.trim()) throw new Error('Provide a signing key before storing.');
+  if (!raw.trim()) throw new Error('Provide a credential before storing.');
   if (raw.includes('\0') || new TextEncoder().encode(raw).length > MAX_STRUCTURED_SECRET_BYTES) {
-    throw new Error('Signing secrets must be 16 KiB or smaller and cannot contain NUL bytes.');
+    throw new Error('Credentials must be 16 KiB or smaller and cannot contain NUL bytes.');
   }
   if (format === 'json') {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw new Error('Expected a valid JSON object containing an RSA signing key.');
+      throw new Error(
+        'Expected a valid JSON object containing an RSA signing key or Colab credential.',
+      );
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('Expected a valid JSON object containing an RSA signing key.');
+      throw new Error(
+        'Expected a valid JSON object containing an RSA signing key or Colab credential.',
+      );
     }
     const hasKey = Object.values(parsed as Record<string, unknown>).some(
       (entry) => typeof entry === 'string' && entry.includes('-----BEGIN'),
     );
+    if (
+      'refresh_token' in parsed &&
+      'client_id' in parsed &&
+      !hasKey &&
+      typeof parsed.refresh_token === 'string' &&
+      parsed.refresh_token &&
+      typeof parsed.client_id === 'string' &&
+      parsed.client_id
+    )
+      return;
     if (!hasKey) {
-      throw new Error('Expected a JSON object containing an unencrypted RSA private key field.');
+      throw new Error(
+        'Expected a JSON object containing an unencrypted RSA private key field or Colab client_id and refresh_token.',
+      );
     }
     return;
   }
@@ -132,9 +148,9 @@ function rotationWarningText(
     const noun = exchanges.length === 1 ? 'exchange' : 'exchanges';
     const jsonNote =
       format === 'json'
-        ? ' Changing public identity fields requires fresh client approval on linked relays, and removing referenced fields will be rejected.'
+        ? ' Changing public identity fields or Colab credentials requires fresh client approval on linked relays, and removing referenced fields will be rejected.'
         : '';
-    return `Used by ${noun} ${exchanges.join(', ')}. Replacing this signing secret invalidates cached access tokens immediately; dispatched requests may continue using previous tokens.${jsonNote}`;
+    return `Used by ${noun} ${exchanges.join(', ')}. Replacing this secret invalidates cached access tokens immediately; dispatched requests may continue using previous tokens.${jsonNote}`;
   }
   const routes = existing.routes ?? [];
   if (routes.length) {
@@ -149,8 +165,9 @@ function rotationConfirmMessage(
 ): string {
   const exchanges = existing.exchanges ?? [];
   if (exchanges.length) {
-    const jsonNote = format === 'json' ? '; identity field changes require client re-approval' : '';
-    return `Replace signing secret ${existing.name}? Its old value cannot be recovered. Cached tokens for ${exchanges.join(', ')} will be invalidated${jsonNote}. Dispatched requests may still use previously issued tokens.`;
+    const jsonNote =
+      format === 'json' ? '; identity or Colab credential changes require client re-approval' : '';
+    return `Replace secret ${existing.name}? Its old value cannot be recovered. Cached tokens for ${exchanges.join(', ')} will be invalidated${jsonNote}. Dispatched requests may still use previously issued tokens.`;
   }
   return `Replace secret ${existing.name}? Its old value cannot be recovered. Same-name rotation keeps client grants. Dispatched requests may still use the old value.`;
 }
@@ -278,7 +295,7 @@ export function secretForm(
     formatNote.hidden = !structured;
     formatNote.textContent =
       format === 'json'
-        ? 'JSON signing keys are for credential exchanges only and cannot be used directly in route headers. Only safe public fields (client_email, client_id, issuer, project_id, private_key_id, kid) can be referenced in claims.'
+        ? 'Service account JSON and Colab token.json are for credential exchanges only and cannot be used directly in route headers. Only safe public fields (client_email, client_id, issuer, project_id, private_key_id, kid) can be referenced in claims.'
         : format === 'pem'
           ? 'PEM signing keys are for credential exchanges only and cannot be used directly in route headers. Supply an unencrypted RSA private key (2048–8192 bits).'
           : '';
@@ -330,7 +347,7 @@ export function secretForm(
         const selected = fileInput.files?.[0];
         if (!selected) throw new Error('Choose a key file, or switch to Paste secret.');
         if (selected.size > MAX_STRUCTURED_SECRET_BYTES) {
-          throw new Error('Signing secrets must be 16 KiB or smaller.');
+          throw new Error('Credentials must be 16 KiB or smaller.');
         }
         try {
           credential = await selected.text();
@@ -392,7 +409,15 @@ function secretCard(
 
   const heading = el('h2', secret.name);
   heading.tabIndex = -1;
-  const title = el('div', heading, badge(secretFormatBadges[format]));
+  const title = el(
+    'div',
+    heading,
+    badge(
+      format === 'json' && secret.key_fields?.length
+        ? 'JSON signing key'
+        : secretFormatBadges[format],
+    ),
+  );
   title.className = 'secret-card-title';
   if (secret.source === 'file') title.append(badge('Read-only'));
 

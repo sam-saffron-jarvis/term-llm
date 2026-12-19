@@ -1331,6 +1331,17 @@ Run Claude Code behind the credential proxy
 | `--token` | string | Scoped proxy client token for --url (never a Claude vendor credential) |
 | `--url` | string | Exact scoped Claude proxy binding root (default: configured claude-bin binding) |
 
+### `term-llm proxy run colab`
+
+Run Google Colab CLI behind the credential proxy
+
+| Flag | Type | Description |
+|---|---|---|
+| `--colab-command` | string | Installed google-colab-cli executable used to locate its Python environment |
+| `--token-file` | string | Private file containing scoped proxy client token (fallback: TERM_LLM_COLAB_PROXY_TOKEN_FILE) |
+| `--token` | string | Scoped proxy client token reference (file://..., ${VAR}; fallback: TERM_LLM_COLAB_PROXY_TOKEN) |
+| `--url` | string | Colab proxy route URL, e.g. https://proxy.example.com/colab (fallback: TERM_LLM_COLAB_PROXY_URL) |
+
 ### `term-llm serve`
 
 Run the agent as a server (web, api, jobs, Telegram, or any combination)

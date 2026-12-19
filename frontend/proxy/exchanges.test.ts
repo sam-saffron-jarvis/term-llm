@@ -194,6 +194,30 @@ function openTab(root: HTMLElement, name: string) {
 afterEach(() => document.body.replaceChildren());
 
 describe('exchangesView', () => {
+  it('shows the imported Colab grant without fabricating JWT settings', () => {
+    const { root } = setup(
+      makeState({
+        exchanges: {
+          colab: {
+            type: 'oauth2_refresh_token',
+            secret: 'colab-oauth',
+            token_url: 'https://oauth2.googleapis.com/token',
+            allowed_origin: 'https://colab.research.google.com',
+            signing: { algorithm: '' },
+            claims: { aud: '' },
+          },
+        },
+      }),
+    );
+    expect(root.textContent).toContain('OAuth 2.0 refresh token');
+    expect(root.textContent).toContain('all active Colab runtimes');
+    expect(root.textContent).not.toContain('RS256');
+    const yaml = openTab(root, 'YAML').textContent;
+    expect(yaml).toContain('type: oauth2_refresh_token');
+    expect(yaml).not.toMatch(/signing:|claims:|assertion_lifetime_seconds:/);
+    expect(openTab(root, 'Configuration').textContent).toContain('Import configuration');
+  });
+
   it('preserves an injected Credentials switch in .providers-intro-actions across wizard open and cancel', () => {
     const { root } = setup();
     const actionsSlot = root.querySelector('.providers-intro-actions');

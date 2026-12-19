@@ -108,11 +108,11 @@ export interface ProxyNativeConnection {
 /** Shared sign-in arms an existing client or creates one with this name. */
 export type ProxyNativeSignInClient = { caller: string } | { name: string };
 export interface ProxyExchange {
-  type: 'oauth2_jwt_bearer';
+  type: 'oauth2_jwt_bearer' | 'oauth2_refresh_token';
   secret: string;
   token_url: string;
   allowed_origin: string;
-  signing: { algorithm: 'RS256'; key_field?: string; kid?: { field: string } };
+  signing: { algorithm: 'RS256' | ''; key_field?: string; kid?: { field: string } };
   assertion_lifetime_seconds?: number;
   scope?: string;
   claims: { iss?: string; iss_field?: string; aud: string; sub?: string; scope?: string };

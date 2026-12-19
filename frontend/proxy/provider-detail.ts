@@ -365,13 +365,14 @@ export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): 
         );
         panel.append(detail);
         if (exchangeCfg) {
+          const label = exchangeCfg.type === 'oauth2_refresh_token' ? 'OAuth client ID' : 'Issuer';
           const issuer =
             status?.issuer ||
             exchangeCfg.claims.iss ||
             (exchangeCfg.claims.iss_field ? `field ${exchangeCfg.claims.iss_field}` : '');
           const summary = el(
             'p',
-            `Allowed origin: ${exchangeCfg.allowed_origin}${issuer ? ` · Issuer: ${issuer}` : ''}`,
+            `Allowed origin: ${exchangeCfg.allowed_origin}${issuer ? ` · ${label}: ${issuer}` : ''}`,
           );
           summary.className = 'secret-meta';
           panel.append(summary);
