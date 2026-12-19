@@ -718,6 +718,9 @@ func completedSubagentSegment(call *core.ToolCall, run subagentview.CompletedRun
 		SubagentExpandedPreview: expanded, SubagentPreviewTextOnly: textOnly,
 		SubagentStartTime: run.StartedAt, SubagentEndTime: run.CompletedAt,
 	}
+	if call != nil {
+		segment.SubagentLabel = ui.SpawnAgentLabel(call.Arguments)
+	}
 	if segment.SubagentEndTime.IsZero() && !segment.SubagentStartTime.IsZero() && run.DurationMs > 0 {
 		segment.SubagentEndTime = segment.SubagentStartTime.Add(time.Duration(run.DurationMs) * time.Millisecond)
 	}

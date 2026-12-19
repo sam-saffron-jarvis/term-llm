@@ -1198,6 +1198,11 @@ func TestSpawnAgentTool_Preview(t *testing.T) {
 			expected: "@web-researcher: this is a very long prompt that should be trunc...",
 		},
 		{
+			name:     "label replaces the prompt",
+			args:     json.RawMessage(`{"agent_name":"reviewer","prompt":"secret plan","label":" Review\ncancellation  races "}`),
+			expected: "@reviewer: Review cancellation races",
+		},
+		{
 			name:     "empty agent_name returns empty",
 			args:     makeSpawnArgs("", "do something", 0),
 			expected: "",

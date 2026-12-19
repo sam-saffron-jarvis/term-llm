@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,28 +28,31 @@ type agentControlTool struct {
 
 func (t *agentControlTool) Spec() core.ToolSpec { return agentwait.Spec(t.name) }
 
-// Preview names the agents a call targets; the tool name is already shown.
+// Preview counts the agents a call targets. Rows never print IDs or handles;
+// interactive hosts swap in the children's labels when they know them.
 func (t *agentControlTool) Preview(args json.RawMessage) string {
 	if t.name == WaitAgentToolName {
 		a, err := agentwait.DecodeArgs(args)
 		if err != nil {
 			return ""
 		}
-		ids := strings.Join(a.AgentIDs, ", ")
-		if a.Mode == "peek" || a.Mode == "watch" {
-			return a.Mode + ": " + ids
+		count := "1 subagent"
+		if n := len(a.AgentIDs); n != 1 {
+			count = strconv.Itoa(n) + " subagents"
 		}
-		return ids
+		if a.Mode == "peek" || a.Mode == "watch" {
+			return a.Mode + ": " + count
+		}
+		return count
 	}
 	var a agentControlArgs
 	if json.Unmarshal(args, &a) != nil {
 		return ""
 	}
-	switch t.name {
-	case ListAgentsToolName:
+	if t.name == ListAgentsToolName {
 		return a.Status
 	}
-	return a.AgentID
+	return "subagent"
 }
 
 type agentControlArgs = agentwait.ControlArgs

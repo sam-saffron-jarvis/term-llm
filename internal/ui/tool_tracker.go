@@ -215,13 +215,14 @@ func (t *ToolTracker) HandleToolStart(callID, toolName, toolInfo string, toolArg
 		t.expandHintShown = true
 	}
 	seg := Segment{
-		Type:           SegmentTool,
-		ToolCallID:     callID,
-		ToolName:       toolName,
-		ToolInfo:       toolInfo,
-		ToolArgs:       toolArgs,
-		ToolStatus:     ToolPending,
-		ToolExpandHint: showExpandHint,
+		Type:            SegmentTool,
+		ToolCallID:      callID,
+		ToolName:        toolName,
+		ToolInfo:        toolInfo,
+		ToolArgs:        toolArgs,
+		ToolStatus:      ToolPending,
+		AgentTargetInfo: t.agentTargetInfo(toolName, toolArgs),
+		ToolExpandHint:  showExpandHint,
 	}
 	if event, ok := t.pendingGuardian[callID]; ok {
 		seg.Guardian = &event

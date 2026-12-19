@@ -48,6 +48,7 @@ func (s *Segment) blocksLiveFlush() bool {
 type agentRowReceipt struct {
 	ID     string `json:"agent_id"`
 	Status string `json:"status"`
+	Handle string `json:"handle,omitempty"`
 }
 
 func parseAgentReceipt(output string) (agentRowReceipt, bool) {
@@ -113,6 +114,7 @@ func ApplySpawnAgentReceipt(seg *Segment, output string) {
 	}
 	seg.SubagentID = r.ID
 	seg.SubagentStatus = r.Status
+	seg.SubagentHandle = r.Handle
 }
 
 // ActiveSpawnAgentIDs returns the IDs of returned, still-active spawn rows in

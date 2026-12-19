@@ -367,3 +367,18 @@ text(next.text);
 	}
 	t.Fatal("provider did not receive script result")
 }
+
+func TestAgentControlPreviewsNeverPrintReferences(t *testing.T) {
+	tool := func(name string) *agentControlTool { return &agentControlTool{name: name} }
+	for _, tc := range []struct{ name, args, want string }{
+		{WaitAgentToolName, `{"agent_ids":["ak7m4"]}`, "1 subagent"},
+		{WaitAgentToolName, `{"agent_ids":["ak7m4","20261219-164240-9f9e8d7c"],"mode":"watch"}`, "watch: 2 subagents"},
+		{ContinueAgentToolName, `{"agent_id":"ak7m4","instructions":"go"}`, "subagent"},
+		{CancelAgentToolName, `{"agent_id":"20261219-164240-9f9e8d7c"}`, "subagent"},
+		{ListAgentsToolName, `{"status":"running"}`, "running"},
+	} {
+		if got := tool(tc.name).Preview(json.RawMessage(tc.args)); got != tc.want {
+			t.Errorf("%s preview = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

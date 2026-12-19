@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -100,6 +101,9 @@ type Segment struct {
 	// Child lifecycle metadata is separate from the spawn tool call status.
 	SubagentID              string
 	SubagentStatus          string
+	SubagentLabel           string         // Assignment from spawn arguments; untrusted plain text
+	SubagentHandle          string         // Compact parent-scoped address; used only to match references
+	AgentTargetInfo         string         // Lifecycle row targets named by known spawn labels
 	SubagentToolCalls       int            // Number of tool calls made by subagent
 	SubagentTotalTokens     int            // Total tokens used by subagent
 	SubagentHasProgress     bool           // True if we have progress from this subagent
@@ -289,7 +293,7 @@ func renderToolSegmentBase(seg *Segment, wavePos int, width int, expanded bool) 
 		}
 	}
 	toolName := terminaltext.SanitizeSingleLine(seg.ToolName)
-	info := terminaltext.SanitizeSingleLine(seg.ToolInfo)
+	info := terminaltext.SanitizeSingleLine(cmp.Or(seg.AgentTargetInfo, seg.ToolInfo))
 	expandedShellInfo := ""
 	if expanded && seg.ToolName == "shell" && len(seg.ToolArgs) > 0 {
 		var args tools.ShellArgs
@@ -306,8 +310,8 @@ func renderToolSegmentBase(seg *Segment, wavePos int, width int, expanded bool) 
 	}
 
 	circle := toolStatusCircle(seg.ToolName, seg.ToolStatus, seg.SubagentStatus)
-	if seg.ToolName == tools.SpawnAgentToolName && seg.SubagentHasProgress {
-		return appendToolExpandHint(circle+" "+renderSpawnAgentStats(info, seg.SubagentToolCalls, seg.SubagentTotalTokens, seg.SubagentStartTime, seg.SubagentEndTime, terminaltext.SanitizeSingleLine(seg.SubagentProvider), terminaltext.SanitizeSingleLine(seg.SubagentModel)), seg, expanded)
+	if row, ok := renderSpawnAgentRow(seg, circle, info, renderWidth, wavePos, expanded); ok {
+		return row
 	}
 	switch seg.ToolStatus {
 	case ToolPending:
@@ -437,31 +441,6 @@ func RenderToolCallFromPartWithStatus(tc *core.ToolCall, width int, expanded boo
 		return circle + " " + toolName + " " + paramStyle.Render(info)
 	}
 	return circle + " " + toolName
-}
-
-// renderSpawnAgentStats renders the stats line for a spawn_agent tool.
-// Format: @agentName  N calls · X.Xk tokens · 12s [provider:model]
-func renderSpawnAgentStats(agentName string, toolCalls, totalTokens int, startTime, endTime time.Time, provider, model string) string {
-	var b strings.Builder
-
-	// Extract just the agent name from toolInfo (format: "@name: prompt..." or "name")
-	displayName := extractAgentName(agentName)
-	b.WriteString("@")
-	if displayName != "" {
-		b.WriteString(displayName)
-	} else {
-		b.WriteString("agent")
-	}
-	b.WriteString("  ")
-	b.WriteString(paramStyle.Render(formatSpawnAgentStats(toolCalls, totalTokens, startTime, endTime)))
-
-	// Show provider:model if set (indicates different from parent)
-	if provider != "" || model != "" {
-		b.WriteString("  ")
-		providerModel := formatProviderModel(provider, model)
-		b.WriteString(paramStyle.Render(providerModel))
-	}
-	return b.String()
 }
 
 // extractAgentName extracts just the agent name from tool info.

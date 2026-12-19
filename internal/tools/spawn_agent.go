@@ -711,6 +711,9 @@ func (t *SpawnAgentTool) Preview(args json.RawMessage) string {
 	if a.AgentName == "" {
 		return ""
 	}
+	if label := formatutil.NormalizeDisplayLabel(a.Label); label != "" {
+		return fmt.Sprintf("@%s: %s", a.AgentName, label)
+	}
 	// Truncate prompt for preview
 	prompt := a.Prompt
 	if len(prompt) > 50 {
