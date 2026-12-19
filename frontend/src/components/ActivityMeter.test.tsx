@@ -199,7 +199,7 @@ describe('native ActivitySheet', () => {
     const { container } = mount(<ActivitySheet onClose={vi.fn()} />);
     expect(
       [...container.querySelectorAll('.activity-label')].map((node) => node.textContent),
-    ).toEqual(['developer Review work', 'developer Failed work', 'Remote report']);
+    ).toEqual(['Review work', 'Failed work', 'Remote report']);
     expect(screen.getByRole('img', { name: 'Waiting' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument();
     expect(screen.getByText('actual-job-model · Job')).toBeInTheDocument();
@@ -253,11 +253,39 @@ describe('native ActivitySheet', () => {
       [...container.querySelectorAll('.activity-row .activity-label')].map(
         (node) => node.textContent,
       ),
-    ).toEqual(['codebase Find the agent', 'developer']);
+    ).toEqual(['Find the agent', 'developer']);
     expect(container).not.toHaveTextContent(/All finished|children|Developer task|no summary/);
-    expect(container.querySelectorAll('.activity-task')).toHaveLength(1);
+    expect(
+      [...container.querySelectorAll('.activity-meta .activity-agent')].map((n) => n.textContent),
+    ).toEqual(['codebase']);
     store.draftActive.value = true;
     return waitFor(() => expect(container.querySelector('.activity-root')).toBeNull());
+  });
+
+  it('heads agent rows with the current assignment and separates repeated labels', () => {
+    setup();
+    store.childSessionStore.activity.value = activitySnapshot({
+      agents: [
+        activityChild({ session_id: 'a', agent: 'jarvis', label: 'Neon', title: 'Handle review' }),
+        activityChild({ session_id: 'b', agent: 'jarvis', label: 'Neon', title: 'Docs pass' }),
+        activityChild({
+          session_id: 'c',
+          agent: 'jarvis',
+          label: '<b>Review</b> **races**',
+          handle: 'ak7m4',
+          model: 'fable-high',
+          title: 'Something else',
+        }),
+      ],
+    });
+    const { container } = mount(<ActivitySheet onClose={vi.fn()} />);
+    expect(
+      [...container.querySelectorAll('.activity-row .activity-label')].map((n) => n.textContent),
+    ).toEqual(['Neon · Handle review', 'Neon · Docs pass', '<b>Review</b> **races**']);
+    expect(container.querySelector('.activity-row b')).toBeNull();
+    expect(container).toHaveTextContent('jarvis · fable-high');
+    expect(container).not.toHaveTextContent('ak7m4');
+    expect(container).not.toHaveTextContent(/\bc\b · /);
   });
 
   it('uses native selection only for trusted local sessions from job details', async () => {

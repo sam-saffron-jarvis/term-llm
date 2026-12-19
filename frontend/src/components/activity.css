@@ -83,9 +83,10 @@
   margin-right: 0.2em;
 }
 
-.activity-task {
+.activity-meta .activity-agent {
+  font-size: inherit;
   font-weight: 400;
-  color: color-mix(in oklab, var(--text) 78%, var(--surface));
+  margin-right: 0;
 }
 
 .activity-row {

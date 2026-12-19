@@ -120,21 +120,15 @@ function RowContent({ row }: { row: ActivityRow }) {
       </span>
       <span class="activity-copy">
         <span class="activity-label">
-          {row.agent ? (
-            <>
-              <span class="activity-agent">{row.agent}</span>
-              {row.title && (
-                <>
-                  {' '}
-                  <span class="activity-task">{row.title}</span>
-                </>
-              )}
-            </>
-          ) : (
-            row.title
-          )}
+          {row.agent && !row.title ? <span class="activity-agent">{row.agent}</span> : row.title}
         </span>
-        {row.subtitle && <span class="activity-meta">{row.subtitle}</span>}
+        {(row.subtitle || (row.agent && row.title)) && (
+          <span class="activity-meta">
+            {row.agent && row.title && <span class="activity-agent">{row.agent}</span>}
+            {row.agent && row.title && row.subtitle && ' · '}
+            {row.subtitle}
+          </span>
+        )}
         <span class="visually-hidden">{row.kind === 'job' ? 'Job run' : 'Agent'}</span>
       </span>
       {row.time && <TimeColumn time={row.time} />}

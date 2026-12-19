@@ -3,6 +3,7 @@ import { publishedMediaKind } from './published-media';
 import { authorFrom } from './authors';
 import { responseContentParts, responseSubagentProgress } from './response';
 import { parseSeenRev } from './attention-seen';
+import { agentTargetSnapshots } from './subagent-targets';
 import type {
   ApprovalMode,
   Attachment,
@@ -853,6 +854,8 @@ export function convertServerMessages(
           ? part.agent_session_ids.filter((id): id is string => typeof id === 'string' && !!id)
           : [];
         if (agentSessionIds.length) tool.agentSessionIds = agentSessionIds;
+        const agentTargets = agentTargetSnapshots(part.agent_targets);
+        if (agentTargets.length) tool.agentTargets = agentTargets;
         const spawn = record(part.spawn_agent);
         if (spawn) {
           const durationMs = Math.max(0, Number(spawn.duration_ms) || 0);
@@ -865,6 +868,8 @@ export function convertServerMessages(
             errorType: text(spawn.type),
             durationMs,
             childSessionId: text(spawn.session_id),
+            label: text(spawn.label),
+            handle: text(spawn.handle),
           };
           if (part.spawn_agent_tool_calls != null) {
             tool.subagentProgress = {

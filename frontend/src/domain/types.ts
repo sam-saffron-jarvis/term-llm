@@ -109,6 +109,16 @@ export interface ContentPart {
   height?: number;
 }
 
+/** Point-in-time presentation projected by the server from a persisted receipt. */
+export interface AgentTargetSnapshot {
+  agentId: string;
+  handle?: string;
+  label?: string;
+  agentName?: string;
+  runGeneration?: number;
+  interventionDisposition?: string;
+}
+
 export interface ToolCall {
   id: string;
   /** Response-local output item identity; call id remains the canonical execution identity. */
@@ -127,6 +137,8 @@ export interface ToolCall {
   subagent?: Record<string, unknown>;
   /** Validated child IDs projected from durable wait_agent / continue_agent results. */
   agentSessionIds?: string[];
+  /** Server-validated point-in-time presentation for those children, in order. */
+  agentTargets?: AgentTargetSnapshot[];
   subagentProgress?: SubagentProgress;
   /** Execution timing in milliseconds. Running recovery snapshots are re-anchored locally. */
   startedAt?: number;

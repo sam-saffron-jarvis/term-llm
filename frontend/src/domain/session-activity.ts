@@ -1,5 +1,6 @@
 import type { ActivitySnapshot, StatsChild } from '../api/endpoints';
 import type { SessionActivityActiveTime } from '../api/generated/types';
+import { displayLabel } from './display-label';
 
 const plain = (value: string | undefined) => (value || '').replace(/\s+/g, ' ').trim();
 const short = (value: string, max = 76) =>
@@ -305,30 +306,45 @@ export function groupActivityRows(rows: ActivityRow[], anchor: number | undefine
   return { turn, earlier };
 }
 
+/**
+ * The current assignment heads an agent row, then the safe summary. Repeated
+ * labels are legal; duplicates gain their summary rather than implying identity.
+ */
+function agentTitles(children: StatsChild[]): string[] {
+  const labels = children.map((child) => displayLabel(child.label));
+  return children.map((child, index) => {
+    const label = labels[index];
+    const summary = taskSummary(child);
+    if (!label) return summary;
+    const repeated = labels.filter((other) => other === label).length > 1;
+    return repeated && summary && summary !== label ? `${label} · ${summary}` : label;
+  });
+}
+
 export function activityRows(snapshot: ActivitySnapshot | null, now = Date.now()): ActivityRow[] {
   if (!snapshot) return [];
-  const agents: ActivityRow[] = (snapshot.agents || [])
-    .filter((child) => child.kind !== 'skill_run')
-    .map((child) => {
-      const live = child.live === true;
-      const state = agentState(child);
-      return {
-        key: `agent:${child.session_id}`,
-        kind: 'agent',
-        title: taskSummary(child),
-        agent: agentName(child) || 'agent',
-        subtitle: [plain(child.model), tokenTotal(child)].filter(Boolean).join(' · '),
-        sessionId: child.session_id,
-        state,
-        active: live,
-        endedAt: timestamp(child.ended_at),
-        time: rowTime(child.started_at, child.ended_at, live, now, {
-          active: child.active,
-          approximate: child.approximate_times,
-          waiting: state.icon === 'waiting' ? state.label.toLowerCase() : undefined,
-        }),
-      };
-    });
+  const children = (snapshot.agents || []).filter((child) => child.kind !== 'skill_run');
+  const titles = agentTitles(children);
+  const agents: ActivityRow[] = children.map((child, index) => {
+    const live = child.live === true;
+    const state = agentState(child);
+    return {
+      key: `agent:${child.session_id}`,
+      kind: 'agent',
+      title: titles[index],
+      agent: agentName(child) || 'agent',
+      subtitle: [plain(child.model), tokenTotal(child)].filter(Boolean).join(' · '),
+      sessionId: child.session_id,
+      state,
+      active: live,
+      endedAt: timestamp(child.ended_at),
+      time: rowTime(child.started_at, child.ended_at, live, now, {
+        active: child.active,
+        approximate: child.approximate_times,
+        waiting: state.icon === 'waiting' ? state.label.toLowerCase() : undefined,
+      }),
+    };
+  });
   const jobs: ActivityRow[] = (snapshot.jobs || []).map((job) => {
     const live = ['queued', 'claimed', 'running', 'cancel_requested'].includes(job.status);
     return {

@@ -389,7 +389,7 @@ describe('Preact-owned chat surfaces', () => {
     expect(result).toHaveClass('markdown-body');
     expect(within(result as HTMLElement).getByText('Done.')).toBeVisible();
     expect(within(result as HTMLElement).queryByText('developer')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open subagent' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Open subagent/ })).toBeVisible();
     store.dispose();
   });
 
@@ -432,7 +432,7 @@ describe('Preact-owned chat surfaces', () => {
       </StoreContext.Provider>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Open subagent' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Open subagent/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Open skill run' }));
 
     expect(store.resolveAndSelectSession).toHaveBeenNthCalledWith(1, 'child-running', false, {
@@ -561,7 +561,7 @@ describe('Preact-owned chat surfaces', () => {
         'aria-expanded',
         'false',
       );
-      await userEvent.click(screen.getByRole('button', { name: 'Open subagent' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Open subagent/ }));
       expect(store.resolveAndSelectSession).toHaveBeenCalledWith(`child-${status}`, false, {
         prepend: false,
       });
@@ -610,7 +610,7 @@ describe('Preact-owned chat surfaces', () => {
       'aria-expanded',
       'false',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Open subagent' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Open subagent/ }));
     expect(store.resolveAndSelectSession).toHaveBeenCalledWith('durable-child', false, {
       prepend: false,
     });
@@ -649,7 +649,7 @@ describe('Preact-owned chat surfaces', () => {
           <Transcript />
         </StoreContext.Provider>,
       );
-      expect(screen.queryByRole('button', { name: 'Open subagent' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Open subagent/ })).not.toBeInTheDocument();
 
       const child = {
         session_id: 'live-child',
@@ -674,14 +674,14 @@ describe('Preact-owned chat surfaces', () => {
           { ...child, session_id: 'wrong-call', parent_spawn_call_id: 'another-call' },
         ];
       });
-      expect(screen.queryByRole('button', { name: 'Open subagent' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Open subagent/ })).not.toBeInTheDocument();
       act(() => {
         store.childSessionStore.children.value = [
           ...store.childSessionStore.children.peek(),
           child,
         ];
       });
-      await userEvent.click(await screen.findByRole('button', { name: 'Open subagent' }));
+      await userEvent.click(await screen.findByRole('button', { name: /^Open subagent/ }));
       expect(store.resolveAndSelectSession).toHaveBeenCalledWith('live-child', false, {
         prepend: false,
       });
@@ -745,12 +745,12 @@ describe('Preact-owned chat surfaces', () => {
         <Transcript />
       </StoreContext.Provider>,
     );
-    expect(await screen.findByRole('button', { name: 'Open subagent' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Open subagent/ })).toBeVisible();
 
     act(() => store.childSessionStore.childrenChanged('s1'));
     await waitFor(() => expect(store.endpoints.sessionChildren).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(store.childSessionStore.children.value[0]?.state).toBe('complete'));
-    await userEvent.click(screen.getByRole('button', { name: 'Open subagent' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Open subagent/ }));
     expect(store.resolveAndSelectSession).toHaveBeenCalledWith('handoff-child', false, {
       prepend: false,
     });
@@ -4658,8 +4658,11 @@ describe('Preact-owned chat surfaces', () => {
         <Transcript />
       </StoreContext.Provider>,
     );
-    expect(container.querySelector('.tool-group-card > .tool-progress')).toHaveTextContent(
-      'spawn_agent · running: Running shell · 12 tool calls · 2 active',
+    expect(container.querySelector('.tool-group-card .subagent-row-title')).toHaveTextContent(
+      'Subagent',
+    );
+    expect(container.querySelector('.tool-group-card .subagent-row-meta')).toHaveTextContent(
+      'Running shell · 12 tool calls · 2 active',
     );
     expect(container.querySelector('.tool-group-card')).toHaveTextContent(
       'Stopped waiting for 2 jobs',
@@ -4862,13 +4865,20 @@ describe('Preact-owned chat surfaces', () => {
       </StoreContext.Provider>,
     );
     const previewText = () =>
-      Array.from(container.querySelectorAll('.tool-group-card > .tool-progress > strong')).map(
-        (label) => label.parentElement?.textContent,
-      );
+      Array.from(
+        container.querySelectorAll(
+          '.tool-group-card > .subagent-row, .tool-group-card > .subagent-targets',
+        ),
+      ).map((row) => {
+        const title = row.querySelector('.subagent-row-title');
+        return title
+          ? `${title.textContent}: ${row.querySelector('.subagent-row-meta')?.textContent}`
+          : row.textContent;
+      });
     expect(previewText()).toEqual([
-      'spawn_agent · running: alpha · 1 tool call · 1 active',
+      'Subagent: alpha · 1 tool call · 1 active',
       'wait_for_jobs · running: Waiting for 1 job · beta · 2 tool calls · 1 active · jobs keep running if stopped',
-      'spawn_agent: 3 tool calls',
+      'Subagent: 3 tool calls',
     ]);
 
     await act(() => {
@@ -4894,9 +4904,9 @@ describe('Preact-owned chat surfaces', () => {
       });
     });
     expect(previewText()).toEqual([
-      'spawn_agent: 1 tool call',
+      'Subagent: 1 tool call',
       'wait_for_jobs · running: Waiting for 1 job · beta · 2 tool calls · 1 active · jobs keep running if stopped',
-      'spawn_agent: 3 tool calls',
+      'Subagent: 3 tool calls',
     ]);
   });
 
@@ -4927,9 +4937,7 @@ describe('Preact-owned chat surfaces', () => {
         <Transcript />
       </StoreContext.Provider>,
     );
-    expect(container.querySelectorAll('.tool-group-card > .tool-progress > strong')).toHaveLength(
-      3,
-    );
+    expect(container.querySelectorAll('.tool-group-card > .subagent-row')).toHaveLength(3);
     fireEvent.click(
       screen.getByRole('button', { name: '2 more delegations · 2 running · expand to view' }),
     );
