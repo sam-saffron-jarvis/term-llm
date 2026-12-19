@@ -248,3 +248,111 @@ func TestRefreshTokenUserSwitchChangesGrantAndHealthFingerprint(t *testing.T) {
 		t.Fatal("switching Google users with shared client_id kept identical health fingerprint")
 	}
 }
+
+func TestRefreshTokenCustomPublicClient(t *testing.T) {
+	const raw = `{"client_id":"cid","refresh_token":"rt","token_url":"https://idp.example/token","allowed_origin":"https://api.example","token_uri":"https://ignored.example/token"}`
+	cfg := Config{Type: TypeRefreshToken, Secret: "reader", TokenURL: "https://idp.example/token", AllowedOrigin: "https://api.example"}
+	if keys, pub := Fields("json", raw); len(keys) != 0 || !slices.Equal(pub, []string{"client_id"}) {
+		t.Fatalf("unexpected metadata: keys=%v pub=%v", keys, pub)
+	}
+	waiting, err := Waiting(cfg, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waiting.Colab() || waiting.Status().LastError == "" {
+		t.Fatal("missing credential reported ready")
+	}
+	for _, scope := range []string{"", "reports.read items.list"} {
+		cfg.Scope = scope
+		src, err := Compile(cfg, "json", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost || r.URL.String() != cfg.TokenURL || r.ParseForm() != nil {
+				t.Error("unexpected token request")
+			}
+			if r.PostForm.Has("client_secret") || r.PostForm.Has("scope") != (scope != "") || r.PostForm.Get("scope") != scope {
+				t.Error("wrong public client form")
+			}
+			return jsonResponse(200, `{"token_type":"Bearer","access_token":"issued"}`), nil
+		})
+		if err := src.Test(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRefreshTokenPinEnforcementAndPartialPinDenials(t *testing.T) {
+	// Partial or malformed pins in JSON must be rejected by ValidateSecret.
+	for _, bad := range []string{
+		`{"client_id":"cid","refresh_token":"rt","token_url":"https://idp.example/token"}`,
+		`{"client_id":"cid","refresh_token":"rt","allowed_origin":"https://api.example"}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":null,"allowed_origin":"https://api.example"}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":"https://idp.example/token","allowed_origin":null}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":null,"allowed_origin":null}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":"","allowed_origin":""}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":"http://idp.example/token","allowed_origin":"https://api.example"}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":"https://idp.example/token?a=1","allowed_origin":"https://api.example"}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":"https://u:p@idp.example/token","allowed_origin":"https://api.example"}`,
+		`{"client_id":"cid","refresh_token":"rt","token_url":"https://idp.example/token","allowed_origin":"https://api.example/v1"}`,
+	} {
+		if err := ValidateSecret("json", bad); err == nil {
+			t.Errorf("ValidateSecret accepted invalid pin secret: %s", bad)
+		}
+	}
+
+	pinnedSecret := `{"client_id":"cid","refresh_token":"rt","token_url":"https://idp.example/token","allowed_origin":"https://api.example"}`
+	for _, tc := range []struct {
+		name          string
+		tokenURL      string
+		allowedOrigin string
+	}{
+		{"wrong token url", "https://other-idp.example/token", "https://api.example"},
+		{"wrong allowed origin", "https://idp.example/token", "https://other-api.example"},
+		{"trailing slash mismatch", "https://idp.example/token", "https://api.example/"},
+		{"google+colab against custom pinned secret", googleTokenURL, colabAllowedOrigin},
+	} {
+		cfg := Config{
+			Type:          TypeRefreshToken,
+			Secret:        "custom",
+			TokenURL:      tc.tokenURL,
+			AllowedOrigin: tc.allowedOrigin,
+		}
+		if _, err := Compile(cfg, "json", pinnedSecret); err == nil {
+			t.Errorf("%s: mismatched pin config accepted", tc.name)
+		}
+	}
+
+	// Unpinned secret with token_uri still cannot target custom endpoints.
+	unpinnedWithTokenURI := `{"client_id":"cid","refresh_token":"rt","token_uri":"https://idp.example/token"}`
+	if _, err := Compile(Config{
+		Type:          TypeRefreshToken,
+		Secret:        "unpinned",
+		TokenURL:      "https://idp.example/token",
+		AllowedOrigin: "https://api.example",
+	}, "json", unpinnedWithTokenURI); err == nil {
+		t.Error("unpinned secret with token_uri allowed custom endpoint")
+	}
+
+}
+
+func TestRefreshTokenColabFingerprintPreservedAndDetection(t *testing.T) {
+	unpinnedCfg, unpinnedSecret := refreshFixture(t, "1//same-refresh", "same-secret")
+	unpinnedSrc, err := Compile(unpinnedCfg, "json", unpinnedSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinnedGoogleSecret := `{"client_id":"764086051850-colab-fixture.apps.googleusercontent.com","client_secret":"same-secret","refresh_token":"1//same-refresh","token_url":"https://oauth2.googleapis.com/token","allowed_origin":"https://colab.research.google.com"}`
+	pinnedSrc, err := Compile(unpinnedCfg, "json", pinnedGoogleSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unpinnedSrc.Fingerprint() != pinnedSrc.Fingerprint() || unpinnedSrc.HealthFingerprint() != pinnedSrc.HealthFingerprint() {
+		t.Fatal("explicit Google+Colab pins altered existing Colab approval or health fingerprint")
+	}
+	if !unpinnedSrc.Colab() || !pinnedSrc.Colab() {
+		t.Fatal("Google+Colab refresh sources did not report Colab() == true")
+	}
+
+}

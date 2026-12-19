@@ -18,9 +18,11 @@ const (
 )
 
 type refreshCredential struct {
-	clientID     string
-	clientSecret string
-	refreshToken string
+	clientID      string
+	clientSecret  string
+	refreshToken  string
+	tokenURL      string
+	allowedOrigin string
 }
 
 func (c refreshCredential) digest() string {
@@ -60,11 +62,37 @@ func parseRefreshFields(fields map[string]json.RawMessage) (*refreshCredential, 
 			return nil, true, errors.New("OAuth refresh secret type must be authorized_user")
 		}
 	}
+	tokenURL, allowedOrigin, err := parseRefreshPins(fields)
+	if err != nil {
+		return nil, true, err
+	}
 	return &refreshCredential{
-		clientID:     clientID,
-		clientSecret: clientSecret,
-		refreshToken: refreshToken,
+		clientID:      clientID,
+		clientSecret:  clientSecret,
+		refreshToken:  refreshToken,
+		tokenURL:      tokenURL,
+		allowedOrigin: allowedOrigin,
 	}, true, nil
+}
+
+func parseRefreshPins(fields map[string]json.RawMessage) (string, string, error) {
+	rawTokenURL, hasTokenURL := fields["token_url"]
+	rawOrigin, hasOrigin := fields["allowed_origin"]
+	// Legacy authorized-user files are Colab-only. Never derive trust from token_uri.
+	if !hasTokenURL && !hasOrigin {
+		return googleTokenURL, colabAllowedOrigin, nil
+	}
+	if hasTokenURL != hasOrigin {
+		return "", "", errors.New("OAuth refresh secret must pin both token_url and allowed_origin, or neither")
+	}
+	var tokenURL, allowedOrigin string
+	if json.Unmarshal(rawTokenURL, &tokenURL) != nil || !validateURL(tokenURL, false) {
+		return "", "", errors.New("OAuth refresh secret token_url must be an HTTPS URL without user info, query or fragment")
+	}
+	if json.Unmarshal(rawOrigin, &allowedOrigin) != nil || !validateURL(allowedOrigin, true) {
+		return "", "", errors.New("OAuth refresh secret allowed_origin must be an HTTPS origin without path, user info, query or fragment")
+	}
+	return tokenURL, allowedOrigin, nil
 }
 
 func safeTokenValue(v string, limit int) bool {

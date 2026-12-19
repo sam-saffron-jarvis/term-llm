@@ -226,6 +226,34 @@ describe('Structured secrets management', () => {
     expect(root.textContent).not.toContain('private-fixture');
   });
 
+  it('requires both destinations for a custom OAuth credential without echoing the secret', async () => {
+    const { root, api } = setup(state());
+    const write = vi.spyOn(api, 'secret').mockResolvedValue();
+    await waitFor(() => expect(getByRole(root, 'heading', { name: 'Secrets' })).toBeVisible());
+    await click(root, 'Add secret');
+    fireEvent.input(getByLabelText(root, 'Secret name'), { target: { value: 'reader' } });
+    fireEvent.change(getByLabelText(root, 'Secret format'), { target: { value: 'json' } });
+    fireEvent.change(getByLabelText(root, 'Input method'), { target: { value: 'paste' } });
+    const field = getByLabelText(root, 'Pasted secret');
+    const credential = {
+      client_id: 'fixture',
+      refresh_token: 'private-fixture',
+      token_url: 'https://login.example.com/token',
+    };
+    fireEvent.input(field, { target: { value: JSON.stringify(credential) } });
+    await click(root, 'Store secret');
+    await waitFor(() =>
+      expect(root.textContent).toContain('Include both token_url and allowed_origin'),
+    );
+    expect(write).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain('private-fixture');
+    const value = JSON.stringify({ ...credential, allowed_origin: 'https://api.example.com' });
+    fireEvent.input(field, { target: { value } });
+    await click(root, 'Store secret');
+    await waitFor(() => expect(write).toHaveBeenCalledWith('reader', value, false, 'json'));
+    expect(field).toHaveValue('');
+  });
+
   it('stores a JSON signing secret from a private file without exposing contents or persisting credentials', async () => {
     const { root, api } = setup(state());
     const write = vi.spyOn(api, 'secret').mockResolvedValue();

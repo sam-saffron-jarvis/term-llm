@@ -184,12 +184,6 @@ func validateJWTBearerConfig(c Config) error {
 }
 
 func validateRefreshConfig(c Config) error {
-	if c.TokenURL != googleTokenURL {
-		return errors.New("OAuth refresh token exchange token_url must be https://oauth2.googleapis.com/token")
-	}
-	if c.AllowedOrigin != colabAllowedOrigin {
-		return errors.New("OAuth refresh token exchange allowed_origin must be https://colab.research.google.com")
-	}
 	if c.Signing != (Signing{}) || c.AssertionLifetimeSeconds != 0 || c.Claims != (Claims{}) {
 		return errors.New("OAuth refresh token exchange does not accept signing, assertion_lifetime_seconds, or claims")
 	}
@@ -267,10 +261,13 @@ func compileRefresh(c Config, format, value string) (*Source, error) {
 	if s.refresh == nil {
 		return nil, errors.New("OAuth refresh secret requires client_id and refresh_token")
 	}
+	if c.TokenURL != s.refresh.tokenURL || c.AllowedOrigin != s.refresh.allowedOrigin {
+		return nil, errors.New("token_url and allowed_origin must match the OAuth credential; omitting both in the secret selects Google Colab only")
+	}
 	issuer := s.refresh.clientID
 	digest := s.refresh.digest()
-	// client_id is shared across Google Colab CLI users, so bind the grant
-	// fingerprint to the credential digest too: switching users requires reapproval.
+	// client_id may be shared across users (e.g. Google Colab CLI), so bind the
+	// grant fingerprint to the credential digest too: switching users requires reapproval.
 	return &Source{
 		config:      c,
 		issuer:      issuer,

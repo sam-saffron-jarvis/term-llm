@@ -54,7 +54,7 @@ export type SecretFormat = NonNullable<ProxySecret['format']>;
 const MAX_STRUCTURED_SECRET_BYTES = 16 * 1024;
 const secretFormatLabels: Record<SecretFormat, string> = {
   text: 'Plain text (API key / token)',
-  json: 'JSON (service account or Google Colab)',
+  json: 'JSON (service account or OAuth refresh token)',
   pem: 'PEM signing key (RSA private key)',
 };
 const secretFormatBadges: Record<SecretFormat, string> = {
@@ -96,12 +96,12 @@ function validateStructuredCredential(format: 'json' | 'pem', raw: string): void
       parsed = JSON.parse(raw);
     } catch {
       throw new Error(
-        'Expected a valid JSON object containing an RSA signing key or Colab credential.',
+        'Expected a valid JSON object containing an RSA signing key or OAuth refresh credential.',
       );
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error(
-        'Expected a valid JSON object containing an RSA signing key or Colab credential.',
+        'Expected a valid JSON object containing an RSA signing key or OAuth refresh credential.',
       );
     }
     const hasKey = Object.values(parsed as Record<string, unknown>).some(
@@ -115,11 +115,17 @@ function validateStructuredCredential(format: 'json' | 'pem', raw: string): void
       parsed.refresh_token &&
       typeof parsed.client_id === 'string' &&
       parsed.client_id
-    )
+    ) {
+      if (Object.hasOwn(parsed, 'token_url') !== Object.hasOwn(parsed, 'allowed_origin')) {
+        throw new Error(
+          'Include both token_url and allowed_origin, or omit both for Google Colab.',
+        );
+      }
       return;
+    }
     if (!hasKey) {
       throw new Error(
-        'Expected a JSON object containing an unencrypted RSA private key field or Colab client_id and refresh_token.',
+        'Expected a JSON object containing an unencrypted RSA private key field or both client_id and refresh_token.',
       );
     }
     return;
@@ -148,7 +154,7 @@ function rotationWarningText(
     const noun = exchanges.length === 1 ? 'exchange' : 'exchanges';
     const jsonNote =
       format === 'json'
-        ? ' Changing public identity fields or Colab credentials requires fresh client approval on linked relays, and removing referenced fields will be rejected.'
+        ? ' Changing public identity fields or OAuth credentials requires fresh client approval on linked relays, and removing referenced fields will be rejected.'
         : '';
     return `Used by ${noun} ${exchanges.join(', ')}. Replacing this secret invalidates cached access tokens immediately; dispatched requests may continue using previous tokens.${jsonNote}`;
   }
@@ -166,7 +172,9 @@ function rotationConfirmMessage(
   const exchanges = existing.exchanges ?? [];
   if (exchanges.length) {
     const jsonNote =
-      format === 'json' ? '; identity or Colab credential changes require client re-approval' : '';
+      format === 'json'
+        ? '; identity or OAuth refresh credential changes require client re-approval'
+        : '';
     return `Replace secret ${existing.name}? Its old value cannot be recovered. Cached tokens for ${exchanges.join(', ')} will be invalidated${jsonNote}. Dispatched requests may still use previously issued tokens.`;
   }
   return `Replace secret ${existing.name}? Its old value cannot be recovered. Same-name rotation keeps client grants. Dispatched requests may still use the old value.`;
@@ -295,7 +303,7 @@ export function secretForm(
     formatNote.hidden = !structured;
     formatNote.textContent =
       format === 'json'
-        ? 'Service account JSON and Colab token.json are for credential exchanges only and cannot be used directly in route headers. Only safe public fields (client_email, client_id, issuer, project_id, private_key_id, kid) can be referenced in claims.'
+        ? 'JSON secrets are for credential exchanges only and cannot be used directly in route headers. For non-rotating OAuth grants, include client_id, refresh_token, optional client_secret, and both trusted HTTPS destinations (token_url and allowed_origin). Omit both destinations only for Google Colab.'
         : format === 'pem'
           ? 'PEM signing keys are for credential exchanges only and cannot be used directly in route headers. Supply an unencrypted RSA private key (2048–8192 bits).'
           : '';

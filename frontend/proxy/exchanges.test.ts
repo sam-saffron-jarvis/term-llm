@@ -130,6 +130,13 @@ function makeState(overrides: Partial<ProxyState> = {}): ProxyState {
         exchanges: ['crm-sync'],
       },
       {
+        name: 'reader',
+        source: 'stored',
+        format: 'json',
+        public_fields: ['client_id'],
+        routes: [],
+      },
+      {
         name: 'forum-api-key',
         source: 'stored',
         routes: [],
@@ -214,6 +221,27 @@ describe('exchangesView', () => {
     expect(yaml).toContain('type: oauth2_refresh_token');
     expect(yaml).not.toMatch(/signing:|claims:|assertion_lifetime_seconds:/);
     expect(openTab(root, 'Configuration').textContent).toContain('Import configuration');
+  });
+
+  it('shows the scope and relay warning for a custom refresh grant', () => {
+    const { root } = setup(
+      makeState({
+        exchanges: {
+          reports: {
+            type: 'oauth2_refresh_token',
+            secret: 'reader',
+            token_url: 'https://login.example.com/token',
+            allowed_origin: 'https://api.example.com',
+            scope: 'reports.read',
+          },
+        },
+      }),
+    );
+    expect(root.textContent).toContain('Only allow trusted API paths');
+    expect(root.textContent).not.toMatch(/Colab|RS256/);
+    expect(root.textContent).toContain('reports.read');
+    expect(openTab(root, 'YAML').textContent).toContain('scope: "reports.read"');
+    expect(openTab(root, 'Configuration').textContent).toContain('must match the credential');
   });
 
   it('preserves an injected Credentials switch in .providers-intro-actions across wizard open and cancel', () => {
@@ -321,9 +349,11 @@ describe('exchangesView', () => {
     fireEvent.click(getByRole(root, 'button', { name: 'Add exchange' }));
     fireEvent.click(getByRole(root, 'button', { name: /Google service account/ }));
 
-    // Plain API keys must not appear in Signing secret options.
+    // Plain API keys and refresh credentials must not appear in Signing secret options.
     const secretSelect = getByLabelText(root, 'Signing secret') as HTMLSelectElement;
-    expect([...secretSelect.options].map((o) => o.value)).not.toContain('forum-api-key');
+    const choices = [...secretSelect.options].map((o) => o.value);
+    expect(choices).not.toContain('forum-api-key');
+    expect(choices).not.toContain('reader');
 
     // Switch to second JSON secret and verify dynamic key_fields / public_fields repopulation.
     choose(root, 'Signing secret', 'alt-sa');

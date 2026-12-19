@@ -52,9 +52,9 @@ func newClient() *http.Client {
 	return &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// Colab reports whether a real, pinned Google refresh credential is available.
+// Colab reports whether a real, pinned Google+Colab refresh credential is available.
 func (s *Source) Colab() bool {
-	return s.refreshCred != nil && s.config.AllowedOrigin == colabAllowedOrigin
+	return s.refreshCred != nil && s.config.TokenURL == googleTokenURL && s.config.AllowedOrigin == colabAllowedOrigin
 }
 func (s *Source) Fingerprint() string   { return s.fingerprint }
 func (s *Source) AllowedOrigin() string { return s.config.AllowedOrigin }

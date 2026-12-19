@@ -307,43 +307,36 @@ redacted managed headers without contacting upstream or consuming quota.
 
 ### Relay restrictions
 
-- A relay owns a single route to one HTTPS origin, optionally with a fixed base
-  path. No query or fragment in the upstream URL, HTTP, DNS SRV, WebSocket,
-  subpath rules, trusted accounts, or term-llm client config.
-- At least one `allow` entry is required. Use `METHOD /prefix` for a literal
-  prefix, `METHOD =/exact` for one path, or `METHOD /prefix/*` for a safe suffix
-  below the slash. Unmatched requests are denied. `TRACE` and `CONNECT` are not
-  allowed. Redirects are refused; see [Forwarding behavior](#forwarding-behavior).
-- The proxy strips client-supplied values for managed headers before setting
-  its own and rejects duplicate values for those headers. Query parameters
-  named like a managed header (case-insensitive, with `-` treated as `_`) or
-  named `api_key` or `access_token` are rejected.
+- Each relay owns one route to one HTTPS origin with optional base path.
+  No upstream queries or fragments, plain HTTP, DNS SRV, WebSocket, subpath
+  rules, trusted accounts or term-llm client config.
+- Require at least one `allow` rule: `METHOD /prefix` (literal prefix),
+  `METHOD =/exact` (exact path) or `METHOD /prefix/*` (safe suffix).
+  Unmatched requests, `TRACE`, `CONNECT` and [redirects](#forwarding-behavior) are denied.
+- The proxy replaces managed headers and rejects duplicates. Query names cannot
+  match managed headers, `api_key` or `access_token` (case-insensitive, `-` equals `_`).
 - Relay responses override `Content-Security-Policy: sandbox`,
   `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. The sandbox
   gives rendered upstream pages an opaque origin, separate from the admin UI.
-- Optional `rate_limit_per_minute` limits each client on this route to
-  1–100000 requests per minute. Over-limit requests return `429` with
-  `Retry-After` and are not sent upstream. The limit is in memory and separate
-  from any quota imposed by the service on the shared key.
+- Optional `rate_limit_per_minute` (1–100000 per client per route) operates
+  in memory independently of upstream quotas. Excess requests return `429`
+  with `Retry-After` without forwarding.
 - **Requests** shows the redacted path (2 KiB maximum, no query), matched rule
   or denial, and approved per-client header values with recognized secrets
   redacted. UI paths and rules include the mount; exports omit it. Older rows
   retain only the rule, so path filters match that pattern. Relay records show
   HTTP and transfer metadata, not model usage or pricing.
 
-Use a narrowly scoped upstream key. Endpoints that mint credentials can let a
-client keep access after you revoke its proxy token. Path rules cannot see
-request bodies, so they cannot distinguish actions sent to the same GraphQL or
-RPC endpoint. The proxy does not rewrite absolute upstream URLs in responses;
-following one bypasses the proxy.
+Limit upstream permissions. Minted credentials can outlive proxy access.
+Path rules cannot distinguish GraphQL or RPC actions in request bodies.
+Following absolute upstream URLs in responses bypasses the proxy.
 
 ### Credential exchanges for relays
 
 For short-lived bearer tokens, let the proxy exchange protected credentials.
 **Credentials → Exchanges** creates [JWT bearer grants](https://www.rfc-editor.org/rfc/rfc7523#section-2.1),
 not JWT client authentication. Google service account and Salesforce templates
-prefill **Custom JWT bearer** settings. For personal Google credentials, see
-[Colab](#google-colab).
+prefill **Custom JWT bearer** settings. Import [refresh grants](#oauth-refresh-tokens) separately.
 
 1. Under **Credentials → Secrets**, upload or paste an unencrypted RSA key
    (PKCS#8 or PKCS#1, 2048–8192 bits) as PEM or a top-level JSON string field.
@@ -408,6 +401,40 @@ requires reapproval. Changing assertion lifetime or rotating the same identity's
 signing key does not. Rotation clears cached tokens. Enforce SQL permissions
 and spending limits through IAM and project quotas, not relay paths.
 
+### OAuth refresh tokens
+
+Use **non-rotating** grants only. Store JSON under **Credentials → Secrets**
+as `reader`. Verify both HTTPS destinations before storing:
+
+```json
+{
+  "client_id": "example",
+  "refresh_token": "replace-me",
+  "token_url": "https://login.example.com/token",
+  "allowed_origin": "https://api.example.com"
+}
+```
+
+Add `client_secret` for form-based client authentication. Import this YAML,
+then select `reports` in the relay's **Connection**:
+
+```yaml
+secrets:
+  reader: {format: json, stored: reader}
+exchanges:
+  reports:
+    type: oauth2_refresh_token
+    secret: reader
+    token_url: https://login.example.com/token
+    allowed_origin: https://api.example.com
+    scope: reports.read
+```
+
+Both destinations must match the JSON exactly. The issuer receives the refresh token;
+only the allowed origin receives bearer tokens. `scope` is optional.
+Changing credentials or scope requires reapproval. The proxy ignores `token_uri`.
+Omitting both JSON destinations selects [Colab](#google-colab) exclusively.
+
 ### Google Colab
 
 **Only approve trusted devices.** Clients can spend compute units and control
@@ -429,8 +456,7 @@ if it's not on `PATH`.
 
 For a UI-managed proxy, store that JSON as `colab-oauth` under
 **Credentials → Secrets**, substitute `stored: colab-oauth` for `file`, then **Import
-configuration → Merge**. The refresh grant pins Google's token endpoint and
-Colab origin. Changing credentials requires reapproval. **Usage** shows
+configuration → Merge**. **Usage** shows
 account balance, hourly rate and active assignments.
 
 Install `google-colab-cli` 0.7.4 or 0.8.1 on the client. Save its approved

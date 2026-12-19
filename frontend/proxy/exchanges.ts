@@ -280,14 +280,14 @@ export function exchangesView(
       emptyBody.push(
         el(
           'p',
-          'Configure an OAuth 2.0 JWT bearer exchange to turn a stored JSON service account or PEM private key into short-lived access tokens for relays.',
+          'Add a JWT bearer exchange here, or use Import configuration for a non-rotating OAuth refresh token.',
         ),
       );
       const hasSecrets = structuredSecrets(state).length > 0;
       if (!hasSecrets) {
         const hint = el(
           'p',
-          'Store a JSON service account or PEM private key under Secrets first, or open the template chooser to inspect settings.',
+          'Store a JSON credential or PEM private key under Secrets first, or open the template chooser to inspect settings.',
         );
         hint.className = 'provider-note';
         emptyBody.push(hint);
@@ -327,6 +327,10 @@ export function exchangesView(
     if (!entry) return;
     const [name, exchange] = entry;
     const refresh = exchange.type === 'oauth2_refresh_token';
+    const colab =
+      refresh &&
+      exchange.token_url === 'https://oauth2.googleapis.com/token' &&
+      exchange.allowed_origin === 'https://colab.research.google.com';
     const status = state.exchange_status?.[name];
     const summary = exchangeStatusSummary(status);
     const attached = relaysUsingExchange(state, name);
@@ -535,7 +539,7 @@ export function exchangesView(
       exchangeIcon('lock', 15),
       el(
         'small',
-        refresh
+        colab
           ? 'Only approve trusted devices. Clients can spend compute units and access all active Colab runtimes.'
           : 'Only allow trusted API paths. The proxy forwards upstream response bodies to clients.',
       ),
@@ -561,7 +565,7 @@ export function exchangesView(
       const editForm = refresh
         ? el(
             'p',
-            'Manage this exchange through Import configuration. Replace its credential under Secrets.',
+            'Use Import configuration to edit this exchange. The token endpoint and allowed origin must match the credential under Secrets. Changing scope or credentials requires fresh client approval.',
           )
         : exchangeForm({
             state,
