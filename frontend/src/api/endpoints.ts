@@ -428,11 +428,21 @@ export const endpoints = (api: APIClient) => ({
       `/v1/sessions/${encoded(id)}/transcript/bodies?ids=${anchors.join(',')}`,
       signal,
     ),
-  transcriptPromptTurn: (id: string, promptId: number, signal?: AbortSignal) =>
-    api.get<Record<string, unknown>>(
-      `/v1/sessions/${encoded(id)}/transcript/bodies?ids=${promptId}&prompt=1`,
+  transcriptWindow: (
+    id: string,
+    options:
+      | { anchor: number; before_turns: number; after_turns: number }
+      | { before: number; turns: number }
+      | { after: number; turns: number },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(options)) query.set(key, String(value));
+    return api.get<Record<string, unknown>>(
+      `/v1/sessions/${encoded(id)}/transcript/window?${query.toString()}`,
       signal,
-    ),
+    );
+  },
   transcriptPrompts: (
     id: string,
     options: { limit?: number; before?: number; after?: number } = {},

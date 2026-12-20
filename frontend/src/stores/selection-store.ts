@@ -1,3 +1,4 @@
+import type { ComponentType, RefObject } from 'preact';
 import { batch, computed, signal } from '@preact/signals';
 import { APIError } from '../api/client';
 import type {
@@ -31,12 +32,47 @@ import { approvalPrompt, askUserPrompt, listFrom, recordValue } from './store-ut
 /** Result of one authoritative hydration of the selected session. */
 export type SessionLoadOutcome = 'loaded' | 'missing' | 'failed' | 'superseded';
 
-/** Isolated local transcript window for jumping to an unmounted historical turn. */
+/** Viewport anchor captured before prepend, trim, or handoff to keep pixel offset stable. */
+export interface TranscriptViewportAnchor {
+  readonly id: string;
+  readonly durableId?: number;
+  readonly top: number;
+}
+
+/** Props passed from Transcript to the lazy jump-window edge/scroll bridge. */
+export interface TranscriptJumpEdgeProps {
+  readonly scrollRef: RefObject<HTMLElement | null>;
+  readonly jumpWindow: TranscriptJumpWindow;
+  readonly turnLimit: number;
+  readonly captureAnchor: (row?: HTMLElement | null) => void;
+  readonly anchorAdjustedRef: { current: number | null };
+  readonly stickToTailRef: { current: boolean };
+  readonly programmaticScrollTopsRef: { current: number[] };
+  readonly setNearTail: (value: boolean) => void;
+}
+
+/** Isolated local transcript window for continuous scrolling around an unmounted historical turn. */
 export interface TranscriptJumpWindow {
   readonly sessionId: string;
   readonly rev: number;
   readonly targetId: number;
   readonly messages: readonly Message[];
+  readonly hasMoreBefore?: boolean;
+  readonly hasMoreAfter?: boolean;
+  readonly nextBefore?: number | null;
+  readonly nextAfter?: number | null;
+  readonly loadingEdge?: 'before' | 'after' | null;
+  readonly errorEdge?: 'before' | 'after' | null;
+  readonly errorKind?: 'retry' | 'too_large' | 'stale' | null;
+  readonly errorMessage?: string;
+  readonly loadEdge?: (
+    direction: 'before' | 'after',
+    options?: {
+      beforeCommit?: () => { protectedIds?: ReadonlySet<number> } | void;
+    },
+  ) => Promise<'loaded' | 'empty' | 'stale' | 'aborted' | 'error'>;
+  readonly TopEdge?: ComponentType<TranscriptJumpEdgeProps>;
+  readonly BottomEdge?: ComponentType<TranscriptJumpEdgeProps>;
 }
 
 /** One-shot scroll instruction consumed by Transcript after committing DOM updates. */
@@ -76,6 +112,7 @@ export class SelectionStore {
   readonly transcriptScrollRequest = signal<TranscriptScrollRequest | null>(null);
   private historyRequest: AbortController | undefined;
   private jumpRequest: AbortController | undefined;
+  private jumpEdgeRequest: AbortController | undefined;
   private headerDeadline: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -105,6 +142,8 @@ export class SelectionStore {
 
   beginTranscriptJumpRequest(): AbortController {
     this.jumpRequest?.abort();
+    this.jumpEdgeRequest?.abort();
+    this.jumpEdgeRequest = undefined;
     const controller = new AbortController();
     this.jumpRequest = controller;
     return controller;
@@ -116,6 +155,19 @@ export class SelectionStore {
     return true;
   }
 
+  beginTranscriptJumpEdgeRequest(): AbortController {
+    this.jumpEdgeRequest?.abort();
+    const controller = new AbortController();
+    this.jumpEdgeRequest = controller;
+    return controller;
+  }
+
+  finishTranscriptJumpEdgeRequest(controller: AbortController): boolean {
+    if (this.jumpEdgeRequest !== controller) return false;
+    this.jumpEdgeRequest = undefined;
+    return true;
+  }
+
   setTranscriptJump(window: TranscriptJumpWindow): void {
     batch(() => {
       this.transcriptJump.value = window;
@@ -123,9 +175,15 @@ export class SelectionStore {
     });
   }
 
+  updateTranscriptJump(window: TranscriptJumpWindow): void {
+    this.transcriptJump.value = window;
+  }
+
   clearTranscriptJump(scrollToTail = false): void {
     this.jumpRequest?.abort();
     this.jumpRequest = undefined;
+    this.jumpEdgeRequest?.abort();
+    this.jumpEdgeRequest = undefined;
     const previous = this.transcriptJump.peek();
     const sessionId = this.sessionsStore.activeSessionId.peek();
     batch(() => {

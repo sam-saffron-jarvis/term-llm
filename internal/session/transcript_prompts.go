@@ -13,6 +13,10 @@ type TranscriptPromptTurnReader interface {
 	GetTranscriptPromptTurn(ctx context.Context, sessionID string, promptID int64) (int64, []Message, error)
 }
 
+type TranscriptWindowReader interface {
+	GetTranscriptWindow(ctx context.Context, sessionID string, query promptnav.WindowQuery) (promptnav.WindowMeta, []Message, error)
+}
+
 func (s *SQLiteStore) GetTranscriptPrompts(ctx context.Context, sessionID string, query promptnav.Query) (promptnav.Page, error) {
 	return promptnav.QuerySQLite(ctx, s.transcriptReadDB(), promptnav.SchemaFlags{HasTranscriptRev: s.hasTranscriptRev, HasMessageCompactionTail: s.hasMessageCompactionTail, HasMessageClientID: s.hasMessageClientID}, sessionID, query, ErrNotFound)
 }
@@ -29,6 +33,20 @@ func (s *SQLiteStore) GetTranscriptPromptTurn(ctx context.Context, sessionID str
 		return nil
 	})
 	return rev, messages, err
+}
+
+func (s *SQLiteStore) GetTranscriptWindow(ctx context.Context, sessionID string, query promptnav.WindowQuery) (promptnav.WindowMeta, []Message, error) {
+	messages := make([]Message, 0)
+	flags := promptnav.SchemaFlags{HasTranscriptRev: s.hasTranscriptRev, HasMessageCompactionTail: s.hasMessageCompactionTail, HasMessageClientID: s.hasMessageClientID}
+	meta, err := promptnav.QueryWindowRows(ctx, s.transcriptReadDB(), flags, sessionID, query, s.messageSelectCols(), ErrNotFound, func(rows *sql.Rows) error {
+		var scanErr error
+		if messages, scanErr = scanMessageRows(rows); scanErr != nil {
+			return scanErr
+		}
+		messages = filterVisibleTranscriptMessages(messages)
+		return nil
+	})
+	return meta, messages, err
 }
 
 func filterVisibleTranscriptMessages(messages []Message) []Message {
@@ -53,4 +71,11 @@ func (s *LoggingStore) GetTranscriptPromptTurn(ctx context.Context, sessionID st
 		return r.GetTranscriptPromptTurn(ctx, sessionID, promptID)
 	}
 	return 0, nil, ErrTranscriptRevisionUnsupported
+}
+
+func (s *LoggingStore) GetTranscriptWindow(ctx context.Context, sessionID string, query promptnav.WindowQuery) (promptnav.WindowMeta, []Message, error) {
+	if r, ok := s.Store.(TranscriptWindowReader); ok {
+		return r.GetTranscriptWindow(ctx, sessionID, query)
+	}
+	return promptnav.WindowMeta{}, nil, ErrTranscriptRevisionUnsupported
 }

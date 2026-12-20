@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/session"
@@ -20,26 +19,16 @@ const (
 	transcriptStartupViewportTurns = 9
 )
 
-type transcriptRowsResponse struct {
-	Seqs                     []int             `json:"seqs"`
-	IDs                      []int64           `json:"ids"`
-	Roles                    string            `json:"roles"`
-	Flags                    []int             `json:"flags"`
-	ResponseIDs              []string          `json:"response_ids"`
-	AssistantSegmentOrdinals []int             `json:"assistant_segment_ordinals"`
-	ClientMessageIDs         map[string]string `json:"client_message_ids,omitempty"`
-}
-
 type transcriptResponse struct {
-	Rev              int64                  `json:"rev"`
-	CompactionSeq    int                    `json:"compaction_seq"`
-	CompactionCount  int                    `json:"compaction_count"`
-	ActiveResponseID string                 `json:"active_response_id,omitempty"`
-	RunEpoch         int64                  `json:"run_epoch,omitempty"`
-	StartedRev       int64                  `json:"started_rev,omitempty"`
-	ClientMessageID  string                 `json:"client_message_id,omitempty"`
-	AnchorRowID      int64                  `json:"anchor_row_id,omitempty"`
-	Rows             transcriptRowsResponse `json:"rows"`
+	Rev              int64                       `json:"rev"`
+	CompactionSeq    int                         `json:"compaction_seq"`
+	CompactionCount  int                         `json:"compaction_count"`
+	ActiveResponseID string                      `json:"active_response_id,omitempty"`
+	RunEpoch         int64                       `json:"run_epoch,omitempty"`
+	StartedRev       int64                       `json:"started_rev,omitempty"`
+	ClientMessageID  string                      `json:"client_message_id,omitempty"`
+	AnchorRowID      int64                       `json:"anchor_row_id,omitempty"`
+	Rows             wire.TranscriptRowsResponse `json:"rows"`
 }
 
 type transcriptBodiesResponse struct {
@@ -126,32 +115,6 @@ func writeTranscriptJSON(w http.ResponseWriter, r *http.Request, rev int64, payl
 	writeJSONGzipBody(w, r, http.StatusOK, body)
 }
 
-func transcriptRowsFromSnapshot(snapshot session.TranscriptSnapshot) transcriptRowsResponse {
-	rows := transcriptRowsResponse{
-		Seqs:                     make([]int, 0, len(snapshot.Items)),
-		IDs:                      make([]int64, 0, len(snapshot.Items)),
-		Flags:                    make([]int, 0, len(snapshot.Items)),
-		ResponseIDs:              make([]string, 0, len(snapshot.Items)),
-		AssistantSegmentOrdinals: make([]int, 0, len(snapshot.Items)),
-		ClientMessageIDs:         make(map[string]string),
-	}
-	var roles strings.Builder
-	roles.Grow(len(snapshot.Items))
-	for ordinal, item := range snapshot.Items {
-		rows.Seqs = append(rows.Seqs, item.Seq)
-		rows.IDs = append(rows.IDs, item.ID)
-		rows.Flags = append(rows.Flags, int(item.Flags))
-		rows.ResponseIDs = append(rows.ResponseIDs, item.ResponseID)
-		rows.AssistantSegmentOrdinals = append(rows.AssistantSegmentOrdinals, item.AssistantSegmentOrdinal)
-		if item.Role == "user" && item.ClientMessageID != "" {
-			rows.ClientMessageIDs[strconv.Itoa(ordinal)] = item.ClientMessageID
-		}
-		roles.WriteByte(transcriptRoleCode(item.Role))
-	}
-	rows.Roles = roles.String()
-	return rows
-}
-
 func (s *serveServer) transcriptResponseFromSnapshot(sessionID string, snapshot session.TranscriptSnapshot) transcriptResponse {
 	activeResponseID, startedRev, runEpoch, clientMessageID, anchorRowID := s.activeTranscriptRun(sessionID)
 	return transcriptResponse{
@@ -163,7 +126,7 @@ func (s *serveServer) transcriptResponseFromSnapshot(sessionID string, snapshot 
 		StartedRev:       startedRev,
 		ClientMessageID:  clientMessageID,
 		AnchorRowID:      anchorRowID,
-		Rows:             transcriptRowsFromSnapshot(snapshot),
+		Rows:             wire.TranscriptRowsFromSnapshot(snapshot),
 	}
 }
 
@@ -360,5 +323,24 @@ func (s *serveServer) handleSessionTranscriptPrompts(w http.ResponseWriter, r *h
 	}
 	wire.ServeTranscriptPrompts(w, r, func(query promptnav.Query) (promptnav.Page, error) {
 		return reader.GetTranscriptPrompts(r.Context(), sessionID, query)
+	}, writeTranscriptJSON)
+}
+
+func (s *serveServer) handleSessionTranscriptWindow(w http.ResponseWriter, r *http.Request, sessionID string) {
+	indexer, ok := s.transcriptIndexerForWeb()
+	if !ok {
+		writeOpenAIError(w, http.StatusNotFound, "not_found_error", "revisioned transcript is unavailable")
+		return
+	}
+	wire.ServeTranscriptWindow(w, r, func(query promptnav.WindowQuery) (promptnav.WindowMeta, any, error) {
+		reader, ok := indexer.(session.TranscriptWindowReader)
+		if !ok {
+			return promptnav.WindowMeta{}, nil, session.ErrTranscriptRevisionUnsupported
+		}
+		meta, messages, err := reader.GetTranscriptWindow(r.Context(), sessionID, query)
+		if err != nil {
+			return promptnav.WindowMeta{}, nil, err
+		}
+		return meta, wire.EncodeTranscriptWindowResponse(meta, s.sessionMessageEntries(messages)), nil
 	}, writeTranscriptJSON)
 }

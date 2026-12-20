@@ -226,3 +226,170 @@ func ParseTranscriptBodyAnchors(raw string, maxQueryBytes, maxAnchors int) ([]in
 	}
 	return anchors, nil
 }
+
+// ParseTranscriptWindowQuery validates and clamps GET /transcript/window params.
+func ParseTranscriptWindowQuery(r *http.Request) (promptnav.WindowQuery, error) {
+	values := r.URL.Query()
+	var query promptnav.WindowQuery
+	modes := 0
+
+	if rawAnchor := strings.TrimSpace(values.Get("anchor")); rawAnchor != "" {
+		id, err := strconv.ParseInt(rawAnchor, 10, 64)
+		if err != nil || id <= 0 {
+			return query, fmt.Errorf("anchor must be a positive integer")
+		}
+		query.AnchorID = id
+		modes++
+	}
+	if rawBefore := strings.TrimSpace(values.Get("before")); rawBefore != "" {
+		id, err := strconv.ParseInt(rawBefore, 10, 64)
+		if err != nil || id <= 0 {
+			return query, fmt.Errorf("before must be a positive integer")
+		}
+		query.BeforeID = id
+		modes++
+	}
+	if rawAfter := strings.TrimSpace(values.Get("after")); rawAfter != "" {
+		id, err := strconv.ParseInt(rawAfter, 10, 64)
+		if err != nil || id <= 0 {
+			return query, fmt.Errorf("after must be a positive integer")
+		}
+		query.AfterID = id
+		modes++
+	}
+	if modes != 1 {
+		return query, fmt.Errorf("exactly one of anchor, before, or after is required")
+	}
+
+	if query.AnchorID > 0 {
+		if strings.TrimSpace(values.Get("turns")) != "" {
+			return query, fmt.Errorf("turns cannot be combined with anchor")
+		}
+		query.BeforeTurns = promptnav.DefaultWindowBeforeTurns
+		query.AfterTurns = promptnav.DefaultWindowAfterTurns
+		if raw := strings.TrimSpace(values.Get("before_turns")); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 {
+				return query, fmt.Errorf("before_turns must be a non-negative integer")
+			}
+			query.BeforeTurns = promptnav.ClampWindowAnchorTurns(n)
+		}
+		if raw := strings.TrimSpace(values.Get("after_turns")); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 {
+				return query, fmt.Errorf("after_turns must be a non-negative integer")
+			}
+			query.AfterTurns = promptnav.ClampWindowAnchorTurns(n)
+		}
+		return query, nil
+	}
+
+	if strings.TrimSpace(values.Get("before_turns")) != "" || strings.TrimSpace(values.Get("after_turns")) != "" {
+		return query, fmt.Errorf("before_turns and after_turns require anchor")
+	}
+	query.Turns = promptnav.DefaultWindowStepTurns
+	if raw := strings.TrimSpace(values.Get("turns")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			return query, fmt.Errorf("turns must be a positive integer")
+		}
+		query.Turns = promptnav.NormalizeWindowStepTurns(n)
+	}
+	return query, nil
+}
+
+// TranscriptWindowResponse is the wire envelope for GET /transcript/window.
+type TranscriptWindowResponse struct {
+	Rev           int64  `json:"rev"`
+	Messages      any    `json:"messages"`
+	HasMoreBefore bool   `json:"has_more_before"`
+	HasMoreAfter  bool   `json:"has_more_after"`
+	NextBefore    *int64 `json:"next_before"`
+	NextAfter     *int64 `json:"next_after"`
+}
+
+// EncodeTranscriptWindowResponse wraps window metadata and encoded messages for JSON output.
+func EncodeTranscriptWindowResponse(meta promptnav.WindowMeta, messages any) TranscriptWindowResponse {
+	resp := TranscriptWindowResponse{
+		Rev:           meta.Rev,
+		Messages:      messages,
+		HasMoreBefore: meta.HasMoreBefore,
+		HasMoreAfter:  meta.HasMoreAfter,
+	}
+	if meta.NextBefore > 0 {
+		v := meta.NextBefore
+		resp.NextBefore = &v
+	}
+	if meta.NextAfter > 0 {
+		v := meta.NextAfter
+		resp.NextAfter = &v
+	}
+	return resp
+}
+
+// TranscriptRowsResponse is the compact columnar index payload for GET /transcript.
+type TranscriptRowsResponse struct {
+	Seqs                     []int             `json:"seqs"`
+	IDs                      []int64           `json:"ids"`
+	Roles                    string            `json:"roles"`
+	Flags                    []int             `json:"flags"`
+	ResponseIDs              []string          `json:"response_ids"`
+	AssistantSegmentOrdinals []int             `json:"assistant_segment_ordinals"`
+	ClientMessageIDs         map[string]string `json:"client_message_ids,omitempty"`
+}
+
+// TranscriptRowsFromSnapshot converts a durable transcript snapshot into columnar rows.
+func TranscriptRowsFromSnapshot(snapshot session.TranscriptSnapshot) TranscriptRowsResponse {
+	rows := TranscriptRowsResponse{
+		Seqs:                     make([]int, 0, len(snapshot.Items)),
+		IDs:                      make([]int64, 0, len(snapshot.Items)),
+		Flags:                    make([]int, 0, len(snapshot.Items)),
+		ResponseIDs:              make([]string, 0, len(snapshot.Items)),
+		AssistantSegmentOrdinals: make([]int, 0, len(snapshot.Items)),
+		ClientMessageIDs:         make(map[string]string),
+	}
+	var roles strings.Builder
+	roles.Grow(len(snapshot.Items))
+	for ordinal, item := range snapshot.Items {
+		rows.Seqs = append(rows.Seqs, item.Seq)
+		rows.IDs = append(rows.IDs, item.ID)
+		rows.Flags = append(rows.Flags, int(item.Flags))
+		rows.ResponseIDs = append(rows.ResponseIDs, item.ResponseID)
+		rows.AssistantSegmentOrdinals = append(rows.AssistantSegmentOrdinals, item.AssistantSegmentOrdinal)
+		if item.Role == "user" && item.ClientMessageID != "" {
+			rows.ClientMessageIDs[strconv.Itoa(ordinal)] = item.ClientMessageID
+		}
+		roles.WriteByte(TranscriptRoleCode(item.Role))
+	}
+	rows.Roles = roles.String()
+	return rows
+}
+
+// ServeTranscriptWindow runs the GET /transcript/window HTTP lifecycle.
+func ServeTranscriptWindow(
+	w http.ResponseWriter,
+	r *http.Request,
+	read func(promptnav.WindowQuery) (promptnav.WindowMeta, any, error),
+	writeOK func(http.ResponseWriter, *http.Request, int64, any),
+) {
+	query, err := ParseTranscriptWindowQuery(r)
+	if err != nil {
+		WriteOpenAIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return
+	}
+	meta, payload, err := read(query)
+	switch {
+	case errors.Is(err, session.ErrTranscriptRevisionUnsupported):
+		WriteOpenAIError(w, http.StatusNotImplemented, "not_implemented_error", "bounded transcript window is unavailable for this store")
+	case errors.Is(err, session.ErrNotFound):
+		WriteOpenAIError(w, http.StatusNotFound, "not_found_error", "session not found")
+	case errors.Is(err, promptnav.ErrCursorNotFound):
+		WriteOpenAIError(w, http.StatusConflict, "conflict_error", "transcript window cursor no longer exists; refresh")
+	case errors.Is(err, promptnav.ErrTurnTooLarge):
+		WriteOpenAIError(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "turn exceeds bounded transcript window limit")
+	case err != nil:
+		WriteOpenAIError(w, http.StatusInternalServerError, "server_error", "failed to get transcript window")
+	default:
+		writeOK(w, r, meta.Rev, payload)
+	}
+}

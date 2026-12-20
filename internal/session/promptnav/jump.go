@@ -116,6 +116,11 @@ func validatePromptJumpAnchor(ctx context.Context, tx *sql.Tx, flags SchemaFlags
 }
 
 func scanPromptTurnEnd(ctx context.Context, tx *sql.Tx, flags SchemaFlags, sessionID string, start tuple, promptBytes int) (tuple, error) {
+	end, _, _, err := scanPromptTurnEndWithUsage(ctx, tx, flags, sessionID, start, promptBytes)
+	return end, err
+}
+
+func scanPromptTurnEndWithUsage(ctx context.Context, tx *sql.Tx, flags SchemaFlags, sessionID string, start tuple, promptBytes int) (tuple, int, int, error) {
 	rowCap := max(1, JumpMaxPhysicalRows)
 	byteCap := max(1, JumpMaxDecodedBytes)
 	singleMax := effectiveSinglePromptLimit(byteCap)
@@ -126,19 +131,19 @@ func scanPromptTurnEnd(ctx context.Context, tx *sql.Tx, flags SchemaFlags, sessi
 	scannedRows := 1
 	totalBytes := promptBytes
 	if totalBytes > byteCap {
-		return tuple{}, ErrTurnTooLarge
+		return tuple{}, scannedRows, totalBytes, ErrTurnTooLarge
 	}
 
 	const batchSize = 64
 	for {
 		remainingRows := rowCap - scannedRows
 		if remainingRows <= 0 {
-			return tuple{}, ErrTurnTooLarge
+			return tuple{}, scannedRows, totalBytes, ErrTurnTooLarge
 		}
 		fetchLimit := min(batchSize, remainingRows)
 		step, err := scanPromptTurnBatch(ctx, tx, sessionID, cursor, clientIDExpr, fetchLimit, singleMax, byteCap, totalBytes)
 		if err != nil {
-			return tuple{}, err
+			return tuple{}, scannedRows, totalBytes, err
 		}
 		scannedRows += step.physicalRows
 		totalBytes = step.totalBytes
@@ -146,7 +151,7 @@ func scanPromptTurnEnd(ctx context.Context, tx *sql.Tx, flags SchemaFlags, sessi
 			end = step.end
 		}
 		if step.hitBoundary || step.physicalRows < fetchLimit {
-			return end, nil
+			return end, scannedRows, totalBytes, nil
 		}
 		cursor = step.lastTuple
 	}

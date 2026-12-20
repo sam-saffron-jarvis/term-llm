@@ -1,10 +1,9 @@
 import { batch, computed, effect } from '@preact/signals';
-import { APIError } from './client';
 import type { AppStore } from '../stores/app-store';
 import type { Message, Session } from '../domain/types';
 import { windowTranscript } from '../domain/transcript';
 import { thinkingTranscript } from '../domain/thinking-transcript';
-import { listFrom, recordValue } from '../stores/store-utils';
+import { recordValue } from '../stores/store-utils';
 
 const MAX_PROMPT_PAGE_LIMIT = 250;
 const MAX_SNIPPET_CHARS = 120;
@@ -94,8 +93,8 @@ export interface ExtensionTranscript {
   prompts(options?: TranscriptPromptsOptions): Promise<TranscriptPromptsSnapshot>;
   /**
    * Navigates to a visible user prompt by durable ID. Scrolls directly when already mounted in
-   * the canonical transcript; otherwise fetches only that single turn into an isolated read-only
-   * jump window with a clear "Back to latest" route and no mutation of canonical session state.
+   * the canonical transcript; otherwise opens a bounded continuous-scroll jump window centered
+   * around the target with a clear "Back to latest" route and automatic live-tail handoff.
    */
   jumpTo(id: number, options?: TranscriptJumpOptions): Promise<TranscriptJumpResult>;
   /** Clears any active isolated jump window and returns scroll to the live transcript tail. */
@@ -132,12 +131,6 @@ function abortError(message: string): Error {
   const error = new Error(message);
   error.name = 'AbortError';
   return error;
-}
-
-function isAbortError(error: unknown): boolean {
-  return Boolean(
-    error && typeof error === 'object' && (error as { name?: string }).name === 'AbortError',
-  );
 }
 
 function messageHasDurableId(message: Message, id: number): boolean {
@@ -311,81 +304,21 @@ export function extensionTranscript(store: AppStore): ExtensionTranscript {
     const controller = store.selectionStore.beginTranscriptJumpRequest();
     const onExternalAbort = () => controller.abort();
     options.signal?.addEventListener('abort', onExternalAbort, { once: true });
-
     try {
-      const bodies = await store.endpoints.transcriptPromptTurn(sessionId, id, controller.signal);
+      const { openTranscriptJumpWindow } = await import('./transcript-jump-window');
       if (
-        !store.selectionStore.finishTranscriptJumpRequest(controller) ||
+        controller.signal.aborted ||
         store.selectionStore.generation !== epoch ||
         store.activeSessionId.peek() !== sessionId
       ) {
+        store.selectionStore.finishTranscriptJumpRequest(controller);
         return Object.freeze({ ok: false, sessionId, targetId: id, mode: 'aborted' as const });
       }
-      const bodyRev = Number(bodies.rev);
-      if (!isNonNegInt(bodyRev)) {
-        throw new Error('Transcript bodies response missing revision');
-      }
-      // Accept forward revisions (e.g. appends during streaming) as long as the
-      // target remains durably present; reject snapshots older than requested or current.
-      const minAcceptableRev = Math.max(options.rev ?? 0, sessionRev(store.activeSession.peek()));
-      if (bodyRev < minAcceptableRev) {
-        return Object.freeze({
-          ok: false,
-          sessionId,
-          targetId: id,
-          mode: 'stale' as const,
-          rev: bodyRev,
-        });
-      }
-      const rows = listFrom(bodies, 'messages', 'items');
-      const converted = store.sessionStore.sessionFrom({ id: sessionId, messages: rows }).messages;
-      if (!converted.some((message) => messageHasDurableId(message, id))) {
-        return Object.freeze({
-          ok: false,
-          sessionId,
-          targetId: id,
-          mode: 'not_found' as const,
-          rev: bodyRev,
-        });
-      }
-      store.selectionStore.setTranscriptJump(
-        Object.freeze({
-          sessionId,
-          rev: bodyRev,
-          targetId: id,
-          messages: Object.freeze(converted),
-        }),
-      );
-      return Object.freeze({
-        ok: true,
-        sessionId,
-        targetId: id,
-        mode: 'window' as const,
-        rev: bodyRev,
-      });
+      return await openTranscriptJumpWindow(store, sessionId, epoch, id, options, controller);
     } catch (error) {
       store.selectionStore.finishTranscriptJumpRequest(controller);
-      if (controller.signal.aborted || isAbortError(error)) {
+      if (controller.signal.aborted) {
         return Object.freeze({ ok: false, sessionId, targetId: id, mode: 'aborted' as const });
-      }
-      if (error instanceof APIError) {
-        if (error.status === 409) {
-          return Object.freeze({ ok: false, sessionId, targetId: id, mode: 'stale' as const });
-        }
-        if (error.status === 404) {
-          return Object.freeze({ ok: false, sessionId, targetId: id, mode: 'not_found' as const });
-        }
-        if (error.status === 413) {
-          return Object.freeze({ ok: false, sessionId, targetId: id, mode: 'too_large' as const });
-        }
-        if (error.status === 501) {
-          return Object.freeze({
-            ok: false,
-            sessionId,
-            targetId: id,
-            mode: 'unsupported' as const,
-          });
-        }
       }
       throw error;
     } finally {

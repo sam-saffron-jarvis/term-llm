@@ -174,12 +174,16 @@ describe('ui.transcript extension API', () => {
     expect(store.endpoints.transcriptPrompts).not.toHaveBeenCalled();
   });
 
-  it('jumps to unmounted earlier turn via ?prompt=1 in an isolated guarded window, then returns to latest', async () => {
+  it('jumps to unmounted earlier turn via /transcript/window in an isolated guarded window, then returns to latest', async () => {
     const { store, host } = createStore();
     const canonicalBefore = store.activeSession.value!.messages;
     const anchorsBefore = store.activeSession.value!.olderTranscriptAnchors;
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 7,
+      has_more_before: false,
+      has_more_after: true,
+      next_before: null,
+      next_after: 2,
       messages: [
         { id: 1, sequence: 0, role: 'user', parts: [{ type: 'text', text: 'First question #1' }] },
         {
@@ -203,18 +207,19 @@ describe('ui.transcript extension API', () => {
       result = await host.transcript.jumpTo(1, { rev: 7 });
     });
     expect(result).toEqual({ ok: true, sessionId: 's1', targetId: 1, mode: 'window', rev: 7 });
-    expect(store.endpoints.transcriptPromptTurn).toHaveBeenCalledTimes(1);
-    expect(store.endpoints.transcriptPromptTurn).toHaveBeenCalledWith(
+    expect(store.endpoints.transcriptWindow).toHaveBeenCalledTimes(1);
+    expect(store.endpoints.transcriptWindow).toHaveBeenCalledWith(
       's1',
-      1,
+      { anchor: 1, before_turns: 4, after_turns: 6 },
       expect.any(AbortSignal),
     );
 
-    // Isolated window shows turn #1 + Back to latest banner; hides stale mutation actions & sentinel.
+    // Isolated window shows turn #1 + Back to latest banner; hides stale mutation actions & canonical earlier sentinel.
     expect(screen.getByText('First question #1')).toBeInTheDocument();
     expect(screen.getByText('First answer #1')).toBeInTheDocument();
     expect(screen.queryByText('Latest question #200')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load earlier messages' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load later messages' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Branch from here' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Branch after this message' }),
@@ -227,13 +232,13 @@ describe('ui.transcript extension API', () => {
     expect(store.activeSession.value!.olderTranscriptAnchors).toBe(anchorsBefore);
 
     // Jumping to an already mounted tail message restores canonical view with zero fetches.
-    const jumpCalls = (store.endpoints.transcriptPromptTurn as ReturnType<typeof vi.fn>).mock.calls
+    const jumpCalls = (store.endpoints.transcriptWindow as ReturnType<typeof vi.fn>).mock.calls
       .length;
     await act(async () => {
       result = await host.transcript.jumpTo(399);
     });
     expect(result).toEqual({ ok: true, sessionId: 's1', targetId: 399, mode: 'mounted', rev: 7 });
-    expect(store.endpoints.transcriptPromptTurn).toHaveBeenCalledTimes(jumpCalls);
+    expect(store.endpoints.transcriptWindow).toHaveBeenCalledTimes(jumpCalls);
     expect(screen.getByText('Latest question #200')).toBeInTheDocument();
     expect(screen.queryByText('Viewing earlier turn')).not.toBeInTheDocument();
 
@@ -255,7 +260,7 @@ describe('ui.transcript extension API', () => {
 
   it('accepts forward server revisions during append/stream, rejects older snapshots, and checks abort before mounted', async () => {
     const { store, host } = createStore();
-    store.endpoints.transcriptPromptTurn = vi.fn();
+    store.endpoints.transcriptWindow = vi.fn();
 
     // Pre-aborted signal aborts BEFORE checking mounted rows.
     const aborted = new AbortController();
@@ -266,7 +271,7 @@ describe('ui.transcript extension API', () => {
       targetId: 399,
       mode: 'aborted',
     });
-    expect(store.endpoints.transcriptPromptTurn).not.toHaveBeenCalled();
+    expect(store.endpoints.transcriptWindow).not.toHaveBeenCalled();
 
     // Wrong sessionId option short-circuits as stale.
     expect(await host.transcript.jumpTo(1, { sessionId: 'other' })).toEqual({
@@ -277,7 +282,7 @@ describe('ui.transcript extension API', () => {
     });
 
     // Forward server rev (e.g. rev 9 > local 7 / requested 7 during stream append) is ACCEPTED when target is present.
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 9,
       messages: [
         { id: 1, sequence: 0, role: 'user', parts: [{ type: 'text', text: 'Still durable' }] },
@@ -303,7 +308,7 @@ describe('ui.transcript extension API', () => {
 
     // Snapshot OLDER than local rev (6 < 7) or requested rev (8 < 9) is REJECTED as stale.
     store.selectionStore.clearTranscriptJump();
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 6,
       messages: [
         { id: 1, sequence: 0, role: 'user', parts: [{ type: 'text', text: 'Old snapshot' }] },
@@ -318,7 +323,7 @@ describe('ui.transcript extension API', () => {
     });
     expect(store.selectionStore.transcriptJump.value).toBeNull();
 
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 8,
       messages: [
         { id: 1, sequence: 0, role: 'user', parts: [{ type: 'text', text: 'Behind req' }] },
@@ -333,7 +338,7 @@ describe('ui.transcript extension API', () => {
     });
 
     // Compaction-tail / hidden row filtered out by convertServerMessages returns not_found.
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 7,
       messages: [
         {
@@ -360,7 +365,7 @@ describe('ui.transcript extension API', () => {
       [413, 'too_large'],
       [501, 'unsupported'],
     ] as const) {
-      store.endpoints.transcriptPromptTurn = vi.fn(async () => {
+      store.endpoints.transcriptWindow = vi.fn(async () => {
         throw new APIError('err', status);
       });
       expect(await host.transcript.jumpTo(1)).toEqual({
@@ -377,16 +382,17 @@ describe('ui.transcript extension API', () => {
 
     // Pending jump is aborted immediately when store.send() runs.
     let resolvePending!: (value: Record<string, unknown>) => void;
-    store.endpoints.transcriptPromptTurn = vi.fn(
+    store.endpoints.transcriptWindow = vi.fn(
       () =>
         new Promise<Record<string, unknown>>((resolve) => {
           resolvePending = resolve;
         }),
     );
     const pendingJump = host.transcript.jumpTo(1);
+    await Promise.resolve();
     store.composer.prompt.value = '';
     await store.send(); // even an empty/guarded send cancels any pending jump request
-    resolvePending({
+    resolvePending?.({
       rev: 7,
       messages: [{ id: 1, sequence: 0, role: 'user', parts: [{ type: 'text', text: 'late' }] }],
     });
@@ -413,7 +419,7 @@ describe('ui.transcript extension API', () => {
         parts: [{ type: 'text', text: `Assistant chunk ${i}` }],
       })),
     ];
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 7,
       messages: bigTurnRows,
     }));
@@ -426,15 +432,16 @@ describe('ui.transcript extension API', () => {
 
     // Switching sessions aborts in-flight jump cleanly.
     let resolveSwitch!: (value: Record<string, unknown>) => void;
-    store.endpoints.transcriptPromptTurn = vi.fn(
+    store.endpoints.transcriptWindow = vi.fn(
       () =>
         new Promise<Record<string, unknown>>((resolve) => {
           resolveSwitch = resolve;
         }),
     );
     const inFlight = host.transcript.jumpTo(5);
+    await Promise.resolve();
     store.selectionStore.newChat(true);
-    resolveSwitch({
+    resolveSwitch?.({
       rev: 7,
       messages: [{ id: 5, sequence: 4, role: 'user', parts: [{ type: 'text', text: 'late' }] }],
     });
@@ -481,7 +488,7 @@ describe('ui.transcript extension API', () => {
         pendingGuardian: {},
       },
     };
-    store.endpoints.transcriptPromptTurn = vi.fn(async () => ({
+    store.endpoints.transcriptWindow = vi.fn(async () => ({
       rev: 7,
       messages: [
         { id: 1, sequence: 0, role: 'user', parts: [{ type: 'text', text: 'Earlier ask' }] },

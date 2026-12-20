@@ -1176,6 +1176,7 @@ function legacyModelSwapText(content: string) {
 
 interface ModelSwapPresentation {
   id?: string;
+  durableRowId?: number;
   content: string;
   fromProvider?: string;
   fromModel?: string;
@@ -1248,7 +1249,7 @@ function ModelSwapBoundary({
       {content}
     </div>
   ) : (
-    <article class={classes} data-message-id={swap.id}>
+    <article class={classes} data-message-id={swap.id} data-durable-id={swap.durableRowId}>
       {content}
     </article>
   );
@@ -1296,7 +1297,11 @@ const MessageRow = memo(function MessageRow({
     );
   if (message.role === 'compaction' || message.role === 'compaction-boundary')
     return (
-      <article class="message compaction-boundary" data-message-id={message.id}>
+      <article
+        class="message compaction-boundary"
+        data-message-id={message.id}
+        data-durable-id={message.durableRowId}
+      >
         <div class="message-body">
           <button
             type="button"
@@ -1493,6 +1498,12 @@ const MessageRow = memo(function MessageRow({
   );
 });
 
+function findDurableRow(element: HTMLElement, id: number) {
+  return element.querySelector<HTMLElement>(
+    `[data-durable-id="${id}"], [data-durable-ids~="${id}"]`,
+  );
+}
+
 export function Transcript() {
   const store = useStore();
   const scroll = useRef<HTMLElement>(null);
@@ -1511,10 +1522,21 @@ export function Transcript() {
   }, [clock]);
   const historySentinel = useRef<HTMLButtonElement>(null);
   const localExpanding = useRef(false);
-  const prependAnchor = useRef<{ id: string; top: number } | null>(null);
+  const prependAnchor = useRef<{ id: string; durableId?: number; top: number } | null>(null);
+  const anchorAdjustedScrollTop = useRef<number | null>(null);
+  const suppressAutoEarlier = useRef(false);
+  const lastCanonicalScrollTop = useRef<number | null>(null);
   const sessionId = store.activeSession.value?.id;
   const activeJump = store.selectionStore.transcriptJump.value;
   const jumpWindow = activeJump && activeJump.sessionId === sessionId ? activeJump : null;
+  const prevJumpWindow = useRef(jumpWindow);
+  if (prevJumpWindow.current && !jumpWindow && !stickToTail.current) {
+    suppressAutoEarlier.current = true;
+    lastCanonicalScrollTop.current = null;
+  } else if (jumpWindow) {
+    suppressAutoEarlier.current = false;
+  }
+  prevJumpWindow.current = jumpWindow;
   const sourceMessages = jumpWindow
     ? (jumpWindow.messages as Message[])
     : store.visibleMessages.value;
@@ -1588,17 +1610,27 @@ export function Transcript() {
   const hasEarlier = Boolean(!jumpWindow && (localGap || olderAnchors?.length));
   const historyLoading = store.selectionStore.historyLoading.value === sessionId;
   const historyError = store.selectionStore.historyError.value === sessionId;
-  const capturePrependAnchor = useCallback(() => {
+  const capturePrependAnchor = useCallback((explicitRow?: HTMLElement | null) => {
     const element = scroll.current;
     if (!element) return;
     stickToTail.current = false;
     programmaticScrollTops.current = [];
     const top = element.getBoundingClientRect().top;
-    const row = [...element.querySelectorAll<HTMLElement>('[data-message-id]')].find(
-      (candidate) => candidate.getBoundingClientRect().bottom >= top,
-    );
-    prependAnchor.current = row
-      ? { id: row.dataset.messageId!, top: row.getBoundingClientRect().top }
+    const row =
+      explicitRow !== undefined
+        ? explicitRow
+        : [...element.querySelectorAll<HTMLElement>('[data-message-id]')].find(
+            (candidate) => candidate.getBoundingClientRect().bottom >= top,
+          ) || null;
+    const rawDurableId = Number(row?.dataset.durableId);
+    prependAnchor.current = row?.dataset.messageId
+      ? {
+          id: row.dataset.messageId,
+          ...(Number.isSafeInteger(rawDurableId) && rawDurableId > 0
+            ? { durableId: rawDurableId }
+            : {}),
+          top: row.getBoundingClientRect().top,
+        }
       : null;
   }, []);
   const loadEarlier = useCallback(() => {
@@ -1618,7 +1650,8 @@ export function Transcript() {
   const maybeLoadEarlier = useCallback(() => {
     const sentinel = historySentinel.current;
     const element = scroll.current;
-    if (stickToTail.current || historyError || !sentinel || !element) return;
+    if (stickToTail.current || suppressAutoEarlier.current || historyError || !sentinel || !element)
+      return;
     const sentinelRect = sentinel.getBoundingClientRect();
     const top = element.getBoundingClientRect().top;
     if (sentinelRect.bottom >= top - 240 && sentinelRect.top <= top + 240) loadEarlier();
@@ -1637,7 +1670,12 @@ export function Transcript() {
     let active = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (active && !stickToTail.current && entries.some((entry) => entry.isIntersecting))
+        if (
+          active &&
+          !stickToTail.current &&
+          !suppressAutoEarlier.current &&
+          entries.some((entry) => entry.isIntersecting)
+        )
           loadEarlier();
       },
       { root, rootMargin: '240px 0px 0px 0px' },
@@ -1674,6 +1712,8 @@ export function Transcript() {
 
     prependAnchor.current = null;
     localExpanding.current = false;
+    suppressAutoEarlier.current = false;
+    lastCanonicalScrollTop.current = null;
     stickToTail.current = true;
     setNearTail(true);
     const scrollToTail = () => {
@@ -1693,13 +1733,7 @@ export function Transcript() {
     const scrollToDurable = (event: Event) => {
       const durableId = Number((event as CustomEvent<unknown>).detail);
       if (!Number.isSafeInteger(durableId) || durableId <= 0) return;
-      const row = [
-        ...element.querySelectorAll<HTMLElement>('[data-durable-id], [data-durable-ids]'),
-      ].find(
-        (candidate) =>
-          Number(candidate.dataset.durableId) === durableId ||
-          candidate.dataset.durableIds?.split(' ').includes(String(durableId)),
-      );
+      const row = findDurableRow(element, durableId);
       if (!row) return;
       stickToTail.current = false;
       programmaticScrollTops.current = [];
@@ -1755,18 +1789,14 @@ export function Transcript() {
       }
     } else {
       const durableId = scrollRequest.id;
-      const row = [
-        ...element.querySelectorAll<HTMLElement>('[data-durable-id], [data-durable-ids]'),
-      ].find(
-        (candidate) =>
-          Number(candidate.dataset.durableId) === durableId ||
-          candidate.dataset.durableIds?.split(' ').includes(String(durableId)),
-      );
+      const row = findDurableRow(element, durableId);
       stickToTail.current = false;
       programmaticScrollTops.current = [];
       if (row) {
+        const banner = element.querySelector<HTMLElement>('.transcript-jump-banner');
+        const clearance = (banner ? banner.getBoundingClientRect().height : 0) + 16;
         element.scrollTop +=
-          row.getBoundingClientRect().top - element.getBoundingClientRect().top - 16;
+          row.getBoundingClientRect().top - element.getBoundingClientRect().top - clearance;
       }
       setNearTail(false);
     }
@@ -1776,14 +1806,19 @@ export function Transcript() {
     const element = scroll.current;
     const anchor = prependAnchor.current;
     if (element && anchor) {
-      const row = [...element.querySelectorAll<HTMLElement>('[data-message-id]')].find(
-        (candidate) => candidate.dataset.messageId === anchor.id,
-      );
-      if (row) element.scrollTop += row.getBoundingClientRect().top - anchor.top;
+      const candidates = [...element.querySelectorAll<HTMLElement>('[data-message-id]')];
+      const row =
+        candidates.find((candidate) => candidate.dataset.messageId === anchor.id) ||
+        (anchor.durableId ? findDurableRow(element, anchor.durableId) : null);
+      if (row) {
+        element.scrollTop += row.getBoundingClientRect().top - anchor.top;
+        anchorAdjustedScrollTop.current = element.scrollTop;
+        if (!jumpWindow) lastCanonicalScrollTop.current = element.scrollTop;
+      }
     }
     prependAnchor.current = null;
     localExpanding.current = false;
-  }, [turnLimit, messages]);
+  }, [turnLimit, messages, jumpWindow]);
   const activeRun = store.activeProjection.value;
   const activity = activeRun
     ? responseActivity(
@@ -1845,6 +1880,7 @@ export function Transcript() {
         if (event.deltaY < 0) {
           stickToTail.current = false;
           programmaticScrollTops.current = [];
+          suppressAutoEarlier.current = false;
           maybeLoadEarlier();
         }
       }}
@@ -1856,6 +1892,7 @@ export function Transcript() {
         if (nextY !== undefined && touchY.current !== null && nextY > touchY.current) {
           stickToTail.current = false;
           programmaticScrollTops.current = [];
+          suppressAutoEarlier.current = false;
           maybeLoadEarlier();
         }
         touchY.current = nextY ?? null;
@@ -1880,6 +1917,25 @@ export function Transcript() {
           stickToTail.current = false;
         } else if (distanceFromTail <= 0 && !jumpWindow) stickToTail.current = true;
 
+        if (!jumpWindow) {
+          const isAnchorEcho =
+            anchorAdjustedScrollTop.current !== null &&
+            Math.abs(element.scrollTop - anchorAdjustedScrollTop.current) <= 2;
+          if (isAnchorEcho) {
+            anchorAdjustedScrollTop.current = null;
+          } else if (suppressAutoEarlier.current) {
+            const scrolledUp =
+              lastCanonicalScrollTop.current !== null &&
+              element.scrollTop < lastCanonicalScrollTop.current - 1;
+            const sentinel = historySentinel.current;
+            const pastTopZone =
+              sentinel != null &&
+              sentinel.getBoundingClientRect().bottom < element.getBoundingClientRect().top - 240;
+            if (scrolledUp || pastTopZone) suppressAutoEarlier.current = false;
+          }
+          lastCanonicalScrollTop.current = element.scrollTop;
+        }
+
         setNearTail(distanceFromTail < 96);
         maybeLoadEarlier();
       }}
@@ -1893,22 +1949,6 @@ export function Transcript() {
         aria-busy={hydratingTranscript || undefined}
         aria-label={hydratingTranscript ? 'Loading conversation' : undefined}
       >
-        {jumpWindow && (
-          <nav class="delegated-presence transcript-jump-banner" aria-label="Transcript navigation">
-            <span>
-              {store.streaming.value
-                ? 'Viewing earlier turn · Response streaming'
-                : 'Viewing earlier turn'}
-            </span>
-            <button
-              type="button"
-              class="text-action"
-              onClick={() => store.selectionStore.clearTranscriptJump(true)}
-            >
-              Back to latest
-            </button>
-          </nav>
-        )}
         {!messages.length && !hydratingTranscript && !jumpWindow && (
           <div class="empty-chat">
             <h2>{store.config.title || 'How can I help?'}</h2>
@@ -1917,13 +1957,28 @@ export function Transcript() {
           </div>
         )}
         {placement?.top && !hasEarlier && divider}
+        {jumpWindow?.TopEdge && (
+          <jumpWindow.TopEdge
+            scrollRef={scroll}
+            jumpWindow={jumpWindow}
+            turnLimit={mediaLimit}
+            captureAnchor={capturePrependAnchor}
+            anchorAdjustedRef={anchorAdjustedScrollTop}
+            stickToTailRef={stickToTail}
+            programmaticScrollTopsRef={programmaticScrollTops}
+            setNearTail={setNearTail}
+          />
+        )}
         {hasEarlier && (
           <button
             ref={historySentinel}
             class="transcript-gap"
             style={{ height: `${localGap?.height || 72}px` }}
             disabled={historyLoading}
-            onClick={loadEarlier}
+            onClick={() => {
+              suppressAutoEarlier.current = false;
+              loadEarlier();
+            }}
           >
             {historyLoading
               ? 'Loading earlier messages…'
@@ -1975,6 +2030,18 @@ export function Transcript() {
                   </Fragment>
                 );
               }),
+        )}
+        {jumpWindow?.BottomEdge && (
+          <jumpWindow.BottomEdge
+            scrollRef={scroll}
+            jumpWindow={jumpWindow}
+            turnLimit={mediaLimit}
+            captureAnchor={capturePrependAnchor}
+            anchorAdjustedRef={anchorAdjustedScrollTop}
+            stickToTailRef={stickToTail}
+            programmaticScrollTopsRef={programmaticScrollTops}
+            setNearTail={setNearTail}
+          />
         )}
         {!jumpWindow && sessionId && store.branchStore.notesJobs.value.has(sessionId) && (
           <PathNotesPending sessionId={sessionId} />

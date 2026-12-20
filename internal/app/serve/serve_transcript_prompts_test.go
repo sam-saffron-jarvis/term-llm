@@ -22,8 +22,10 @@ type countingPromptNavStore struct {
 	indexer       session.TranscriptIndexer
 	promptTurn    session.TranscriptPromptTurnReader
 	prompts       session.TranscriptPromptReader
+	window        session.TranscriptWindowReader
 	snapshotCalls int
 	turnCalls     int
+	windowCalls   int
 }
 
 func (s *countingPromptNavStore) GetTranscriptIndex(ctx context.Context, sessionID string) (int64, []session.TranscriptIndexItem, error) {
@@ -50,6 +52,11 @@ func (s *countingPromptNavStore) GetTranscriptPromptTurn(ctx context.Context, se
 
 func (s *countingPromptNavStore) GetTranscriptPrompts(ctx context.Context, sessionID string, query promptnav.Query) (promptnav.Page, error) {
 	return s.prompts.GetTranscriptPrompts(ctx, sessionID, query)
+}
+
+func (s *countingPromptNavStore) GetTranscriptWindow(ctx context.Context, sessionID string, query promptnav.WindowQuery) (promptnav.WindowMeta, []session.Message, error) {
+	s.windowCalls++
+	return s.window.GetTranscriptWindow(ctx, sessionID, query)
 }
 
 type stubExtremePromptStore struct {
@@ -322,10 +329,11 @@ func TestHandleSessionTranscriptPromptsValidationExtremeLimitsAndAuth(t *testing
 		t.Fatalf("uncounted JSON should have null total/omitted and total_exact=false, got: %s", uncRec.Body.String())
 	}
 
-	// Unsupported store returns 501 for both /transcript/prompts and /transcript/bodies?prompt=1 (no fallback scan).
+	// Unsupported store returns 501 for /transcript/prompts, /transcript/window, and /transcript/bodies?prompt=1 (no fallback scan).
 	unsupportedSrv := &serveServer{store: capabilitylessTranscriptStore{Store: store}}
 	for _, path := range []string{
 		"/v1/sessions/" + sess.ID + "/transcript/prompts",
+		"/v1/sessions/" + sess.ID + "/transcript/window?anchor=1",
 		"/v1/sessions/" + sess.ID + "/transcript/bodies?ids=1&prompt=1",
 	} {
 		unsupRec := httptest.NewRecorder()
@@ -333,5 +341,108 @@ func TestHandleSessionTranscriptPromptsValidationExtremeLimitsAndAuth(t *testing
 		if unsupRec.Code != http.StatusNotImplemented {
 			t.Fatalf("unsupported store %s status=%d, want 501", path, unsupRec.Code)
 		}
+	}
+}
+
+func TestHandleSessionTranscriptWindowSeekedAndAuth(t *testing.T) {
+	srv, store, sess := newTranscriptHandlerServer(t)
+	ctx := context.Background()
+
+	counting := &countingPromptNavStore{
+		Store:      store,
+		indexer:    store.(session.TranscriptIndexer),
+		promptTurn: store.(session.TranscriptPromptTurnReader),
+		prompts:    store.(session.TranscriptPromptReader),
+		window:     store.(session.TranscriptWindowReader),
+	}
+	srv.store = counting
+
+	var promptIDs []int64
+	for i := 1; i <= 25; i++ {
+		user := session.NewMessage(sess.ID, core.UserText(fmt.Sprintf("Prompt %02d", i)), -1)
+		if err := store.AddMessage(ctx, sess.ID, user); err != nil {
+			t.Fatalf("AddMessage user %d: %v", i, err)
+		}
+		promptIDs = append(promptIDs, user.ID)
+		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.AssistantText(fmt.Sprintf("Reply %02d", i)), -1)); err != nil {
+			t.Fatalf("AddMessage assistant %d: %v", i, err)
+		}
+	}
+
+	// Anchor around turn 10: 2 before + target + 3 after = 6 turns (12 messages), zero snapshot scans.
+	anchorURL := fmt.Sprintf("/v1/sessions/%s/transcript/window?anchor=%d&before_turns=2&after_turns=3", sess.ID, promptIDs[9])
+	rec := httptest.NewRecorder()
+	srv.handleSessionByID(rec, httptest.NewRequest(http.MethodGet, anchorURL, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("anchor status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var win struct {
+		Rev           int64                 `json:"rev"`
+		Messages      []sessionMessageEntry `json:"messages"`
+		HasMoreBefore bool                  `json:"has_more_before"`
+		HasMoreAfter  bool                  `json:"has_more_after"`
+		NextBefore    *int64                `json:"next_before"`
+		NextAfter     *int64                `json:"next_after"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &win); err != nil {
+		t.Fatalf("decode window: %v", err)
+	}
+	if len(win.Messages) != 12 || !win.HasMoreBefore || !win.HasMoreAfter || win.NextBefore == nil || win.NextAfter == nil {
+		t.Fatalf("unexpected anchor window: len=%d before=%v(%v) after=%v(%v)", len(win.Messages), win.HasMoreBefore, win.NextBefore, win.HasMoreAfter, win.NextAfter)
+	}
+	if counting.snapshotCalls != 0 || counting.windowCalls != 1 {
+		t.Fatalf("snapshotCalls=%d windowCalls=%d, want 0 and 1", counting.snapshotCalls, counting.windowCalls)
+	}
+
+	// ETag 304 support.
+	etagReq := httptest.NewRequest(http.MethodGet, anchorURL, nil)
+	etagReq.Header.Set("If-None-Match", rec.Header().Get("ETag"))
+	etagRec := httptest.NewRecorder()
+	srv.handleSessionByID(etagRec, etagReq)
+	if etagRec.Code != http.StatusNotModified {
+		t.Fatalf("window If-None-Match status=%d, want 304", etagRec.Code)
+	}
+
+	// Forward & backward edge fetches never scan full transcript snapshots.
+	afterRec := httptest.NewRecorder()
+	srv.handleSessionByID(afterRec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/v1/sessions/%s/transcript/window?after=%d&turns=4", sess.ID, *win.NextAfter), nil))
+	if afterRec.Code != http.StatusOK {
+		t.Fatalf("after status=%d body=%s", afterRec.Code, afterRec.Body.String())
+	}
+	beforeRec := httptest.NewRecorder()
+	srv.handleSessionByID(beforeRec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/v1/sessions/%s/transcript/window?before=%d&turns=4", sess.ID, *win.NextBefore), nil))
+	if beforeRec.Code != http.StatusOK {
+		t.Fatalf("before status=%d body=%s", beforeRec.Code, beforeRec.Body.String())
+	}
+	if counting.snapshotCalls != 0 {
+		t.Fatalf("snapshotCalls=%d after window navigation, want 0", counting.snapshotCalls)
+	}
+
+	// Validation: 405, 400, 409, auth 401.
+	postRec := httptest.NewRecorder()
+	srv.handleSessionByID(postRec, httptest.NewRequest(http.MethodPost, anchorURL, nil))
+	if postRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST window status=%d, want 405", postRec.Code)
+	}
+	for _, bad := range []string{"", "anchor=0", "anchor=1&before=2", "anchor=1&turns=3", "before=1&before_turns=2", "after=1&turns=0"} {
+		badRec := httptest.NewRecorder()
+		srv.handleSessionByID(badRec, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/window?"+bad, nil))
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("bad query %q status=%d, want 400", bad, badRec.Code)
+		}
+	}
+	staleRec := httptest.NewRecorder()
+	srv.handleSessionByID(staleRec, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/window?after=999999&turns=4", nil))
+	if staleRec.Code != http.StatusConflict {
+		t.Fatalf("missing cursor status=%d, want 409", staleRec.Code)
+	}
+
+	srv.cfg.requireAuth = true
+	srv.cfg.token = "secret-token"
+	handler := srv.httpHandler()
+	unauthRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, anchorURL, nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated window status=%d, want 401", unauthRec.Code)
 	}
 }
