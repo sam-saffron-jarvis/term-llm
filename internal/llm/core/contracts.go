@@ -700,10 +700,14 @@ type ToolCall struct {
 	Name          string // Canonical executable name after engine routing.
 	// Namespace and ChildName preserve an explicit native provider identity.
 	// They are never reconstructed by splitting Name.
-	Namespace  string `json:",omitempty"`
-	ChildName  string `json:",omitempty"`
-	Arguments  json.RawMessage
-	Caller     string `json:",omitempty"` // PTC caller provenance; copied to function_call_output.
-	ToolInfo   string `json:",omitempty"` // Persisted display text for TUI/history (already formatted, e.g. "(main.go)")
-	ThoughtSig []byte // Gemini 3 thought signature (must be passed back in result)
+	Namespace string `json:",omitempty"`
+	ChildName string `json:",omitempty"`
+	Arguments json.RawMessage
+	// InvalidArguments holds transient provider-detected parse/truncation
+	// diagnostics when raw tool arguments were invalid JSON. Arguments is
+	// always sanitized to valid JSON ("{}") so persistence and replay succeed.
+	InvalidArguments *InvalidToolArguments `json:"-"`
+	Caller           string                `json:",omitempty"` // PTC caller provenance; copied to function_call_output.
+	ToolInfo         string                `json:",omitempty"` // Persisted display text for TUI/history (already formatted, e.g. "(main.go)")
+	ThoughtSig       []byte                // Gemini 3 thought signature (must be passed back in result)
 }

@@ -167,6 +167,7 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 	var recoveryPriorErr error
 	var uncommittedStreamRetries int
 	var uncommittedPriorErr error
+	var consecutiveInvalidToolArgTurns int
 
 	if resume != nil && len(resume.Pending) > 0 {
 		compaction.recall.resumePending(resume.PendingRecallTools)
@@ -214,6 +215,7 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 			uncommittedStreamRetries: &uncommittedStreamRetries, uncommittedPriorErr: &uncommittedPriorErr,
 			activeSyncTools: &activeSyncTools, nextTurn: &nextTurn, providerInFlight: &providerInFlight,
 			sendDone: sendDone, doneEvent: &doneEvent, replayFollowup: replayFollowup, stallGuard: stallGuard,
+			consecutiveInvalidToolArgTurns: &consecutiveInvalidToolArgTurns,
 		}, attempt)
 		if errors.Is(turnErr, errEngineTurnRetry) {
 			attempt--

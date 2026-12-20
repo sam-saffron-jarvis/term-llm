@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -130,6 +129,10 @@ func (e *Engine) executeSingleToolCallOutcomeSafe(ctx context.Context, call core
 	// second registry lookup after the tool may have replaced itself.
 	if ft, isFinisher := tool.(core.FinishingTool); isFinisher {
 		finishing = ft.IsFinishingTool()
+	}
+	core.NormalizeToolCallArguments(&call)
+	if call.InvalidArguments != nil {
+		return e.rejectInvalidToolCallOutcome(ctx, call, send, debug)
 	}
 	return e.executeScopedToolCall(ctx, call, send, debug, debugRaw, tool, ok)
 }
@@ -469,6 +472,9 @@ func (e *Engine) getToolPreview(call core.ToolCall) string {
 	if call.ToolInfo != "" {
 		return call.ToolInfo
 	}
+	if call.InvalidArguments != nil {
+		return core.InvalidToolArgumentsPreview
+	}
 	if tool, ok := e.tools.Get(call.Name); ok {
 		if preview := tool.Preview(call.Arguments); preview != "" {
 			if !strings.HasPrefix(preview, "(") {
@@ -480,84 +486,8 @@ func (e *Engine) getToolPreview(call core.ToolCall) string {
 	return ExtractToolInfo(call)
 }
 
-func formatToolArgs(args map[string]any, maxLen, maxParams int) string {
-	if len(args) == 0 {
-		return ""
-	}
-
-	type argPair struct {
-		key string
-		val string
-	}
-	var pairs []argPair
-
-	for k, v := range args {
-		var valStr string
-		switch val := v.(type) {
-		case string:
-			if val == "" {
-				continue
-			}
-			valStr = val
-		case float64:
-			if val == float64(int(val)) {
-				valStr = fmt.Sprintf("%d", int(val))
-			} else {
-				valStr = fmt.Sprintf("%g", val)
-			}
-		case bool:
-			valStr = fmt.Sprintf("%v", val)
-		default:
-			continue
-		}
-
-		if len(valStr) > 200 {
-			valStr = valStr[:197] + "..."
-		}
-		pairs = append(pairs, argPair{key: k, val: valStr})
-	}
-
-	if len(pairs) == 0 {
-		return ""
-	}
-
-	sort.Slice(pairs, func(i, j int) bool {
-		return pairs[i].key < pairs[j].key
-	})
-
-	var result string
-	if len(pairs) == 1 {
-		result = "(" + pairs[0].val + ")"
-	} else {
-		var parts []string
-		for i, p := range pairs {
-			if i >= maxParams {
-				parts = append(parts, "...")
-				break
-			}
-			parts = append(parts, p.key+":"+p.val)
-		}
-		result = "(" + strings.Join(parts, ", ") + ")"
-	}
-
-	if len(result) > maxLen {
-		result = result[:maxLen-4] + "...)"
-	}
-
-	return result
-}
-
 // ExtractToolInfo extracts a preview string from tool call arguments.
 // Used for displaying tool calls in the UI (e.g., "(path:main.go)" for read_file).
 func ExtractToolInfo(call core.ToolCall) string {
-	if len(call.Arguments) == 0 {
-		return ""
-	}
-
-	var args map[string]any
-	if err := json.Unmarshal(call.Arguments, &args); err != nil {
-		return ""
-	}
-
-	return formatToolArgs(args, 500, 5)
+	return core.ExtractToolInfo(call)
 }

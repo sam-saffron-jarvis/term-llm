@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
 // compatToolState accumulates streamed OpenAI-compatible tool-call deltas
@@ -82,12 +84,22 @@ func (s *compatToolState) Validate() error {
 		if strings.TrimSpace(state.name) == "" {
 			return fmt.Errorf("OpenAI-compatible stream missing tool name for tool call %d", idx)
 		}
-		args := strings.TrimSpace(state.args.String())
-		if args != "" && !json.Valid([]byte(args)) {
-			return fmt.Errorf("OpenAI-compatible stream invalid arguments for tool call %d", idx)
-		}
 	}
 	return nil
+}
+
+func (s *compatToolState) HasInvalidArguments() bool {
+	for _, idx := range s.order {
+		state := s.byIndex[idx]
+		if state == nil {
+			continue
+		}
+		args := strings.TrimSpace(state.args.String())
+		if args != "" && !json.Valid([]byte(args)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *compatToolState) Calls() []ToolCall {
@@ -104,16 +116,80 @@ func (s *compatToolState) Calls() []ToolCall {
 		if state == nil {
 			continue
 		}
-		argsString := strings.TrimSpace(state.args.String())
-		args := json.RawMessage("{}")
-		if argsString != "" {
-			args = json.RawMessage(argsString)
-		}
+		args, invalid := core.SanitizeToolArguments(state.args.String(), true, false, "")
 		calls = append(calls, ToolCall{
-			ID:        state.id,
-			Name:      state.name,
-			Arguments: args,
+			ID:               state.id,
+			Name:             state.name,
+			Arguments:        args,
+			InvalidArguments: invalid,
 		})
 	}
 	return calls
+}
+
+func emitCompatUsage(send eventSender, lastUsage *Usage) error {
+	if lastUsage != nil {
+		return send.Send(Event{Type: EventUsage, Use: lastUsage})
+	}
+	return nil
+}
+
+func sanitizeCompatToolArgs(raw json.RawMessage) string {
+	args := strings.TrimSpace(string(raw))
+	if args == "" || !json.Valid([]byte(args)) {
+		return "{}"
+	}
+	return args
+}
+
+func finishCompatToolStream(send eventSender, providerName string, maxOutputTokens int, sawDone, sawToolCallsFinish, sawVisibleText bool, termination *ChatTermination, toolState *compatToolState, lastUsage *Usage) error {
+	// Check the authoritative output limit before [DONE].
+	if termination.sawLength {
+		if len(toolState.order) > 0 {
+			if err := emitCompatUsage(send, lastUsage); err != nil {
+				return err
+			}
+			return &OutputLimitError{Provider: providerName, Limit: maxOutputTokens, TruncTool: true}
+		}
+		if !sawVisibleText {
+			if err := emitCompatUsage(send, lastUsage); err != nil {
+				return err
+			}
+			return &OutputLimitError{Provider: providerName, Limit: maxOutputTokens}
+		}
+	}
+
+	if !sawDone && !sawToolCallsFinish && !termination.sawLength {
+		if err := emitCompatUsage(send, lastUsage); err != nil {
+			return err
+		}
+		return &StreamIncompleteError{Transport: providerName + " SSE", Terminal: "[DONE]"}
+	}
+	if err := toolState.Validate(); err != nil {
+		if usageErr := emitCompatUsage(send, lastUsage); usageErr != nil {
+			return usageErr
+		}
+		if !sawDone {
+			return &StreamIncompleteError{Transport: providerName + " SSE", Terminal: "[DONE]", Err: err}
+		}
+		return err
+	}
+	if !sawDone && toolState.HasInvalidArguments() {
+		if err := emitCompatUsage(send, lastUsage); err != nil {
+			return err
+		}
+		return &StreamIncompleteError{Transport: providerName + " SSE", Terminal: "[DONE]"}
+	}
+	for _, call := range toolState.Calls() {
+		if err := send.Send(Event{Type: EventToolCall, Tool: &call}); err != nil {
+			return err
+		}
+	}
+	if err := emitCompatUsage(send, lastUsage); err != nil {
+		return err
+	}
+	if !sawDone && !termination.sawLength {
+		return &StreamIncompleteError{Transport: providerName + " SSE", Terminal: "[DONE]"}
+	}
+	return send.Send(Event{Type: EventDone, TerminationReason: termination.Reason()})
 }

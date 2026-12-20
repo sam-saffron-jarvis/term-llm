@@ -2,22 +2,38 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 )
+
+// InvalidToolArgsLoopError re-exports the typed loop-guard error for engine callers.
+type InvalidToolArgsLoopError = core.InvalidToolArgsLoopError
+
+// IsInvalidToolArgsLoopError reports whether err indicates the engine stopped
+// due to repeated invalid tool-call arguments.
+func IsInvalidToolArgsLoopError(err error) bool { return core.IsInvalidToolArgsLoopError(err) }
 
 // A provider can mix server calls, client passthrough and invented names in
 // one response. Only engine-owned calls belong in the follow-up transcript.
 type asyncToolBatch struct {
 	local         []core.ToolCall
 	unknown       map[int]bool // indexes in local
+	invalidCount  int          // count of local calls with InvalidArguments != nil
 	clientHandoff bool
 }
 
 func (e *Engine) splitAsyncTools(ctx context.Context, req *core.Request, calls []core.ToolCall) asyncToolBatch {
 	var batch asyncToolBatch
 	for _, call := range calls {
+		if call.InvalidArguments != nil {
+			batch.invalidCount++
+			batch.local = append(batch.local, call)
+			continue
+		}
 		name, mapped := req.ToolMap[call.Name]
 		if !mapped {
 			name = call.Name
@@ -38,19 +54,20 @@ func (e *Engine) splitAsyncTools(ctx context.Context, req *core.Request, calls [
 		batch.local = append(batch.local, call)
 	}
 	// With no registered calls, a genuine client call still ends the run.
-	// An invented sibling gets an error, not a turn ahead of the client.
-	batch.clientHandoff = len(batch.local) < len(calls) && len(batch.local) == len(batch.unknown)
+	// An invented or malformed sibling gets an error, not a turn ahead of the client.
+	batch.clientHandoff = len(batch.local) < len(calls) && len(batch.local) == len(batch.unknown)+batch.invalidCount
 	return batch
 }
 
-// Answer unknown names without dispatching them. A previous call in the batch
-// could register a new tool, and inline-only adapters (e.g. suggest_commands)
-// must not turn an undeclared call into a success. On suspension, leave real
-// tools unannounced and under their original names for resumePending.
+// Answer unknown names and malformed JSON calls without dispatching them. A
+// previous call in the batch could register a new tool, and inline-only
+// adapters (e.g. suggest_commands) must not turn an undeclared call into a
+// success. On suspension, leave real tools unannounced and under their
+// original names for resumePending.
 func (e *Engine) prepareAsyncTools(c *engineTurnCompletion, batch asyncToolBatch, suspend bool) (registered []core.ToolCall, failures []core.Message, err error) {
 	for i, call := range batch.local {
-		unknown := batch.unknown[i]
-		if !unknown {
+		unknown, invalid := batch.unknown[i], call.InvalidArguments != nil
+		if !unknown && !invalid {
 			if mapped, ok := c.req.ToolMap[call.Name]; ok && !suspend {
 				call.Name = mapped
 			}
@@ -64,14 +81,18 @@ func (e *Engine) prepareAsyncTools(c *engineTurnCompletion, batch asyncToolBatch
 		if err := c.send.Send(core.Event{Type: core.EventToolExecStart, ToolCallID: call.ID, ToolName: call.Name, ToolInfo: info, ToolArgs: call.Arguments}); err != nil {
 			return nil, nil, err
 		}
-		if unknown {
-			text := fmt.Sprintf("Error: tool not registered: %s", call.Name)
+		if invalid || unknown {
+			msg := core.ToolErrorMessage(call.ID, call.Name, fmt.Sprintf("Error: tool not registered: %s", call.Name), call.ThoughtSig)
+			if invalid {
+				msg = core.InvalidToolArgsErrorMessage(call, c.terminationReason)
+			}
+			text := msg.Parts[0].ToolResult.Content
 			env.debugToolResult(c.req.Debug, call.ID, call.Name, text)
 			sendToolExecEndFor(c.ctx, c.send, core.Event{
 				Type: core.EventToolExecEnd, ToolCallID: call.ID, ToolName: call.Name, ToolInfo: info,
 				ToolSuccess: false, ToolOutput: scriptToolErrorOutput(c.ctx, call.Name, text),
 			})
-			failures = append(failures, core.ToolErrorMessage(call.ID, call.Name, text, call.ThoughtSig))
+			failures = append(failures, msg)
 		}
 	}
 	return registered, failures, nil
@@ -88,11 +109,48 @@ func (b asyncToolBatch) results(executed, failures []core.Message) []core.Messag
 	}
 	results := make([]core.Message, len(b.local))
 	for i := range results {
-		if b.unknown[i] {
+		if b.unknown[i] || b.local[i].InvalidArguments != nil {
 			results[i], failures = failures[0], failures[1:]
 		} else {
 			results[i], executed = executed[0], executed[1:]
 		}
 	}
 	return results
+}
+
+func (e *Engine) resetInvalidToolArgsLoop(counter *int) {
+	if counter != nil {
+		*counter = 0
+	}
+}
+
+func (e *Engine) trackInvalidToolArgsLoop(c *engineTurnCompletion, batch asyncToolBatch) error {
+	if c.consecutiveInvalidToolArgTurns == nil {
+		return nil
+	}
+	if len(batch.local) == 0 || batch.invalidCount != len(batch.local) || batch.clientHandoff {
+		*c.consecutiveInvalidToolArgTurns = 0
+		return nil
+	}
+	*c.consecutiveInvalidToolArgTurns++
+	if *c.consecutiveInvalidToolArgTurns < core.MaxConsecutiveInvalidToolArgTurns {
+		return nil
+	}
+	e.markSteeringRunNonConsuming()
+	loopErr := core.NewInvalidToolArgsLoopError(*c.consecutiveInvalidToolArgTurns, batch.local[len(batch.local)-1])
+	if err := c.send.Send(core.Event{Type: core.EventPhase, Text: core.WarningPhasePrefix + loopErr.Error() + "."}); err != nil {
+		return err
+	}
+	return loopErr
+}
+
+func (e *Engine) rejectInvalidToolCallOutcome(ctx context.Context, call core.ToolCall, send corestream.Sender, debug bool) toolCallOutcome {
+	text := core.FormatInvalidToolArgumentsError(call.Name, call.InvalidArguments, "")
+	env.debugToolResult(debug, call.ID, call.Name, text)
+	sendToolExecEndFor(ctx, send, core.Event{
+		Type: core.EventToolExecEnd, ParentToolCallID: nestedParent(ctx), ToolCallID: call.ID,
+		ToolName: call.Name, ToolInfo: e.getToolPreview(call), ToolSuccess: false,
+		ToolOutput: scriptToolErrorOutput(ctx, call.Name, text),
+	})
+	return toolCallOutcome{call: call, err: errors.New(strings.TrimPrefix(text, "Error: "))}
 }

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
 type responsesToolState struct {
@@ -17,6 +19,7 @@ type responsesToolCallState struct {
 	name          string
 	namespace     string
 	caller        string
+	status        string // Output item status (e.g. "completed", "incomplete")
 	args          strings.Builder
 	finished      bool
 	videoUploadID string
@@ -75,6 +78,19 @@ func (s *responsesToolState) SetCaller(outputIndex int, caller string) {
 	}
 }
 
+func (s *responsesToolState) SetStatus(outputIndex int, status string) {
+	if state, ok := s.calls[outputIndex]; ok {
+		state.status = status
+	}
+}
+
+func (s *responsesToolState) rawArgs(outputIndex int) string {
+	if state, ok := s.calls[outputIndex]; ok && state != nil {
+		return state.args.String()
+	}
+	return ""
+}
+
 func (s *responsesToolState) Validate() error {
 	for _, outputIndex := range s.order {
 		state := s.calls[outputIndex]
@@ -87,18 +103,36 @@ func (s *responsesToolState) Validate() error {
 		if strings.TrimSpace(state.callID) == "" {
 			return fmt.Errorf("Responses API stream missing call_id for tool call %d", outputIndex)
 		}
-		args := strings.TrimSpace(state.args.String())
-		if args == "" {
-			return fmt.Errorf("Responses API stream missing arguments for tool call %d", outputIndex)
-		}
-		if !json.Valid([]byte(args)) {
-			return fmt.Errorf("Responses API stream invalid arguments for tool call %d", outputIndex)
-		}
 	}
 	return nil
 }
 
+func (s *responsesToolState) canRecoverIncomplete() bool {
+	if len(s.order) == 0 {
+		return false
+	}
+	hasTruncatedOrInvalid := false
+	for _, outputIndex := range s.order {
+		state := s.calls[outputIndex]
+		if state == nil {
+			continue
+		}
+		if strings.TrimSpace(state.callID) == "" || strings.TrimSpace(state.name) == "" {
+			return false
+		}
+		trimmed := strings.TrimSpace(state.args.String())
+		if !state.finished || strings.EqualFold(strings.TrimSpace(state.status), "incomplete") || trimmed == "" || !json.Valid([]byte(trimmed)) {
+			hasTruncatedOrInvalid = true
+		}
+	}
+	return hasTruncatedOrInvalid
+}
+
 func (s *responsesToolState) Calls() []ToolCall {
+	return s.CallsWithIncomplete("")
+}
+
+func (s *responsesToolState) CallsWithIncomplete(incompleteReason string) []ToolCall {
 	if len(s.order) == 0 {
 		return nil
 	}
@@ -108,9 +142,12 @@ func (s *responsesToolState) Calls() []ToolCall {
 		if state == nil {
 			continue
 		}
-		args := state.args.String()
-		if args == "" {
-			args = "{}"
+		rawArgs := state.args.String()
+		itemTruncated := !state.finished || strings.EqualFold(strings.TrimSpace(state.status), "incomplete")
+		args, invalid := core.SanitizeToolArguments(rawArgs, false, itemTruncated, incompleteReason)
+		if invalid != nil && incompleteReason != "" {
+			invalid.Truncated = true
+			invalid.IncompleteReason = strings.TrimSpace(incompleteReason)
 		}
 		// Use callID for the tool call ID (this is what needs to be sent back in tool results)
 		// callID should always be set from the done event if not from added
@@ -122,11 +159,12 @@ func (s *responsesToolState) Calls() []ToolCall {
 			state.callID = id
 		}
 		call := ToolCall{
-			ID:            id,
-			VideoUploadID: state.videoUploadID,
-			Name:          state.name,
-			Arguments:     json.RawMessage(args),
-			Caller:        state.caller,
+			ID:               id,
+			VideoUploadID:    state.videoUploadID,
+			Name:             state.name,
+			Arguments:        args,
+			InvalidArguments: invalid,
+			Caller:           state.caller,
 		}
 		if strings.TrimSpace(state.namespace) != "" {
 			call.Namespace = state.namespace

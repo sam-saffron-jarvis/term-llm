@@ -190,6 +190,7 @@ func (h *providerTurnToolEvents) resolveAndNormalize(event *core.Event) error {
 		callID = core.NewSyntheticToolCallID()
 	}
 	call.ID = callID
+	core.NormalizeToolCallArguments(&call)
 	event.Tool, event.ToolCallID = &call, callID
 	return nil
 }
@@ -261,38 +262,39 @@ func (h *providerTurnToolEvents) handleAsync(event core.Event) error {
 // engineRunTurnContext borrows run-loop state for exactly one provider turn;
 // runProviderTurn writes every mutable value back before it returns.
 type engineRunTurnContext struct {
-	ctx                      context.Context
-	req                      *core.Request
-	send                     corestream.Sender
-	syncBridgeCtx            context.Context
-	task                     *restart.Task
-	checkpointErr            *error
-	baseMessageCount         int
-	maxTurns                 int
-	planner                  core.ToolSurfacePlanner
-	runID                    string
-	modelSwitchOrdinal       *int
-	originalToolChoice       core.ToolChoice
-	originalTools            *[]core.ToolSpec
-	forcedChoice             *forcedChoiceState
-	turnCallback             TurnCompletedCallback
-	responseCallback         ResponseCompletedCallback
-	snapshotCallback         AssistantSnapshotCallback
-	usageCheckpoint          UsageCheckpointCallback
-	compaction               *runCompactionController
-	recoveredToolWork        *bool
-	recoveredToolCallIDs     *map[string]bool
-	recoveredAtMessageCount  *int
-	recoveryPriorErr         *error
-	uncommittedStreamRetries *int
-	uncommittedPriorErr      *error
-	activeSyncTools          **syncToolSupervisor
-	nextTurn                 *int
-	providerInFlight         *bool
-	doneEvent                *core.Event
-	replayFollowup           bool
-	stallGuard               *stallGuardRunState
-	sendDone                 func() error
+	ctx                            context.Context
+	req                            *core.Request
+	send                           corestream.Sender
+	syncBridgeCtx                  context.Context
+	task                           *restart.Task
+	checkpointErr                  *error
+	baseMessageCount               int
+	maxTurns                       int
+	planner                        core.ToolSurfacePlanner
+	runID                          string
+	modelSwitchOrdinal             *int
+	originalToolChoice             core.ToolChoice
+	originalTools                  *[]core.ToolSpec
+	forcedChoice                   *forcedChoiceState
+	turnCallback                   TurnCompletedCallback
+	responseCallback               ResponseCompletedCallback
+	snapshotCallback               AssistantSnapshotCallback
+	usageCheckpoint                UsageCheckpointCallback
+	compaction                     *runCompactionController
+	recoveredToolWork              *bool
+	recoveredToolCallIDs           *map[string]bool
+	recoveredAtMessageCount        *int
+	recoveryPriorErr               *error
+	uncommittedStreamRetries       *int
+	uncommittedPriorErr            *error
+	activeSyncTools                **syncToolSupervisor
+	nextTurn                       *int
+	providerInFlight               *bool
+	doneEvent                      *core.Event
+	replayFollowup                 bool
+	stallGuard                     *stallGuardRunState
+	consecutiveInvalidToolArgTurns *int
+	sendDone                       func() error
 }
 
 func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (returnErr error) {
@@ -668,7 +670,8 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 		responseCallback: responseCallback, compaction: compaction, sendDone: sendDone, task: task,
 		hasFinalAnswer: state.doneEvent.HasFinalAnswer, replayFollowup: state.replayFollowup,
 		terminationReason: state.doneEvent.TerminationReason, stallGuard: state.stallGuard,
-		checkpointErr: state.checkpointErr, baseMessageCount: baseMessageCount, toolCalls: turn.toolCalls,
+		consecutiveInvalidToolArgTurns: state.consecutiveInvalidToolArgTurns,
+		checkpointErr:                  state.checkpointErr, baseMessageCount: baseMessageCount, toolCalls: turn.toolCalls,
 		syncToolCalls: turn.syncToolCalls, syncToolResults: turn.syncToolResults, textBuilder: &turn.textBuilder,
 		reasoningBuilder: &turn.reasoningBuilder, reasoningSummaryParts: turn.reasoningSummaryParts,
 		reasoningItemID: turn.reasoningItemID, reasoningEncryptedContent: turn.reasoningEncryptedContent,

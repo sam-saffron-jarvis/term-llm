@@ -238,9 +238,15 @@ func (p *XAIProvider) streamStandard(ctx context.Context, req Request) (Stream, 
 
 		if termination.sawLength {
 			if len(toolState.order) > 0 {
+				if err := emitCompatUsage(send, lastUsage); err != nil {
+					return err
+				}
 				return &OutputLimitError{Provider: "xAI", Limit: req.MaxOutputTokens, TruncTool: true}
 			}
 			if !sawVisibleText {
+				if err := emitCompatUsage(send, lastUsage); err != nil {
+					return err
+				}
 				return &OutputLimitError{Provider: "xAI", Limit: req.MaxOutputTokens}
 			}
 		}
@@ -249,10 +255,8 @@ func (p *XAIProvider) streamStandard(ctx context.Context, req Request) (Stream, 
 				return err
 			}
 		}
-		if lastUsage != nil {
-			if err := send.Send(Event{Type: EventUsage, Use: lastUsage}); err != nil {
-				return err
-			}
+		if err := emitCompatUsage(send, lastUsage); err != nil {
+			return err
 		}
 		return send.Send(Event{Type: EventDone, TerminationReason: termination.Reason()})
 	}), nil

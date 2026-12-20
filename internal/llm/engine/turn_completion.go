@@ -42,6 +42,7 @@ type engineTurnCompletion struct {
 	inlineToolLoop                                bool
 	terminationReason                             string
 	stallGuard                                    *stallGuardRunState
+	consecutiveInvalidToolArgTurns                *int
 	hasFinalAnswer, replayFollowup, briefToolCall bool
 	recoveredToolWork                             bool
 	recoveryPriorErr, uncommittedPriorErr         error
@@ -147,6 +148,7 @@ func (e *Engine) completeTextTurn(c *engineTurnCompletion) (bool, error) {
 			compaction.restoreSoftFailure(originalTools, originalToolChoice, errCompactionBriefUnusable)
 			return true, errEngineTurnRetry
 		}
+		e.resetInvalidToolArgsLoop(c.consecutiveInvalidToolArgTurns)
 		return true, e.settleTextResponse(c, &req, finalMsg)
 	}
 
@@ -183,6 +185,7 @@ func (e *Engine) completeSyncTurn(c *engineTurnCompletion) (bool, error) {
 	}()
 
 	if len(toolCalls) == 0 && syncToolsExecuted {
+		e.resetInvalidToolArgsLoop(c.consecutiveInvalidToolArgTurns)
 		// Preserve the provider's streamed text/tool/text ordering. Inline MCP loops
 		// (Cursor, Grok, agy) can emit a final assistant segment after one or more
 		// tools in the same stream; rebuilding from separate text/tool accumulators
@@ -428,7 +431,11 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 	}
 
 	if finish == finishAccepted || batch.clientHandoff {
+		e.resetInvalidToolArgsLoop(c.consecutiveInvalidToolArgTurns)
 		return sendDone()
+	}
+	if err := e.trackInvalidToolArgsLoop(c, batch); err != nil {
+		return err
 	}
 	if attempt == maxTurns-1 {
 		return turnsExhausted(send, maxTurns)

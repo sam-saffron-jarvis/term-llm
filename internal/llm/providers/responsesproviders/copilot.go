@@ -421,6 +421,11 @@ func (p *CopilotProvider) streamChatCompletions(ctx context.Context, req Request
 		}
 
 		if err := toolState.Validate(); err != nil {
+			if lastUsage != nil {
+				if usageErr := send.Send(Event{Type: EventUsage, Use: lastUsage}); usageErr != nil {
+					return usageErr
+				}
+			}
 			return err
 		}
 		for _, call := range toolState.Calls() {

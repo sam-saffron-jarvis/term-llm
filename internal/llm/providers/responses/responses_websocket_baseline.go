@@ -2,6 +2,7 @@ package responses
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"slices"
@@ -133,4 +134,23 @@ func (b *responsesWebSocketContinuationBaseline) incrementalSuffix(sessionID, re
 
 func hasFingerprintPrefix(items, prefix [][sha256.Size]byte) bool {
 	return len(items) >= len(prefix) && slices.Equal(items[:len(prefix)], prefix)
+}
+
+func (c *ResponsesClient) finalizeWebSocketStreamState(parentCtx context.Context, conn *responsesWebSocketConnection, handler *responsesStreamEventHandler, wireReq ResponsesRequest, fullRequestInput []ResponsesInputItem) bool {
+	if handler.recoveredIncomplete {
+		c.wsContinuationBaseline = nil
+		conn.finishResponse()
+		return false
+	}
+	lastResponseID, _, stateSessionID := c.responseState()
+	if stateSessionID == wireReq.SessionID {
+		c.wsContinuationBaseline = handler.webSocketContinuationBaseline(wireReq.SessionID, lastResponseID, fullRequestInput)
+	} else {
+		c.wsContinuationBaseline = nil
+	}
+	retainedForTool := stateSessionID == wireReq.SessionID && conn.retainForToolContinuation(parentCtx, lastResponseID, handler.FunctionCallIDs())
+	if !retainedForTool {
+		conn.finishResponse()
+	}
+	return retainedForTool
 }

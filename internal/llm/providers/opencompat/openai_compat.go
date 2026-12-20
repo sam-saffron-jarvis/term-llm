@@ -806,43 +806,7 @@ func (p *OpenAICompatProvider) Stream(ctx context.Context, req Request) (Stream,
 			}
 		}
 
-		sawDone := decoder.DoneSeen()
-		// Check the authoritative output limit before [DONE].
-		if termination.sawLength {
-			if len(toolState.order) > 0 {
-				return &OutputLimitError{Provider: p.name, Limit: req.MaxOutputTokens, TruncTool: true}
-			}
-			if !sawVisibleText {
-				return &OutputLimitError{Provider: p.name, Limit: req.MaxOutputTokens}
-			}
-		}
-
-		if !sawDone && !sawToolCallsFinish && !termination.sawLength {
-			return &StreamIncompleteError{Transport: p.name + " SSE", Terminal: "[DONE]"}
-		}
-		if err := toolState.Validate(); err != nil {
-			if !sawDone {
-				return &StreamIncompleteError{Transport: p.name + " SSE", Terminal: "[DONE]", Err: err}
-			}
-			return err
-		}
-		for _, call := range toolState.Calls() {
-			if err := send.Send(Event{Type: EventToolCall, Tool: &call}); err != nil {
-				return err
-			}
-		}
-		if lastUsage != nil {
-			if err := send.Send(Event{Type: EventUsage, Use: lastUsage}); err != nil {
-				return err
-			}
-		}
-		if !sawDone && !termination.sawLength {
-			return &StreamIncompleteError{Transport: p.name + " SSE", Terminal: "[DONE]"}
-		}
-		if err := send.Send(Event{Type: EventDone, TerminationReason: termination.Reason()}); err != nil {
-			return err
-		}
-		return nil
+		return finishCompatToolStream(send, p.name, req.MaxOutputTokens, decoder.DoneSeen(), sawToolCallsFinish, sawVisibleText, &termination, toolState, lastUsage)
 	}), nil
 }
 
@@ -1007,7 +971,7 @@ func splitParts(parts []Part) (string, []oaiToolCall, string) {
 					Arguments string `json:"arguments,omitempty"`
 				}{
 					Name:      part.ToolCall.Name,
-					Arguments: string(part.ToolCall.Arguments),
+					Arguments: sanitizeCompatToolArgs(part.ToolCall.Arguments),
 				},
 			})
 		}

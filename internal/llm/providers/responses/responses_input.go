@@ -256,7 +256,7 @@ func buildResponsesMessageItems(role string, parts []Part, options responsesInpu
 		case PartProviderReplay:
 			flushText()
 			if part.ProviderReplay != nil && len(part.ProviderReplay.Raw) > 0 {
-				items = append(items, ResponsesInputItem{Raw: append(json.RawMessage(nil), part.ProviderReplay.Raw...)})
+				items = append(items, ResponsesInputItem{Raw: sanitizeResponsesReplayRaw(part.ProviderReplay.Raw)})
 			}
 		case PartText:
 			if part.Text != "" {
@@ -289,10 +289,7 @@ func buildResponsesMessageItems(role string, parts []Part, options responsesInpu
 			if callID == "" {
 				continue
 			}
-			args := strings.TrimSpace(string(part.ToolCall.Arguments))
-			if args == "" {
-				args = "{}"
-			}
+			args := sanitizeResponsesToolArgs(part.ToolCall.Arguments)
 			name := part.ToolCall.Name
 			if part.ToolCall.ChildName != "" {
 				name = part.ToolCall.ChildName
@@ -456,7 +453,7 @@ func buildResponsesAssistantItems(parts []Part) []ResponsesInputItem {
 	var replay []ResponsesInputItem
 	for _, part := range parts {
 		if part.Type == PartProviderReplay && part.ProviderReplay != nil && len(part.ProviderReplay.Raw) > 0 {
-			replay = append(replay, ResponsesInputItem{Raw: append(json.RawMessage(nil), part.ProviderReplay.Raw...)})
+			replay = append(replay, ResponsesInputItem{Raw: sanitizeResponsesReplayRaw(part.ProviderReplay.Raw)})
 		}
 	}
 	if len(replay) > 0 {
@@ -483,7 +480,7 @@ func buildResponsesAssistantItems(parts []Part) []ResponsesInputItem {
 		case PartProviderReplay:
 			flushText()
 			if part.ProviderReplay != nil && len(part.ProviderReplay.Raw) > 0 {
-				items = append(items, ResponsesInputItem{Raw: append(json.RawMessage(nil), part.ProviderReplay.Raw...)})
+				items = append(items, ResponsesInputItem{Raw: sanitizeResponsesReplayRaw(part.ProviderReplay.Raw)})
 			}
 		case PartText:
 			if hasResponsesReasoningReplay(part) {
@@ -503,10 +500,7 @@ func buildResponsesAssistantItems(parts []Part) []ResponsesInputItem {
 			if callID == "" {
 				continue
 			}
-			args := strings.TrimSpace(string(part.ToolCall.Arguments))
-			if args == "" {
-				args = "{}"
-			}
+			args := sanitizeResponsesToolArgs(part.ToolCall.Arguments)
 			name := part.ToolCall.Name
 			if part.ToolCall.ChildName != "" {
 				name = part.ToolCall.ChildName

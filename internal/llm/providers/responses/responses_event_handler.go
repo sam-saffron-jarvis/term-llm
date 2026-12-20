@@ -20,7 +20,10 @@ type responsesStreamEventHandler struct {
 	toolState                      *responsesToolState
 	reasoningState                 *responsesReasoningState
 	lastUsage                      *Usage
+	usageEmitted                   bool
 	terminationReason              string
+	recoveredIncomplete            bool
+	incompleteReason               string
 	hasFinalAnswer                 bool
 	hasRefusal                     bool
 	outputItems                    []ResponsesInputItem
@@ -417,7 +420,10 @@ func (h *responsesStreamEventHandler) recordDoneItem(ctx responsesEventContext, 
 		}
 	}
 	// json.RawMessage from the event decoder already owns these bytes.
-	if err := h.appendReplayItem(outputIndex, item, raw); err != nil {
+	// Sanitize invalid/incomplete function_call arguments before storing replay
+	// items so stateless continuation never replays broken or oversized JSON.
+	replayRaw := sanitizeResponsesFunctionCallReplay(item, h.toolState.rawArgs(outputIndex), raw)
+	if err := h.appendReplayItem(outputIndex, item, replayRaw); err != nil {
 		return err
 	}
 	if normalized, ok := responsesOutputItemToInputItem(item); ok {
@@ -458,6 +464,7 @@ func (h *responsesStreamEventHandler) recordDoneOutputItem(ctx responsesEventCon
 	case "function_call":
 		h.toolState.FinishCall(outputIndex, item.CallID, item.Namespace, item.Name, item.Arguments)
 		h.toolState.SetCaller(outputIndex, item.Caller)
+		h.toolState.SetStatus(outputIndex, item.Status)
 		return nil
 	case "web_search_call":
 		return h.handleWebSearchDone(ctx, outputIndex, item)
@@ -743,13 +750,24 @@ func (h *responsesStreamEventHandler) handleResponseTerminal(ctx responsesEventC
 		}
 		return true, h.reconcileTerminalFinals(ctx, event.Response.Output)
 	}
-	if event.Response.IncompleteDetails.Reason == reasoningDeadlineExceeded && h.ordered != nil && h.ordered.turn != nil {
+	reason := strings.TrimSpace(event.Response.IncompleteDetails.Reason)
+	if reason == reasoningDeadlineExceeded && h.ordered != nil && h.ordered.turn != nil {
 		return false, h.persistentExpiry(ctx.send)
 	}
-	if err := h.FinishIncomplete(ctx.send); err != nil {
+	if h.tryRecoverIncompleteToolCall(reason) {
+		return true, nil
+	}
+	// Record usage first and never let tool-call validation mask the provider's
+	// real incomplete reason (e.g. max_output_tokens or content_filter).
+	if err := h.emitUsage(ctx.send); err != nil {
 		return false, err
 	}
-	return false, providerhttp.ScrubDiagnosticError(&ResponsesIncompleteError{Reason: strings.TrimSpace(event.Response.IncompleteDetails.Reason)}, h.diagnosticText)
+	if h.ordered == nil && h.toolState.Validate() == nil {
+		if err := h.FinishIncomplete(ctx.send); err != nil {
+			return false, err
+		}
+	}
+	return false, providerhttp.ScrubDiagnosticError(&ResponsesIncompleteError{Reason: reason}, h.diagnosticText)
 }
 
 func (h *responsesStreamEventHandler) recordUsage(usage *responsesUsage) {
@@ -892,7 +910,7 @@ func responsesOutputItemToInputItem(item responsesOutputItem) (ResponsesInputIte
 			return ResponsesInputItem{}, false
 		}
 		args := strings.TrimSpace(item.Arguments)
-		if args == "" {
+		if args == "" || !json.Valid([]byte(args)) || strings.EqualFold(strings.TrimSpace(item.Status), "incomplete") {
 			args = "{}"
 		}
 		return ResponsesInputItem{Type: "function_call", CallID: callID, Name: item.Name, Namespace: item.Namespace, Arguments: args, Caller: item.Caller}, true
@@ -918,7 +936,18 @@ func responsesOutputItemToInputItem(item responsesOutputItem) (ResponsesInputIte
 }
 
 func (h *responsesStreamEventHandler) emitFinalItems(send eventSender) error {
+	if h.recoveredIncomplete {
+		for _, call := range h.toolState.CallsWithIncomplete(h.incompleteReason) {
+			if err := send.Send(Event{Type: EventToolCall, Tool: &call}); err != nil {
+				return err
+			}
+		}
+		return h.emitUsage(send)
+	}
 	if err := h.toolState.Validate(); err != nil {
+		if usageErr := h.emitUsage(send); usageErr != nil {
+			return usageErr
+		}
 		return err
 	}
 	for _, call := range h.toolState.Calls() {
@@ -936,7 +965,8 @@ func (h *responsesStreamEventHandler) emitFinalItems(send eventSender) error {
 }
 
 func (h *responsesStreamEventHandler) emitUsage(send eventSender) error {
-	if h.lastUsage != nil {
+	if h.lastUsage != nil && !h.usageEmitted {
+		h.usageEmitted = true
 		return send.Send(Event{Type: EventUsage, Use: h.lastUsage})
 	}
 	return nil

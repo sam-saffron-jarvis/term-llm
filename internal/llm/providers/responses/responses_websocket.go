@@ -884,31 +884,15 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 		// EventDone and must not close a socket retained by the parent agentic run.
 		stopWatchingContext()
 
-		lastResponseID, _, stateSessionID := c.responseState()
-		if stateSessionID == wireReq.SessionID {
-			c.wsContinuationBaseline = handler.webSocketContinuationBaseline(wireReq.SessionID, lastResponseID, fullRequestInput)
-		} else {
-			c.wsContinuationBaseline = nil
-		}
-		retainedForTool := stateSessionID == wireReq.SessionID && conn.retainForToolContinuation(parentCtx, lastResponseID, handler.FunctionCallIDs())
-		if retainedForTool {
-			responseActive = false
-			lastReq := wireReq
-			// Future continuation checks only compare non-input request metadata. Do
-			// not rebuild or retain the full transcript during local tool execution.
-			lastReq.Input = nil
-			lastReq.Messages, lastReq.video = nil, nil
-			lastReq.PreviousResponseID = ""
-			c.wsLastRequest = &lastReq
-		} else {
-			conn.finishResponse()
-			responseActive = false
-			lastReq := wireReq
-			lastReq.Input = nil
-			lastReq.Messages, lastReq.video = nil, nil
-			lastReq.PreviousResponseID = ""
-			c.wsLastRequest = &lastReq
-		}
+		retainedForTool := c.finalizeWebSocketStreamState(parentCtx, conn, handler, wireReq, fullRequestInput)
+		responseActive = false
+		lastReq := wireReq
+		// Future continuation checks only compare non-input request metadata. Do
+		// not rebuild or retain the full transcript during local tool execution.
+		lastReq.Input = nil
+		lastReq.Messages, lastReq.video = nil, nil
+		lastReq.PreviousResponseID = ""
+		c.wsLastRequest = &lastReq
 
 		if err := handler.Finish(send); err != nil {
 			if retainedForTool {

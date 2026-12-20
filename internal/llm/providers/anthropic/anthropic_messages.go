@@ -168,9 +168,10 @@ func normalizedAnthropicResultContent(result *core.ToolResult) []anthropicResult
 }
 
 // anthropicToolInput returns the replayed tool_use input; a call that streamed
-// no (or null) arguments is sent as {} because the API rejects a null input.
+// no (or null/invalid) arguments is sent as {} because the API requires a valid
+// JSON object input.
 func anthropicToolInput(args json.RawMessage) json.RawMessage {
-	if trimmed := bytes.TrimSpace(args); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+	if trimmed := bytes.TrimSpace(args); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || !json.Valid(trimmed) {
 		return json.RawMessage("{}")
 	}
 	return args
@@ -352,9 +353,9 @@ func (a *toolCallAccumulator) Finish(index int64) (core.ToolCall, bool) {
 		return core.ToolCall{}, false
 	}
 	if builder := a.partial[index]; builder != nil && builder.Len() > 0 {
-		call.Arguments = json.RawMessage(builder.String())
+		call.Arguments, call.InvalidArguments = core.SanitizeToolArguments(builder.String(), true, false, "")
 	} else if fallback, ok := a.fallback[index]; ok {
-		call.Arguments = fallback
+		call.Arguments, call.InvalidArguments = core.SanitizeToolArguments(string(fallback), true, false, "")
 	}
 	delete(a.calls, index)
 	delete(a.partial, index)

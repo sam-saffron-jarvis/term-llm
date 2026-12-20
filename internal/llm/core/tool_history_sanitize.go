@@ -294,6 +294,7 @@ func ClonePart(part Part) (Part, bool) {
 		if len(call.ThoughtSig) > 0 {
 			call.ThoughtSig = append([]byte(nil), call.ThoughtSig...)
 		}
+		call.InvalidArguments = CloneInvalidToolArguments(call.InvalidArguments)
 		cloned.ToolCall = &call
 
 	case PartToolActivity:

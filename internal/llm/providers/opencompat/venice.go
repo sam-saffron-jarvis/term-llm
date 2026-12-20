@@ -280,13 +280,22 @@ func (s *veniceStreamState) finish() error {
 	}
 	if s.termination.sawLength {
 		if len(s.toolState.order) > 0 {
+			if err := emitCompatUsage(s.send, s.lastUsage); err != nil {
+				return err
+			}
 			return &OutputLimitError{Provider: s.name, Limit: s.sentLimit, TruncTool: true}
 		}
 		if !s.sawVisibleText {
+			if err := emitCompatUsage(s.send, s.lastUsage); err != nil {
+				return err
+			}
 			return &OutputLimitError{Provider: s.name, Limit: s.sentLimit}
 		}
 	}
 	if err := s.toolState.Validate(); err != nil {
+		if usageErr := emitCompatUsage(s.send, s.lastUsage); usageErr != nil {
+			return usageErr
+		}
 		return err
 	}
 	for _, call := range s.toolState.Calls() {
@@ -294,10 +303,8 @@ func (s *veniceStreamState) finish() error {
 			return err
 		}
 	}
-	if s.lastUsage != nil {
-		if err := s.send.Send(Event{Type: EventUsage, Use: s.lastUsage}); err != nil {
-			return err
-		}
+	if err := emitCompatUsage(s.send, s.lastUsage); err != nil {
+		return err
 	}
 	return s.send.Send(Event{Type: EventDone, TerminationReason: s.termination.Reason()})
 }
