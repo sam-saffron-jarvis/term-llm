@@ -102,7 +102,7 @@ Specify `css`, `js` or `icons`. Use browser-ready modules, not TypeScript or JSX
 
 ## Network permissions
 
-The web UI's [Content-Security-Policy](#content-security-policy) limits scripts, styles, fonts, images and connections to its own origin by default. An extension that fetches from an API, shows remote images, or loads web fonts or remote stylesheets declares those origins in `extension.yaml`:
+The web UI's [Content-Security-Policy](#content-security-policy) defaults to `report-only`: the browser reports violations of the script, style, font, image and connection rules without blocking them. Set `serve.csp: enforce` in `config.yaml` or pass `--csp enforce` to block requests to undeclared external origins. `frame-src 'self'` is enforced in every mode, so frames loaded by the web UI must stay on its own origin. An extension that fetches from an API, shows remote images, or loads web fonts or remote stylesheets declares those origins in `extension.yaml`:
 
 ```yaml
 permissions:
