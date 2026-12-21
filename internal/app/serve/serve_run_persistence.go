@@ -41,6 +41,7 @@ type serveRunPersistence struct {
 	systemPromptInjected                                    bool
 	lastAppendedIdx                                         int
 	assistantSnapshotDirty, assistantSnapshotNeedsReconcile bool
+	committedAssistantNeedsReconcile                        bool
 	pendingAssistantIdx                                     int
 	pendingAssistantMsgID                                   int64
 	pendingAssistantTextPersisted                           bool
@@ -77,20 +78,31 @@ func (p *serveRunPersistence) persistPlatformInjectionLocked() {
 		p.rt.lastInjectedPlatform = p.injectedPlatform
 	}
 }
-func (p *serveRunPersistence) buildSnapshotLocked() []core.Message {
-	out := make([]core.Message, 0, len(p.baseHistory)+len(p.inputMessages)+len(p.produced)+1)
+func (p *serveRunPersistence) resetPendingAssistantLocked() {
+	p.pendingAssistantIdx = -1
+	p.pendingAssistantMsgID = 0
+	p.pendingAssistantTextPersisted = false
+}
+func (p *serveRunPersistence) buildInitialSnapshotLocked(extra int) []core.Message {
+	out := make([]core.Message, 0, len(p.baseHistory)+len(p.inputMessages)+extra+1)
 	if p.systemPromptInjected {
 		out = append(out, core.SystemText(p.rt.systemPrompt))
 	}
 	out = append(out, p.baseHistory...)
-	out = append(out, p.inputMessages...)
-	out = append(out, p.produced...)
-	return out
+	return append(out, p.inputMessages...)
 }
-func (p *serveRunPersistence) snapshot() []core.Message {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.buildSnapshotLocked()
+func (p *serveRunPersistence) buildSnapshotLocked() []core.Message {
+	return append(p.buildInitialSnapshotLocked(len(p.produced)), p.produced...)
+}
+
+func (p *serveRunPersistence) publishStatefulSnapshotLocked() {
+	if !p.stateful {
+		return
+	}
+	snapshot := p.buildSnapshotLocked()
+	p.rt.history = snapshot
+	p.rt.historyPersisted = false
+	p.rt.advanceSideQuestionTranscript(snapshot)
 }
 
 func (p *serveRunPersistence) appendOnlyCaughtUpLocked() bool {
@@ -152,12 +164,7 @@ func (p *serveRunPersistence) persistInitial(ctx context.Context, replacingExist
 // writeInitialSnapshotLocked commits the history and input that precede the
 // run. It reports whether they are durable, even if the boundary is unpublished.
 func (p *serveRunPersistence) writeInitialSnapshotLocked(ctx context.Context) bool {
-	initial := make([]core.Message, 0, len(p.baseHistory)+len(p.inputMessages)+1)
-	if p.systemPromptInjected {
-		initial = append(initial, core.SystemText(p.rt.systemPrompt))
-	}
-	initial = append(initial, p.baseHistory...)
-	initial = append(initial, p.inputMessages...)
+	initial := p.buildInitialSnapshotLocked(0)
 	committed, published := p.rt.persistSnapshotWithInitialBoundaryResult(ctx, p.sessionID, initial, p.resetTranscript, true)
 	if committed {
 		p.initialAppendedIdx = len(p.initialMessages)
@@ -188,18 +195,14 @@ func (p *serveRunPersistence) flushProducedLocked(ctx context.Context, limit int
 	return true
 }
 func (p *serveRunPersistence) updateStateAndAppendLocked(ctx context.Context) {
-	if p.stateful {
-		snapshot := p.buildSnapshotLocked()
-		p.rt.history = snapshot
-		p.rt.historyPersisted = false
-		p.rt.advanceSideQuestionTranscript(snapshot)
-	}
+	p.publishStatefulSnapshotLocked()
 	if p.persisted {
 		p.flushProducedLocked(ctx, len(p.produced))
 	}
 	p.persistPlatformInjectionLocked()
 }
 func (p *serveRunPersistence) upsertAssistantLocked(ctx context.Context, assistant core.Message, finalize bool) {
+	defer p.persistPlatformInjectionLocked()
 	if p.pendingAssistantIdx < 0 {
 		p.pendingAssistantIdx = len(p.produced)
 		p.produced = append(p.produced, assistant)
@@ -208,23 +211,22 @@ func (p *serveRunPersistence) upsertAssistantLocked(ctx context.Context, assista
 		p.produced[p.pendingAssistantIdx] = assistant
 	}
 	p.assistantSnapshotDirty = true
-	if p.stateful {
-		snapshot := p.buildSnapshotLocked()
-		p.rt.history = snapshot
-		p.rt.historyPersisted = false
-		p.rt.advanceSideQuestionTranscript(snapshot)
-	}
+	p.publishStatefulSnapshotLocked()
 	if !p.persisted {
-		p.persistPlatformInjectionLocked()
 		return
 	}
 	if !p.flushProducedLocked(ctx, p.pendingAssistantIdx) {
 		p.assistantSnapshotNeedsReconcile = true
-		p.persistPlatformInjectionLocked()
 		return
 	}
 	dbCtx, cancel := inlinePersistContext(ctx, 10*time.Second)
 	defer cancel()
+	fail := func(op string, err error) {
+		p.assistantSnapshotNeedsReconcile = true
+		p.appendOnlyPersisted = false
+		p.rt.historyPersisted = false
+		log.Printf("[serve] session %s failed for %s: %v", op, p.sessionID, err)
+	}
 	message := session.NewMessage(p.sessionID, assistant, -1)
 	message.TurnIndex = p.turnIndex
 	if p.pendingAssistantMsgID != 0 {
@@ -237,15 +239,10 @@ func (p *serveRunPersistence) upsertAssistantLocked(ctx context.Context, assista
 			if finalize {
 				p.pendingAssistantTextPersisted = true
 			}
-			p.persistPlatformInjectionLocked()
 			return
 		}
 		if !errors.Is(err, session.ErrNotFound) {
-			p.assistantSnapshotNeedsReconcile = true
-			p.appendOnlyPersisted = false
-			p.rt.historyPersisted = false
-			log.Printf("[serve] session UpdateMessage failed for %s: %v", p.sessionID, err)
-			p.persistPlatformInjectionLocked()
+			fail("UpdateMessage", err)
 			return
 		}
 		p.pendingAssistantMsgID = 0
@@ -257,11 +254,7 @@ func (p *serveRunPersistence) upsertAssistantLocked(ctx context.Context, assista
 		return transcriptstore.AddMessageWithTranscriptRev(session.WithResponseRunFence(dbCtx, fence), p.rt.store, p.sessionID, message)
 	})
 	if err != nil {
-		p.assistantSnapshotNeedsReconcile = true
-		p.appendOnlyPersisted = false
-		p.rt.historyPersisted = false
-		log.Printf("[serve] session AddMessage failed for %s: %v", p.sessionID, err)
-		p.persistPlatformInjectionLocked()
+		fail("AddMessage", err)
 		return
 	}
 	p.pendingAssistantMsgID = message.ID
@@ -270,7 +263,6 @@ func (p *serveRunPersistence) upsertAssistantLocked(ctx context.Context, assista
 	if p.lastAppendedIdx == p.pendingAssistantIdx {
 		p.lastAppendedIdx = p.pendingAssistantIdx + 1
 	}
-	p.persistPlatformInjectionLocked()
 }
 func (p *serveRunPersistence) addCompactionUsage(usage core.Usage) {
 	p.compactionUsageMu.Lock()
@@ -349,9 +341,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		p.rt.recordPendingCompactionIdentity(p.rt.sessionMeta.CompactionSeq, p.rt.sessionMeta.CompactionCount)
 	}
 	if !result.Usage.IsZero() {
-		p.compactionUsageMu.Lock()
-		p.compactionUsage.Add(result.Usage)
-		p.compactionUsageMu.Unlock()
+		p.addCompactionUsage(result.Usage)
 	}
 	if !result.Usage.BillableCountersZero() && p.rt.store != nil && p.rt.sessionMeta != nil {
 		if err := p.rt.store.UpdateMetrics(cbCtx, p.rt.sessionMeta.ID, 0, 0, result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.CachedInputTokens, result.Usage.CacheWriteTokens); err == nil {
@@ -372,9 +362,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		p.pendingAssistantIdx = 0
 	} else {
 		p.produced = nil
-		p.pendingAssistantIdx = -1
-		p.pendingAssistantMsgID = 0
-		p.pendingAssistantTextPersisted = false
+		p.resetPendingAssistantLocked()
 	}
 	p.lastAppendedIdx = len(p.produced)
 	p.initialPersisted = p.persisted
@@ -382,6 +370,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 	p.systemPromptInjected = false
 	p.assistantSnapshotDirty = false
 	p.assistantSnapshotNeedsReconcile = false
+	p.committedAssistantNeedsReconcile = false
 	if p.stateful {
 		p.rt.history = p.buildSnapshotLocked()
 		p.rt.historyPersisted = p.persisted
@@ -421,33 +410,49 @@ func (p *serveRunPersistence) persistRuntimeSwitch(cbCtx context.Context, change
 	return nil
 }
 
-// discardPartial rolls back only an uncommitted provisional assistant row from
-// an interrupted provider attempt, flushes any unsaved output from completed turns,
-// and leaves durable input, compaction-tail hints, and session metadata intact.
+// discardPartial drops only an uncommitted partial assistant row, repairs or
+// flushes unsaved completed-turn output, and preserves durable metadata.
 func (p *serveRunPersistence) discardPartial(ctx context.Context) error {
 	p.mu.Lock()
-	idx, id := p.pendingAssistantIdx, p.pendingAssistantMsgID
+	defer p.mu.Unlock()
+	idx := p.pendingAssistantIdx
+	id := p.pendingAssistantMsgID
 	if idx >= 0 && idx < len(p.produced) {
 		p.produced = slices.Delete(p.produced, idx, idx+1)
 		if idx < p.lastAppendedIdx {
 			p.lastAppendedIdx--
 		}
 	}
-	p.pendingAssistantIdx, p.pendingAssistantMsgID, p.pendingAssistantTextPersisted = -1, 0, false
-	p.assistantSnapshotDirty, p.assistantSnapshotNeedsReconcile = false, false
-	needFlush := p.persisted && len(p.produced) > 0 && (!p.initialPersisted || p.lastAppendedIdx < len(p.produced))
-	reload := p.persisted && (p.initialPersisted || needFlush)
-	var fallback []core.Message
-	if p.stateful && !reload {
-		fallback = p.buildSnapshotLocked()
+	p.resetPendingAssistantLocked()
+	p.assistantSnapshotDirty = false
+	p.assistantSnapshotNeedsReconcile = false
+	var reconcile, needFlush, reload bool
+	if p.persisted {
+		reconcile = p.committedAssistantNeedsReconcile
+		needFlush = !reconcile && len(p.produced) > 0 && (!p.initialPersisted || p.lastAppendedIdx < len(p.produced))
+		reload = p.initialPersisted || needFlush || reconcile
 	}
-	p.mu.Unlock()
+	var snapshot []core.Message
+	if reconcile || (p.stateful && !reload) {
+		snapshot = p.buildSnapshotLocked()
+	}
 	if p.stateful {
-		p.rt.history, p.rt.historyPersisted = fallback, false
+		p.rt.history = nil
+		p.rt.historyPersisted = false
+		if !reload {
+			p.rt.history = snapshot
+		}
 	}
 	dbCtx, cancel := inlinePersistContext(ctx, 10*time.Second)
 	defer cancel()
-	if p.persisted && id > 0 {
+	if reconcile {
+		if !p.rt.persistSnapshotWithInitialBoundary(ctx, p.sessionID, snapshot, p.resetTranscript, false) {
+			return errors.New("repair committed assistant snapshot before partial discard")
+		}
+		p.committedAssistantNeedsReconcile = false
+		p.initialPersisted = true
+		p.lastAppendedIdx = len(p.produced)
+	} else if p.persisted && id > 0 {
 		removed, err := transcriptstore.DiscardPendingAssistant(dbCtx, p.rt.store, p.sessionID, id, func(rows []session.Message) error {
 			_, err := runResponseRunPersistence(ctx, nil, func(fence session.ResponseRunFence) (int64, error) {
 				return transcriptstore.WriteTranscriptWithRev(session.WithResponseRunFence(dbCtx, fence), p.rt.store, p.sessionID, rows, false)
@@ -462,13 +467,8 @@ func (p *serveRunPersistence) discardPartial(ctx context.Context) error {
 			p.rt.refreshSessionMetaAfterSnapshot(dbCtx, p.sessionID, nil)
 		}
 	}
-	if needFlush {
-		p.mu.Lock()
-		flushed := p.flushProducedLocked(ctx, len(p.produced))
-		p.mu.Unlock()
-		if !flushed {
-			return errors.New("persist committed turn output before partial discard")
-		}
+	if needFlush && !p.flushProducedLocked(ctx, len(p.produced)) {
+		return errors.New("persist committed turn output before partial discard")
 	}
 	if p.stateful {
 		if reload && (p.rt.sessionMeta == nil || !p.rt.restorePersistedHistory(dbCtx, p.rt.sessionMeta)) {

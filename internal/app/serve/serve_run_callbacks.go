@@ -75,9 +75,10 @@ func (p *serveRunPersistence) commitCompletedTurn(ctx context.Context, turnIndex
 	if run := responseRunFromContext(ctx); run != nil {
 		run.commitCompletedBoundary(turnIndex, messages, lastDurableID, durableComplete)
 	}
-	p.pendingAssistantIdx = -1
-	p.pendingAssistantMsgID = 0
-	p.pendingAssistantTextPersisted = false
+	if p.persisted && p.assistantSnapshotDirty && p.pendingAssistantMsgID != 0 {
+		p.committedAssistantNeedsReconcile = true
+	}
+	p.resetPendingAssistantLocked()
 	if p.stateful {
 		// This is the web's single provider-complete boundary: the turn's stream has
 		// returned, so exporting provider state here pairs it with the messages it

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -69,10 +70,13 @@ func (t reloadEchoTool) Execute(context.Context, json.RawMessage) (core.ToolOutp
 	return core.TextOutput("tool ok"), nil
 }
 
-// failToolAddStore injects N transient failures on AddMessage* for RoleTool rows.
+// failToolAddStore injects transient failures on RoleTool AddMessage*,
+// UpdateStreamingMessage*, and ReplaceMessages* calls.
 type failToolAddStore struct {
 	session.Store
-	remaining atomic.Int32
+	remaining        atomic.Int32
+	failUpdateStream atomic.Int32
+	failReplace      atomic.Bool
 }
 
 func (s *failToolAddStore) failIfTool(msg *session.Message) error {
@@ -97,10 +101,23 @@ func (s *failToolAddStore) AddMessageWithTranscriptRev(ctx context.Context, sess
 }
 
 func (s *failToolAddStore) UpdateStreamingMessageWithTranscriptRev(ctx context.Context, sessionID string, msg *session.Message, finalizeText bool) (int64, error) {
+	if s.failUpdateStream.Add(-1) >= 0 {
+		return 0, errors.New("transient assistant update error")
+	}
 	return s.Store.(session.TranscriptRevisionWriter).UpdateStreamingMessageWithTranscriptRev(ctx, sessionID, msg, finalizeText)
 }
 
+func (s *failToolAddStore) ReplaceMessages(ctx context.Context, sessionID string, messages []session.Message) error {
+	if s.failReplace.Load() {
+		return errors.New("persistent replace error")
+	}
+	return s.Store.ReplaceMessages(ctx, sessionID, messages)
+}
+
 func (s *failToolAddStore) ReplaceMessagesWithTranscriptRev(ctx context.Context, sessionID string, messages []session.Message) (int64, error) {
+	if s.failReplace.Load() {
+		return 0, errors.New("persistent replace error")
+	}
 	return s.Store.(session.TranscriptRevisionWriter).ReplaceMessagesWithTranscriptRev(ctx, sessionID, messages)
 }
 
@@ -503,6 +520,110 @@ func TestServeReloadRecoversTransientToolAppendFailure(t *testing.T) {
 			}
 			if len(rt.history) != wantLen || rt.history[len(rt.history)-1].Role != core.RoleTool {
 				t.Fatalf("rt.history missing recovered tool result: %+v", rt.history)
+			}
+		})
+	}
+}
+
+type finiteEventsStream struct {
+	events []core.Event
+	idx    int
+}
+
+func (s *finiteEventsStream) Recv() (core.Event, error) {
+	if s.idx >= len(s.events) {
+		return core.Event{}, io.EOF
+	}
+	ev := s.events[s.idx]
+	s.idx++
+	return ev, nil
+}
+
+func (s *finiteEventsStream) Close() error { return nil }
+
+func TestServeReloadRepairsStaleCommittedAssistantUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		failReplace    bool
+		wantFailClosed bool
+	}{
+		{"repairs-stale-assistant", false, false},
+		{"repair-fails-closed", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bg := context.Background()
+			baseStore := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			sess := seedCompactedReloadSession(t, bg, baseStore)
+			before := readCompactedState(t, bg, baseStore, sess.ID)
+
+			store := &failToolAddStore{Store: baseStore}
+			store.failUpdateStream.Store(2) // fail both responseCompleted and commitCompletedTurn updates
+			store.failReplace.Store(tc.failReplace)
+
+			ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+			defer cancel()
+			c, task, cleanup := newPrivateReloadTask(t, ctx)
+			defer cleanup()
+
+			var toolCalls atomic.Int32
+			provider := &reloadInterruptProvider{
+				MockProvider: mockprovider.NewMockProvider("mock"),
+				onStream: func(sctx context.Context, call int, req core.Request) (core.Stream, error) {
+					if call == 1 {
+						// First text + tool call inserts provisional assistant row; trailing text
+						// requires UpdateStreamingMessage at responseCompleted / commitCompletedTurn.
+						return &finiteEventsStream{events: []core.Event{
+							{Type: core.EventTextDelta, Text: "stale prefix"},
+							{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "call-1", Name: "echo_tool", Arguments: json.RawMessage(`{}`)}},
+							{Type: core.EventTextDelta, Text: " + final detail"},
+						}}, nil
+					}
+					c.Request()
+					<-sctx.Done()
+					return nil, sctx.Err()
+				},
+			}
+			eng := engine.NewEngine(provider, nil)
+			if err := eng.RegisterTool(reloadEchoTool{calls: &toolCalls}); err != nil {
+				t.Fatal(err)
+			}
+			rt := &serveRuntime{store: store, provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: eng, systemPrompt: "selected prompt"}
+			rt.inputs.Store(&SessionInputSelection{Prompt: "selected prompt"})
+			defer rt.Close()
+
+			input := core.UserText("new question")
+			input.AuthorID, input.ClientMessageID = "author-alice", "client-stale-1"
+			_, err := rt.Run(task, true, false, []core.Message{input}, core.Request{SessionID: sess.ID, Tools: eng.Tools().AllSpecs()})
+			if toolCalls.Load() != 1 {
+				t.Fatalf("tool executions = %d, want 1", toolCalls.Load())
+			}
+			var suspension *engine.SuspendedError
+			if tc.wantFailClosed {
+				if err == nil || errors.As(err, &suspension) {
+					t.Fatalf("expected fail-closed non-suspension error, got %v", err)
+				}
+				return
+			}
+			if !errors.As(err, &suspension) || !suspension.Continuation.DiscardPartial {
+				t.Fatalf("expected DiscardPartial suspension, got %v", err)
+			}
+
+			after := readCompactedState(t, bg, baseStore, sess.ID)
+			wantLen := len(before.active) + 3
+			if len(after.active) != wantLen || after.tails != before.tails || after.systems != 0 || after.turns != before.turns+1 {
+				t.Fatalf("after repair: len=%d/%d tails=%d/%d systems=%d turns=%d/%d",
+					len(after.active), wantLen, after.tails, before.tails, after.systems, after.turns, before.turns+1)
+			}
+			asstRow := after.active[len(before.active)+1]
+			if asstRow.Role != core.RoleAssistant || asstRow.TextContent != "stale prefix + final detail" {
+				t.Fatalf("committed assistant stayed stale: %+v", asstRow)
+			}
+			if after.active[len(after.active)-1].Role != core.RoleTool {
+				t.Fatalf("tool result missing after repair: %+v", after.active)
+			}
+			userRow := after.active[len(before.active)]
+			if userRow.AuthorID != "author-alice" || userRow.ClientMessageID != "client-stale-1" {
+				t.Fatalf("user metadata lost: %+v", userRow)
 			}
 		})
 	}
