@@ -28,7 +28,7 @@ type providerTurnRunFrame struct {
 	req                      core.Request
 	forcedChoice             forcedChoiceState
 	recoveredToolWork        bool
-	recoveredToolCallIDs     map[string]bool
+	recoveredToolCalls       map[string]core.RecoveredToolCallIdentity
 	recoveredAtMessageCount  int
 	recoveryPriorErr         error
 	uncommittedStreamRetries int
@@ -282,7 +282,7 @@ type engineRunTurnContext struct {
 	usageCheckpoint                UsageCheckpointCallback
 	compaction                     *runCompactionController
 	recoveredToolWork              *bool
-	recoveredToolCallIDs           *map[string]bool
+	recoveredToolCalls             *map[string]core.RecoveredToolCallIdentity
 	recoveredAtMessageCount        *int
 	recoveryPriorErr               *error
 	uncommittedStreamRetries       *int
@@ -303,7 +303,7 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 	ctx, send := state.ctx, state.send
 	run := &providerTurnRunFrame{
 		req: *state.req, forcedChoice: *state.forcedChoice,
-		recoveredToolWork: *state.recoveredToolWork, recoveredToolCallIDs: *state.recoveredToolCallIDs,
+		recoveredToolWork: *state.recoveredToolWork, recoveredToolCalls: *state.recoveredToolCalls,
 		recoveredAtMessageCount: *state.recoveredAtMessageCount, recoveryPriorErr: *state.recoveryPriorErr,
 		uncommittedStreamRetries: *state.uncommittedStreamRetries, uncommittedPriorErr: *state.uncommittedPriorErr,
 		activeSyncTools: *state.activeSyncTools, nextTurn: *state.nextTurn,
@@ -326,7 +326,7 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 		*state.originalTools = originalTools
 		*state.forcedChoice = run.forcedChoice
 		*state.recoveredToolWork = run.recoveredToolWork
-		*state.recoveredToolCallIDs = run.recoveredToolCallIDs
+		*state.recoveredToolCalls = run.recoveredToolCalls
 		*state.recoveredAtMessageCount = run.recoveredAtMessageCount
 		*state.recoveryPriorErr = run.recoveryPriorErr
 		*state.uncommittedStreamRetries = run.uncommittedStreamRetries
@@ -430,7 +430,7 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 	// continue from that journaled state.
 	recovery := engineTurnRecovery{
 		ctx: ctx, req: &run.req, send: send, attempt: attempt, settleSyncTools: syncTools.settle,
-		toolCalls: &turn.toolCalls, syncToolsExecuted: &turn.syncToolsExecuted, recoveredToolCallIDs: &run.recoveredToolCallIDs,
+		toolCalls: &turn.toolCalls, syncToolsExecuted: &turn.syncToolsExecuted, recoveredToolCalls: &run.recoveredToolCalls,
 		hasScriptObservation: &turn.hasScriptObservation, nextTurn: &run.nextTurn,
 		recoveredToolWork: &run.recoveredToolWork, recoveredAtMessageCount: &run.recoveredAtMessageCount, recoveryPriorErr: &run.recoveryPriorErr,
 		syncToolCalls: &turn.syncToolCalls, syncToolResults: &turn.syncToolResults, preserveInlineToolOrder: preserveInlineToolOrder,

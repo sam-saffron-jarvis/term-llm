@@ -20,7 +20,7 @@ type engineTurnRecovery struct {
 	syncJournaled                              bool
 	hasScriptObservation                       *bool
 	nextTurn                                   *int
-	recoveredToolCallIDs                       *map[string]bool
+	recoveredToolCalls                         *map[string]core.RecoveredToolCallIdentity
 	recoveredToolWork                          *bool
 	recoveredAtMessageCount                    *int
 	recoveryPriorErr                           *error
@@ -64,7 +64,7 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 
 	ctx, req, send, attempt := r.ctx, *r.req, r.send, r.attempt
 	toolCalls, syncToolsExecuted := *r.toolCalls, *r.syncToolsExecuted
-	recoveredToolCallIDs, recoveredToolWork := *r.recoveredToolCallIDs, *r.recoveredToolWork
+	recoveredToolCalls, recoveredToolWork := *r.recoveredToolCalls, *r.recoveredToolWork
 	recoveredAtMessageCount, recoveryPriorErr := *r.recoveredAtMessageCount, *r.recoveryPriorErr
 	syncToolCalls, syncToolResults := *r.syncToolCalls, *r.syncToolResults
 	preserveInlineToolOrder, inlineSyncParts := r.preserveInlineToolOrder, *r.inlineSyncParts
@@ -81,7 +81,7 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 	defer func() {
 		*r.req = req
 		*r.toolCalls = toolCalls
-		*r.recoveredToolCallIDs = recoveredToolCallIDs
+		*r.recoveredToolCalls = recoveredToolCalls
 		*r.recoveredToolWork = recoveredToolWork
 		*r.recoveredAtMessageCount = recoveredAtMessageCount
 		*r.recoveryPriorErr = recoveryPriorErr
@@ -95,16 +95,18 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 		return false, nil
 	}
 
+	// Preflight the whole batch before any retry event, execution, or journal
+	// write so identical already-recovered calls are skipped, single-batch
+	// identical duplicates are deduped, and conflicting ID reuse fails early.
+	var freshToolCalls []core.ToolCall
+	var skippedRecovered bool
 	if len(toolCalls) > 0 {
-		candidate := ensureToolCallIDs(dedupeToolCalls(toolCalls))
-		allRecovered := len(candidate) > 0 && recoveredToolCallIDs != nil
-		for _, call := range candidate {
-			if !recoveredToolCallIDs[call.ID] {
-				allRecovered = false
-				break
-			}
+		var err error
+		freshToolCalls, skippedRecovered, err = core.PreflightRecoveredToolCalls(toolCalls, recoveredToolCalls, req.ToolMap)
+		if err != nil {
+			return false, err
 		}
-		if allRecovered {
+		if len(freshToolCalls) == 0 {
 			return false, nil
 		}
 	}
@@ -162,13 +164,9 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 		return true, nil
 	}
 
-	toolCalls = ensureToolCallIDs(toolCalls)
-	toolCalls = dedupeToolCalls(toolCalls)
-	if recoveredToolCallIDs == nil {
-		recoveredToolCallIDs = make(map[string]bool)
-	}
-	for _, call := range toolCalls {
-		recoveredToolCallIDs[call.ID] = true
+	toolCalls = ensureToolCallIDs(freshToolCalls)
+	if skippedRecovered {
+		providerReplayParts = core.FilterSkippedFunctionCallReplayParts(providerReplayParts, recoveredToolCalls)
 	}
 
 	var registered, unregistered []core.ToolCall
@@ -276,6 +274,7 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 
 	req.Messages = append(req.Messages, assistantMsg)
 	req.Messages = append(req.Messages, toolResults...)
+	recoveredToolCalls = core.RecordRecoveredToolCalls(recoveredToolCalls, registered, req.ToolMap)
 	r.advanceCommittedTurn(&req)
 	recoveredAtMessageCount = len(req.Messages)
 	if turnCallback != nil {
