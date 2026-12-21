@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -424,6 +425,55 @@ func (p *serveRunPersistence) persistRuntimeSwitch(cbCtx context.Context, change
 			p.rt.history = p.buildSnapshotLocked()
 		}
 		return errors.New("model switch boundary was not durably persisted")
+	}
+	return nil
+}
+
+// discardPartial rolls back only an uncommitted provisional assistant row from
+// an interrupted provider attempt, leaving durable input, earlier committed
+// turns, compaction-tail hints, and session metadata intact.
+func (p *serveRunPersistence) discardPartial(ctx context.Context) error {
+	p.mu.Lock()
+	idx, id := p.pendingAssistantIdx, p.pendingAssistantMsgID
+	if idx >= 0 && idx < len(p.produced) {
+		p.produced = slices.Delete(p.produced, idx, idx+1)
+		p.lastAppendedIdx = min(p.lastAppendedIdx, len(p.produced))
+	}
+	p.pendingAssistantIdx, p.pendingAssistantMsgID, p.pendingAssistantTextPersisted = -1, 0, false
+	p.assistantSnapshotDirty, p.assistantSnapshotNeedsReconcile = false, false
+	reload := p.persisted && p.initialPersisted
+	var fallback []core.Message
+	if p.stateful && !reload {
+		fallback = p.buildSnapshotLocked()
+	}
+	p.mu.Unlock()
+	if p.stateful {
+		p.rt.history, p.rt.historyPersisted = fallback, false
+	}
+	dbCtx, cancel := inlinePersistContext(ctx, 10*time.Second)
+	defer cancel()
+	if p.persisted && id > 0 {
+		removed, err := transcriptstore.DiscardPendingAssistant(dbCtx, p.rt.store, p.sessionID, id, func(rows []session.Message) error {
+			_, err := runResponseRunPersistence(ctx, nil, func(fence session.ResponseRunFence) (int64, error) {
+				return transcriptstore.WriteTranscriptWithRev(session.WithResponseRunFence(dbCtx, fence), p.rt.store, p.sessionID, rows, false)
+			})
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if removed {
+			responseRunFromContext(ctx).invalidateDurableBoundary()
+			p.rt.refreshSessionMetaAfterSnapshot(dbCtx, p.sessionID, nil)
+		}
+	}
+	if p.stateful {
+		if reload && (p.rt.sessionMeta == nil || !p.rt.restorePersistedHistory(dbCtx, p.rt.sessionMeta)) {
+			return errors.New("reload active transcript after partial discard")
+		}
+		if idx >= 0 {
+			p.rt.advanceSideQuestionTranscript(p.rt.history)
+		}
 	}
 	return nil
 }

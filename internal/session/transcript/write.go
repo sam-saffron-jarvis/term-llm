@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/notificationdb"
+	"github.com/term-llm/term-llm/internal/session/transcriptprefix"
 )
 
 // ResponseRunOwnedOutputKeys identifies response-owned assistant segments, tool
@@ -88,6 +90,23 @@ func WriteTranscriptWithRev(ctx context.Context, store session.Store, sessionID 
 	return 0, plain(ctx, sessionID, messages)
 }
 
+// WriteSnapshotWithRev writes a provider-derived snapshot through
+// WriteTranscriptWithRev. On active-context replacements (!reset), unchanged
+// leading rows keep persisted compaction_tail markers since core.Message cannot
+// carry them.
+func WriteSnapshotWithRev(ctx context.Context, store session.Store, sessionID string, snapshot []core.Message, reset bool) (int64, error) {
+	messages := make([]session.Message, 0, len(snapshot))
+	for _, msg := range snapshot {
+		if msg.Role != "" {
+			messages = append(messages, *session.NewMessage(sessionID, msg, -1))
+		}
+	}
+	if !reset {
+		ctx = transcriptprefix.WithPreserveCompactionTail(ctx)
+	}
+	return WriteTranscriptWithRev(ctx, store, sessionID, messages, reset)
+}
+
 // UpdateStreamingMessageWithTranscriptRev upserts streaming content and reports
 // the committed revision when supported by the store.
 func UpdateStreamingMessageWithTranscriptRev(ctx context.Context, store session.Store, sessionID string, message *session.Message, finalizeText bool) (int64, error) {
@@ -153,5 +172,87 @@ func AppendTurnInput(ctx context.Context, store session.Store, sessionID string,
 			_ = store.IncrementUserTurns(ctx, sessionID)
 		}
 	}
+	return nil
+}
+
+// DiscardPendingAssistant removes messageID from sessionID's durable active
+// context when it is present as an assistant row, preserving every other row's
+// durable metadata. If write is nil, it writes through store.ReplaceMessages.
+func DiscardPendingAssistant(ctx context.Context, store session.Store, sessionID string, messageID int64, write func([]session.Message) error) (bool, error) {
+	if store == nil || sessionID == "" || messageID <= 0 {
+		return false, nil
+	}
+	sess, err := store.Get(ctx, sessionID)
+	if err != nil {
+		return false, fmt.Errorf("load session %s: %w", sessionID, err)
+	}
+	if sess == nil {
+		return false, nil
+	}
+	active, err := session.LoadActiveMessages(ctx, store, sess)
+	if err != nil {
+		return false, fmt.Errorf("load active transcript for %s: %w", sessionID, err)
+	}
+	idx := -1
+	for i := range active {
+		if active[i].ID == messageID && active[i].Role == core.RoleAssistant {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false, nil
+	}
+	trimmed := make([]session.Message, 0, len(active)-1)
+	trimmed = append(trimmed, active[:idx]...)
+	trimmed = append(trimmed, active[idx+1:]...)
+	if write == nil {
+		write = func(rows []session.Message) error {
+			return store.ReplaceMessages(ctx, sessionID, rows)
+		}
+	}
+	if err := write(trimmed); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// RefreshSessionMeta reloads session metadata after a transcript replacement.
+// The store owns turn counters and the compaction boundary; only an empty
+// summary is filled from the first user message in snapshot.
+func RefreshSessionMeta(ctx context.Context, store, goalStore session.Store, meta *session.Session, sessionID string, snapshot []core.Message) error {
+	if meta == nil || store == nil {
+		return nil
+	}
+	refreshed, err := store.Get(ctx, sessionID)
+	if err != nil || refreshed == nil {
+		return err
+	}
+	*meta = *refreshed
+	if meta.Summary != "" {
+		return nil
+	}
+	updated := *meta
+	for _, msg := range snapshot {
+		if msg.Role != core.RoleUser {
+			continue
+		}
+		if text := session.NewMessage(sessionID, msg, -1).TextContent; text != "" {
+			updated.Summary = session.TruncateSummary(text)
+			break
+		}
+	}
+	if updated.Summary == "" {
+		return nil
+	}
+	if goalStore != nil && strings.TrimSpace(sessionID) != "" {
+		if goalMeta, refreshErr := goalStore.Get(ctx, sessionID); refreshErr == nil && goalMeta != nil {
+			updated.Goal = goalMeta.Goal.Clone()
+		}
+	}
+	if err := store.Update(ctx, &updated); err != nil {
+		return err
+	}
+	*meta = updated
 	return nil
 }

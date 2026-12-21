@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
+	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
 	"github.com/term-llm/term-llm/internal/sidequestion"
 )
 
@@ -155,6 +156,10 @@ func (m *Model) reloadBlocksInput(msg tea.Msg) bool {
 type ReloadResumeMsg struct{}
 
 func (m *Model) suspendForReload(saved *core.Continuation) (tea.Model, tea.Cmd) {
+	m.pendingMu.Lock()
+	pendingAssistantMsgID := m.pendingAssistantMsgID
+	m.pendingMu.Unlock()
+
 	m.reloadContinuation = saved
 	m.streaming = false
 	m.mainRunViewComplete = true
@@ -172,12 +177,8 @@ func (m *Model) suspendForReload(saved *core.Continuation) (tea.Model, tea.Cmd) 
 	// its fence; the successor process claims the turn again on resume.
 	lease := m.activeTurnLease.Load()
 	if m.store != nil {
-		if saved.DiscardPartial {
-			messages := make([]session.Message, 0, len(saved.Request.Messages))
-			for i, message := range saved.Request.Messages {
-				messages = append(messages, *session.NewMessage(m.SessionID(), message, i))
-			}
-			if err := m.store.ReplaceMessages(lease.context(context.Background()), m.SessionID(), messages); err != nil {
+		if saved.DiscardPartial && pendingAssistantMsgID > 0 {
+			if _, err := transcriptstore.DiscardPendingAssistant(lease.context(context.Background()), m.store, m.SessionID(), pendingAssistantMsgID, nil); err != nil {
 				m.releaseTurnLease(lease, session.ResponseRunCancelled)
 				return m.showFooterError(err.Error())
 			}

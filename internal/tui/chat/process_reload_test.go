@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/promptnav"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -100,5 +103,127 @@ func TestReloadContinuationDoesNotHideCancelledToolOnDone(t *testing.T) {
 	}
 	if m.viewCache.completedStream != "" {
 		t.Fatal("suffix tracker replaced the persisted turn")
+	}
+}
+
+func TestSuspendForReloadPreservesCompactedTailAndDiscardsPartialOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		withCommitted  bool
+		withPartial    bool
+		genuineSystem  bool
+		providerSystem string
+	}{
+		{name: "compacted-no-partial", providerSystem: "selected prompt"},
+		{name: "compacted-partial-and-committed-turn", withCommitted: true, withPartial: true, providerSystem: "selected prompt"},
+		{name: "genuine-system-with-partial", withPartial: true, genuineSystem: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+
+			m := newTestChatModel(true)
+			m.store = store
+			m.sess = &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat, Origin: session.OriginTUI, CompactionSeq: -1}
+			if err := store.Create(ctx, m.sess); err != nil {
+				t.Fatal(err)
+			}
+
+			var wantPrompts []string
+			wantTails, wantSystems := 0, 0
+			if tc.genuineSystem {
+				if err := store.ReplaceMessages(ctx, m.sess.ID, []session.Message{*session.NewMessage(m.sess.ID, core.SystemText("durable system prompt"), 0)}); err != nil {
+					t.Fatal(err)
+				}
+				wantSystems = 1
+			} else {
+				archive := []core.Message{core.UserText("earlier question"), core.AssistantText("earlier answer")}
+				retained := []core.Message{core.UserText("keep this question"), core.AssistantText("retained answer")}
+				var rows []session.Message
+				for i, msg := range append(archive, retained...) {
+					rows = append(rows, *session.NewMessage(m.sess.ID, msg, i))
+				}
+				if err := store.ReplaceMessages(ctx, m.sess.ID, rows); err != nil {
+					t.Fatal(err)
+				}
+				compact := []core.Message{core.UserText(engine.SummaryPrefix + "summary"), core.AssistantText(engine.CompactionAckText)}
+				if _, _, m.sess, err = session.ApplyCompaction(ctx, store, m.sess, nil, &engine.CompactionResult{NewMessages: append(compact, retained...)}); err != nil {
+					t.Fatal(err)
+				}
+				wantPrompts, wantTails = []string{"earlier question", "keep this question"}, 3
+			}
+
+			newUser := core.UserText("new question")
+			newUser.AuthorID, newUser.ClientMessageID = "author-bob", "tui-client-1"
+			if err := store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, newUser, -1)); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.IncrementUserTurns(ctx, m.sess.ID); err != nil {
+				t.Fatal(err)
+			}
+			wantPrompts = append(wantPrompts, "new question")
+			if tc.withCommitted {
+				call := &core.ToolCall{ID: "c1", Name: "shell", Arguments: json.RawMessage(`{"command":"true"}`)}
+				_ = store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: call}}}, -1))
+				_ = store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, core.ToolResultMessage("c1", "shell", "ok", nil), -1))
+			}
+
+			beforeMeta, _ := store.Get(ctx, m.sess.ID)
+			beforeActive, _ := session.LoadActiveMessages(ctx, store, beforeMeta)
+			if tc.withPartial {
+				partial := session.NewMessage(m.sess.ID, core.AssistantText("provisional partial"), -1)
+				if err := store.AddMessage(ctx, m.sess.ID, partial); err != nil {
+					t.Fatal(err)
+				}
+				m.pendingAssistantMsgID = partial.ID
+			}
+
+			reqMsgs := make([]core.Message, 0, len(beforeActive)+1)
+			if tc.providerSystem != "" {
+				reqMsgs = append(reqMsgs, core.SystemText(tc.providerSystem))
+			}
+			for _, row := range beforeActive {
+				if row.Role == core.RoleSystem && tc.providerSystem == "" {
+					continue
+				}
+				reqMsgs = append(reqMsgs, row.ToLLMMessage())
+			}
+			saved := &core.Continuation{Turn: 1, DiscardPartial: true, Request: core.Request{Messages: reqMsgs}}
+			m.suspendForReload(saved)
+
+			afterMeta, _ := store.Get(ctx, m.sess.ID)
+			afterActive, _ := session.LoadActiveMessages(ctx, store, afterMeta)
+			if m.reloadContinuation != saved || afterMeta.UserTurns != beforeMeta.UserTurns || len(afterActive) != len(beforeActive) {
+				t.Fatalf("after suspend: turns=%d (want %d), active=%d (want %d)", afterMeta.UserTurns, beforeMeta.UserTurns, len(afterActive), len(beforeActive))
+			}
+			tails, systems := 0, 0
+			for i, prev := range beforeActive {
+				got := afterActive[i]
+				if got.ID != prev.ID || got.CompactionTail != prev.CompactionTail || got.Role != prev.Role || got.AuthorID != prev.AuthorID || got.ClientMessageID != prev.ClientMessageID {
+					t.Fatalf("row %d mutated: got %+v, want %+v", i, got, prev)
+				}
+				if got.CompactionTail {
+					tails++
+				}
+				if got.Role == core.RoleSystem {
+					systems++
+				}
+			}
+			page, err := store.GetTranscriptPrompts(ctx, m.sess.ID, promptnav.Query{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotPrompts := make([]string, len(page.Prompts))
+			for i, p := range page.Prompts {
+				gotPrompts[i] = p.Snippet
+			}
+			if tails != wantTails || systems != wantSystems || !slices.Equal(gotPrompts, wantPrompts) {
+				t.Fatalf("tails=%d/%d systems=%d/%d prompts=%q/%q", tails, wantTails, systems, wantSystems, gotPrompts, wantPrompts)
+			}
+		})
 	}
 }

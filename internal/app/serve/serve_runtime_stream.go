@@ -9,16 +9,16 @@ import (
 	"github.com/term-llm/term-llm/internal/session"
 )
 
-func (rt *serveRuntime) consumeRunStream(runCtx, persistCtx context.Context, stateful, persisted bool, req core.Request, onEvent func(core.Event) error) (_ serveRunResult, streamErr error, _ bool) {
+func (rt *serveRuntime) consumeRunStream(runCtx, persistCtx context.Context, req core.Request, persistence *serveRunPersistence, onEvent func(core.Event) error) (_ serveRunResult, streamErr error, _ bool) {
 	result := serveRunResult{}
 	rt.startStats(req.Model)
 	defer func() { rt.finishRuntimeStream(runCtx, streamErr) }()
-	if persisted {
+	if persistence.persisted {
 		runCtx = session.WithModelSelectionRecording(selectionFenceContext(runCtx), rt.store, req.SessionID)
 	}
 	stream, err := rt.engine.Stream(runCtx, req)
 	if err != nil {
-		rt.persistRunError(persistCtx, req.SessionID, persisted, err)
+		rt.persistRunError(persistCtx, req.SessionID, persistence.persisted, err)
 		return serveRunResult{}, err, false
 	}
 	defer stream.Close()
@@ -37,7 +37,7 @@ func (rt *serveRuntime) consumeRunStream(runCtx, persistCtx context.Context, sta
 			return result, nil, false
 		}
 		if recvErr != nil {
-			rt.persistRunError(persistCtx, req.SessionID, persisted, recvErr)
+			rt.persistRunError(persistCtx, req.SessionID, persistence.persisted, recvErr)
 			return result, recvErr, false
 		}
 		if event.Type == core.EventDone {
@@ -46,12 +46,12 @@ func (rt *serveRuntime) consumeRunStream(runCtx, persistCtx context.Context, sta
 		rt.recordRuntimeEvent(event)
 		if onEvent != nil {
 			if err := onEvent(event); err != nil {
-				rt.persistRunError(persistCtx, req.SessionID, persisted, err)
+				rt.persistRunError(persistCtx, req.SessionID, persistence.persisted, err)
 				return result, err, false
 			}
 		}
 		rt.updateInterruptFromEvent(event)
-		suspensionHandled, err := rt.accumulateRunEvent(persistCtx, stateful, persisted, req.SessionID, event, &result)
+		suspensionHandled, err := rt.accumulateRunEvent(persistCtx, persistence, event, &result)
 		if err != nil {
 			return result, err, suspensionHandled
 		}

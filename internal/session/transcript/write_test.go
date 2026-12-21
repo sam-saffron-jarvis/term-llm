@@ -84,3 +84,42 @@ func TestAppendTurnInputCommitsBatchesTogether(t *testing.T) {
 		t.Fatalf("user turns = %d, want 1", stored.UserTurns)
 	}
 }
+
+func TestDiscardPendingAssistantPreservesDurableMetadataAndSkipsNonAssistant(t *testing.T) {
+	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", CompactionSeq: -1}
+	if err := store.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.ReplaceMessages(ctx, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.UserText("archived"), 0)})
+	retained := *session.NewMessage(sess.ID, core.UserText("retained"), -1)
+	retained.CompactionTail, retained.AuthorID = true, "author-1"
+	if err := store.CompactMessages(ctx, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.UserText("[Context Compaction]\nsummary"), -1), retained}); err != nil {
+		t.Fatal(err)
+	}
+	user := session.NewMessage(sess.ID, core.UserText("new user"), -1)
+	partial := session.NewMessage(sess.ID, core.AssistantText("partial"), -1)
+	if err := AppendTurnInput(ctx, store, sess.ID, user, partial); err != nil {
+		t.Fatal(err)
+	}
+
+	if removed, err := DiscardPendingAssistant(ctx, store, sess.ID, user.ID, nil); err != nil || removed {
+		t.Fatalf("non-assistant row discarded: removed=%t err=%v", removed, err)
+	}
+	if removed, err := DiscardPendingAssistant(ctx, store, sess.ID, 999999, nil); err != nil || removed {
+		t.Fatalf("missing ID returned removed=%t err=%v", removed, err)
+	}
+	if removed, err := DiscardPendingAssistant(ctx, store, sess.ID, partial.ID, nil); err != nil || !removed {
+		t.Fatalf("DiscardPendingAssistant() = (%t, %v), want (true, nil)", removed, err)
+	}
+	sess, _ = store.Get(ctx, sess.ID)
+	active, err := session.LoadActiveMessages(ctx, store, sess)
+	if err != nil || len(active) != 3 || !active[1].CompactionTail || active[1].AuthorID != "author-1" || active[2].ID != user.ID {
+		t.Fatalf("active after discard = %+v, err=%v", active, err)
+	}
+}

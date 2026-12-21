@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/session/transcriptprefix"
 )
 
 // These tests are the executable form of the transcript replacement contract
@@ -203,5 +204,58 @@ func TestReplacementCompactionTailMarkers(t *testing.T) {
 		if got := rows[len(rows)-1].CompactionTail; got == reset {
 			t.Fatalf("reset=%t: compaction_tail = %t, want %t", reset, got, !reset)
 		}
+	}
+}
+
+// CompactedReplacementCommonPrefix honors deliberate CompactionTail changes on
+// authoritative writes, while WithPreserveCompactionTail preserves persisted
+// markers on provider-derived snapshots whose rows cannot carry CompactionTail.
+func TestCompactedReplacementCompactionTailToggle(t *testing.T) {
+	ctx := context.Background()
+	store := newContextStateTestStore(t)
+	sess := newTranscriptSession(t, ctx, store, "compacted")
+	retained := *NewMessage(sess.ID, core.UserText("retained"), -1)
+	retained.CompactionTail = true
+	if err := store.ReplaceMessages(ctx, sess.ID, append(messagesFor(sess.ID, "summary"), retained)); err != nil {
+		t.Fatal(err)
+	}
+	before := loadTranscriptState(t, ctx, store, sess.ID)
+	tailIdx := len(before.rows) - 1
+	sess, err := store.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Provider-projected write preserves persisted CompactionTail on unchanged prefix.
+	projected := append(messagesFor(sess.ID, "summary"), *NewMessage(sess.ID, core.UserText("retained"), -1))
+	if err := store.ReplaceMessages(transcriptprefix.WithPreserveCompactionTail(ctx), sess.ID, projected); err != nil {
+		t.Fatal(err)
+	}
+	kept := loadTranscriptState(t, ctx, store, sess.ID)
+	if !kept.rows[tailIdx].CompactionTail || kept.userTurns != before.userTurns {
+		t.Fatalf("projected write changed marker/turns: tail=%t turns=%d (want true, %d)", kept.rows[tailIdx].CompactionTail, kept.userTurns, before.userTurns)
+	}
+
+	// Authoritative write clears then re-marks CompactionTail deliberately.
+	active, err := LoadActiveMessages(ctx, store, sess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active[len(active)-1].CompactionTail = false
+	if err := store.ReplaceMessages(ctx, sess.ID, active); err != nil {
+		t.Fatal(err)
+	}
+	cleared := loadTranscriptState(t, ctx, store, sess.ID)
+	if cleared.rows[tailIdx].CompactionTail || cleared.userTurns != before.userTurns+1 {
+		t.Fatalf("clear failed: tail=%t turns=%d (want false, %d)", cleared.rows[tailIdx].CompactionTail, cleared.userTurns, before.userTurns+1)
+	}
+
+	active[len(active)-1].CompactionTail = true
+	if err := store.ReplaceMessages(ctx, sess.ID, active); err != nil {
+		t.Fatal(err)
+	}
+	marked := loadTranscriptState(t, ctx, store, sess.ID)
+	if !marked.rows[tailIdx].CompactionTail || marked.userTurns != cleared.userTurns {
+		t.Fatalf("mark failed: tail=%t turns=%d (want true, %d)", marked.rows[tailIdx].CompactionTail, marked.userTurns, cleared.userTurns)
 	}
 }

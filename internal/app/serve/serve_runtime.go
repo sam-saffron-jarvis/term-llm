@@ -1057,16 +1057,8 @@ func (rt *serveRuntime) persistSnapshotWithInitialBoundaryResult(ctx context.Con
 	dbCtx, cancel := inlinePersistContext(ctx, 10*time.Second)
 	defer cancel()
 
-	messages := make([]session.Message, 0, len(snapshot))
-	for _, msg := range snapshot {
-		if msg.Role == "" {
-			continue
-		}
-		sessionMsg := session.NewMessage(sessionID, msg, -1)
-		messages = append(messages, *sessionMsg)
-	}
 	_, err := runResponseRunPersistence(ctx, snapshot, func(fence session.ResponseRunFence) (int64, error) {
-		return transcriptstore.WriteTranscriptWithRev(session.WithResponseRunFence(dbCtx, fence), rt.store, sessionID, messages, reset)
+		return transcriptstore.WriteSnapshotWithRev(session.WithResponseRunFence(dbCtx, fence), rt.store, sessionID, snapshot, reset)
 	})
 	if err != nil {
 		log.Printf("[serve] session snapshot replacement (reset=%t) failed for %s: %v", reset, sessionID, err)
@@ -1097,48 +1089,10 @@ func (rt *serveRuntime) persistSnapshotWithInitialBoundaryResult(ctx context.Con
 	return true, boundaryPublished
 }
 
-// refreshSessionMetaAfterSnapshot reloads session metadata after a transcript
-// replacement. The store owns turn counters and the compaction boundary, and
-// for a compacted session the snapshot is only the active tail, so nothing is
-// recomputed from it. Only an empty summary is filled from the first user
-// message.
 func (rt *serveRuntime) refreshSessionMetaAfterSnapshot(ctx context.Context, sessionID string, snapshot []core.Message) {
-	if rt.sessionMeta == nil {
-		return
-	}
-	refreshed, err := rt.store.Get(ctx, sessionID)
-	if err != nil || refreshed == nil {
-		// Never write metadata derived from a stale in-memory copy.
+	if err := transcriptstore.RefreshSessionMeta(ctx, rt.store, rt.goalStateStore(), rt.sessionMeta, sessionID, snapshot); err != nil {
 		log.Printf("[serve] session metadata refresh failed for %s: %v", sessionID, err)
-		return
 	}
-	*rt.sessionMeta = *refreshed
-	if rt.sessionMeta.Summary != "" {
-		return
-	}
-	updated := *rt.sessionMeta
-	for _, msg := range snapshot {
-		if msg.Role != core.RoleUser {
-			continue
-		}
-		if text := session.NewMessage(sessionID, msg, -1).TextContent; text != "" {
-			updated.Summary = session.TruncateSummary(text)
-			break
-		}
-	}
-	if updated.Summary == "" {
-		return
-	}
-	if goalStore := rt.goalStateStore(); goalStore != nil && strings.TrimSpace(sessionID) != "" {
-		if refreshed, refreshErr := goalStore.Get(ctx, sessionID); refreshErr == nil && refreshed != nil {
-			updated.Goal = refreshed.Goal.Clone()
-		}
-	}
-	if err := rt.store.Update(ctx, &updated); err != nil {
-		log.Printf("[serve] session Update failed for %s: %v", sessionID, err)
-		return
-	}
-	*rt.sessionMeta = updated
 }
 
 type appendMessagesResult struct {
@@ -1897,7 +1851,7 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 		}
 		return nil
 	}
-	result, streamErr, suspensionHandled = rt.consumeRunStream(runCtx, ctx, stateful, persisted, req, trackDone)
+	result, streamErr, suspensionHandled = rt.consumeRunStream(runCtx, ctx, req, persistence, trackDone)
 	runErr = streamErr
 	if streamErr != nil && runCtx.Err() != nil && !sawDone {
 		streamStopped = true
@@ -1921,7 +1875,7 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 	return persistence.finalizeSuccess(ctx, runCtx, req, result), nil
 }
 
-func (rt *serveRuntime) accumulateRunEvent(ctx context.Context, stateful, persisted bool, sessionID string, event core.Event, result *serveRunResult) (bool, error) {
+func (rt *serveRuntime) accumulateRunEvent(ctx context.Context, persistence *serveRunPersistence, event core.Event, result *serveRunResult) (bool, error) {
 	result.clientCalls.Observe(event, rt.isServerExecutedTool)
 	switch event.Type {
 	case core.EventTextDelta:
@@ -1938,28 +1892,23 @@ func (rt *serveRuntime) accumulateRunEvent(ctx context.Context, stateful, persis
 			result.Usage.Add(*event.Use)
 		}
 	case core.EventError:
-		return rt.handleRunErrorEvent(ctx, stateful, persisted, sessionID, event.Err, result)
+		return rt.handleRunErrorEvent(ctx, persistence, event.Err, result)
 	}
 	return false, nil
 }
 
-func (rt *serveRuntime) handleRunErrorEvent(ctx context.Context, stateful, persisted bool, sessionID string, err error, result *serveRunResult) (bool, error) {
+func (rt *serveRuntime) handleRunErrorEvent(ctx context.Context, persistence *serveRunPersistence, err error, result *serveRunResult) (bool, error) {
 	if err == nil {
 		return false, nil
 	}
-	rt.persistRunError(ctx, sessionID, persisted, err)
+	rt.persistRunError(ctx, persistence.sessionID, persistence.persisted, err)
 	var suspended *engine.SuspendedError
 	if !errors.As(err, &suspended) {
 		return false, err
 	}
 	if suspended.Continuation.DiscardPartial {
-		history := suspended.Continuation.Request.Messages
-		if persisted && !rt.persistSnapshot(ctx, sessionID, history) {
-			return false, fmt.Errorf("persist interrupted model boundary")
-		}
-		if stateful {
-			rt.history = history
-			rt.historyPersisted = persisted
+		if err := persistence.discardPartial(ctx); err != nil {
+			return false, fmt.Errorf("persist interrupted model boundary: %w", err)
 		}
 	}
 	rt.cumulativeUsage.Add(result.Usage)

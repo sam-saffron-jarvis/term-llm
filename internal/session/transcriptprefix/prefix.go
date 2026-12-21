@@ -9,17 +9,34 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
+type preserveCompactionTailKey struct{}
+
+// WithPreserveCompactionTail marks a ReplaceMessages write whose rows are
+// projected from provider-level core.Messages (which cannot carry CompactionTail),
+// so an unset CompactionTail on an unchanged leading active row preserves the
+// persisted marker. Authoritative durable writes omit this option.
+func WithPreserveCompactionTail(ctx context.Context) context.Context {
+	return context.WithValue(ctx, preserveCompactionTailKey{}, true)
+}
+
+func preserveCompactionTail(ctx context.Context) bool {
+	v, _ := ctx.Value(preserveCompactionTailKey{}).(bool)
+	return v
+}
+
 // ReplacementRow is the comparable persistence metadata used by transcript replacement.
 type ReplacementRow struct {
 	core.Message
-	TextContent string
-	DurationMs  int64
-	TurnIndex   int
+	TextContent    string
+	DurationMs     int64
+	TurnIndex      int
+	CompactionTail bool
 }
 
 func CompactedReplacementCommonPrefix(ctx context.Context, tx *sql.Tx, sessionID string, startSeq int, desiredCount int, desired func(int) ReplacementRow, desiredPartsJSON []string) (prefix int, fullActiveDelete bool, err error) {
+	preserveTail := preserveCompactionTail(ctx)
 	rows, err := tx.QueryContext(ctx, `
-		SELECT sequence, role, parts, text_content, duration_ms, turn_index,
+		SELECT sequence, role, parts, text_content, duration_ms, turn_index, COALESCE(compaction_tail, FALSE),
 		       COALESCE(author_id, ''), COALESCE(client_message_id, ''), COALESCE(response_id, ''), COALESCE(assistant_segment_ordinal, -1),
 		       COALESCE(segment_start_sequence, 0), COALESCE(segment_end_sequence, 0)
 		FROM messages
@@ -36,10 +53,11 @@ func CompactedReplacementCommonPrefix(ctx context.Context, tx *sql.Tx, sessionID
 		var textContent sql.NullString
 		var durationMs sql.NullInt64
 		var turnIndex sql.NullInt64
+		var compactionTail bool
 		var authorID, clientMessageID, responseID string
 		var assistantSegmentOrdinal int
 		var segmentStartSequence, segmentEndSequence int64
-		if err := rows.Scan(&sequence, &role, &partsJSON, &textContent, &durationMs, &turnIndex,
+		if err := rows.Scan(&sequence, &role, &partsJSON, &textContent, &durationMs, &turnIndex, &compactionTail,
 			&authorID, &clientMessageID, &responseID, &assistantSegmentOrdinal, &segmentStartSequence, &segmentEndSequence); err != nil {
 			return 0, false, fmt.Errorf("scan compacted message: %w", err)
 		}
@@ -62,11 +80,13 @@ func CompactedReplacementCommonPrefix(ctx context.Context, tx *sql.Tx, sessionID
 		}
 
 		want := desired(prefix)
+		tailMismatch := compactionTail != want.CompactionTail && !(preserveTail && compactionTail && !want.CompactionTail)
 		if role != string(want.Role) ||
 			partsJSON != desiredPartsJSON[prefix] ||
 			nullStringValue(textContent) != want.TextContent ||
 			nullInt64Value(durationMs) != want.DurationMs ||
 			int(nullInt64Value(turnIndex)) != want.TurnIndex ||
+			tailMismatch ||
 			authorID != want.AuthorID || clientMessageID != want.ClientMessageID ||
 			responseID != want.ResponseID ||
 			assistantSegmentOrdinal != want.AssistantSegmentOrdinal ||
