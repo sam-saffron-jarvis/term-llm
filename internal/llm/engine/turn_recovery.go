@@ -104,6 +104,8 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 		var err error
 		freshToolCalls, skippedRecovered, err = core.PreflightRecoveredToolCalls(toolCalls, recoveredToolCalls, req.ToolMap)
 		if err != nil {
+			// Conflict errors are terminal and intentionally do not wrap cause
+			// (wrapping StreamIncompleteError could invite retries of a conflicting batch).
 			return false, err
 		}
 		if len(freshToolCalls) == 0 {
@@ -274,7 +276,7 @@ func (e *Engine) recoverCommittedTurn(r *engineTurnRecovery, cause error) (bool,
 
 	req.Messages = append(req.Messages, assistantMsg)
 	req.Messages = append(req.Messages, toolResults...)
-	recoveredToolCalls = core.RecordRecoveredToolCalls(recoveredToolCalls, registered, req.ToolMap)
+	recoveredToolCalls = core.RecordRecoveredToolCalls(recoveredToolCalls, toolCalls, req.ToolMap)
 	r.advanceCommittedTurn(&req)
 	recoveredAtMessageCount = len(req.Messages)
 	if turnCallback != nil {

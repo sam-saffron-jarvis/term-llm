@@ -8,10 +8,12 @@ import (
 )
 
 // RecoveredToolCallIdentity is a bounded, comparable fingerprint of an async
-// local tool call committed by stream recovery within a single Engine.Stream
-// run. It hashes raw opaque argument bytes without JSON semantic normalization
-// so unbounded payloads are not retained in run-level state while distinct
-// invocations remain distinct.
+// tool call seen in a committed recovery batch within a single Engine.Stream
+// run. Membership tracks batch-level recovery identity rather than proving that
+// every call in a mixed batch executed locally, and assumes providers emit
+// stable per-run explicit IDs (resetting counters across responses is ambiguous).
+// It hashes raw opaque argument bytes without JSON semantic normalization so
+// unbounded payloads are not retained in run-level state.
 type RecoveredToolCallIdentity struct {
 	name          string
 	resolvedName  string
@@ -63,12 +65,14 @@ func hashInvalidToolArguments(info *InvalidToolArguments) [sha256.Size]byte {
 
 // PreflightRecoveredToolCalls validates a whole recovery batch before any fresh
 // tool call executes or is journaled. Within one run's committed-recovery scope
-// (surviving normal turn advances without modifying ordinary successful turns):
+// (surviving normal turn advances without modifying ordinary successful turns,
+// assuming stable per-run explicit IDs):
 //   - explicit IDs already in recovered are skipped only when their identity
 //     matches exactly;
 //   - identical duplicate explicit IDs within the same batch are deduped;
 //   - any reused explicit ID with a different identity (across recovery or
-//     within the batch) fails immediately before executing preceding fresh work.
+//     within the batch) returns a terminal conflict error (separate from any
+//     transport cause, without printing arguments) before preceding fresh work.
 //
 // It returns the ordered fresh calls to execute and whether any call was skipped
 // as already recovered.
@@ -107,8 +111,9 @@ func PreflightRecoveredToolCalls(calls []ToolCall, recovered map[string]Recovere
 	return fresh, skipped, nil
 }
 
-// RecordRecoveredToolCalls records committed recovered calls in the run-scoped
-// map keyed by trimmed explicit call ID.
+// RecordRecoveredToolCalls records all fresh async calls from a committed
+// recovery batch in the run-scoped map keyed by trimmed explicit call ID.
+// Recording marks batch-level recovery identity rather than local execution.
 func RecordRecoveredToolCalls(recovered map[string]RecoveredToolCallIdentity, calls []ToolCall, toolMap map[string]string) map[string]RecoveredToolCallIdentity {
 	for _, call := range calls {
 		id := strings.TrimSpace(call.ID)

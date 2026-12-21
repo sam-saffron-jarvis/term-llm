@@ -29,26 +29,29 @@ func (t *recoveryLogTool) Spec() core.ToolSpec {
 }
 
 func (t *recoveryLogTool) Execute(_ context.Context, args json.RawMessage) (core.ToolOutput, error) {
+	receipt := t.name + ":" + string(args)
 	t.log.mu.Lock()
-	t.log.entries = append(t.log.entries, t.name+":"+string(args))
+	t.log.entries = append(t.log.entries, receipt)
 	t.log.mu.Unlock()
-	return core.TextOutput(t.name), nil
+	return core.TextOutput(receipt), nil
 }
 
 func (t *recoveryLogTool) Preview(json.RawMessage) string { return "" }
 
-func recMessageToolRefs(msgs []core.Message) (callIDs, resIDs, callNames, resNames []string) {
+func recMessageToolRefs(msgs []core.Message) (callIDs, resIDs, callNames, resNames, resContents []string) {
 	for _, msg := range msgs {
 		for _, p := range msg.Parts {
 			if p.ToolCall != nil {
 				callIDs, callNames = append(callIDs, p.ToolCall.ID), append(callNames, p.ToolCall.Name)
 			}
 			if p.ToolResult != nil {
-				resIDs, resNames = append(resIDs, p.ToolResult.ID), append(resNames, p.ToolResult.Name)
+				resIDs = append(resIDs, p.ToolResult.ID)
+				resNames = append(resNames, p.ToolResult.Name)
+				resContents = append(resContents, core.ToolResultTextContent(p.ToolResult))
 			}
 		}
 	}
-	return callIDs, resIDs, callNames, resNames
+	return callIDs, resIDs, callNames, resNames, resContents
 }
 
 func TestEngineRecoveryBatchIdentity(t *testing.T) {
@@ -106,6 +109,11 @@ func TestEngineRecoveryBatchIdentity(t *testing.T) {
 		{
 			name:     "pure_identical_replay_returns_original_error",
 			turns:    []turnSpec{eof(callEv("call-1", "tool_a", `{"n":1}`)), {events: []core.Event{callEv(" call-1 ", "tool_a", `{"n":1}`), callEv("call-1", "tool_a", `{"n":1}`)}, err: replayErr}},
+			wantExec: []string{`tool_a:{"n":1}`}, wantIDs: []string{"call-1"}, wantRetries: 1, wantErr: replayErr,
+		},
+		{
+			name:     "mixed_registered_and_unregistered_replay_returns_original_error",
+			turns:    []turnSpec{eof(callEv("call-1", "tool_a", `{"n":1}`), callEv("call-u", "unregistered_u", `{"u":1}`)), {events: []core.Event{callEv("call-1", "tool_a", `{"n":1}`), callEv("call-u", "unregistered_u", `{"u":1}`)}, err: replayErr}},
 			wantExec: []string{`tool_a:{"n":1}`}, wantIDs: []string{"call-1"}, wantRetries: 1, wantErr: replayErr,
 		},
 		{
@@ -247,17 +255,23 @@ func TestEngineRecoveryBatchIdentity(t *testing.T) {
 			log.mu.Lock()
 			gotExec := append([]string(nil), log.entries...)
 			log.mu.Unlock()
-			respCalls, _, _, _ := recMessageToolRefs(responses)
-			_, journalRes, _, _ := recMessageToolRefs(journalMsgs)
+			respCalls, _, _, _, _ := recMessageToolRefs(responses)
+			journalCalls, journalRes, _, _, journalResContents := recMessageToolRefs(journalMsgs)
 			if !slices.Equal(gotExec, tc.wantExec) || !slices.Equal(execStarts, tc.wantIDs) || !slices.Equal(execEnds, tc.wantIDs) ||
-				!slices.Equal(respCalls, tc.wantIDs) || !slices.Equal(journalRes, tc.wantIDs) || retries != tc.wantRetries {
-				t.Fatalf("exec=%v starts=%v ends=%v resp=%v res=%v retries=%d; want exec=%v ids=%v retries=%d",
-					gotExec, execStarts, execEnds, respCalls, journalRes, retries, tc.wantExec, tc.wantIDs, tc.wantRetries)
+				!slices.Equal(respCalls, tc.wantIDs) || len(journalCalls) != 0 || !slices.Equal(journalRes, tc.wantIDs) || retries != tc.wantRetries {
+				t.Fatalf("exec=%v starts=%v ends=%v resp=%v jCalls=%v res=%v retries=%d; want exec=%v ids=%v retries=%d",
+					gotExec, execStarts, execEnds, respCalls, journalCalls, journalRes, retries, tc.wantExec, tc.wantIDs, tc.wantRetries)
+			}
+			if len(tc.wantExec) == len(tc.wantIDs) && !slices.Equal(journalResContents, tc.wantExec) {
+				t.Fatalf("journal result contents = %v, want %v", journalResContents, tc.wantExec)
 			}
 			if tc.wantErr == nil && tc.wantConflictID == "" {
-				reqCalls, reqRes, reqCallNames, reqResNames := recMessageToolRefs(provider.calls[len(provider.calls)-1].Messages)
+				reqCalls, reqRes, reqCallNames, reqResNames, reqResContents := recMessageToolRefs(provider.calls[len(provider.calls)-1].Messages)
 				if !slices.Equal(reqCalls, tc.wantIDs) || !slices.Equal(reqRes, tc.wantIDs) {
 					t.Fatalf("final request calls=%v results=%v, want %v", reqCalls, reqRes, tc.wantIDs)
+				}
+				if len(tc.wantExec) == len(tc.wantIDs) && !slices.Equal(reqResContents, tc.wantExec) {
+					t.Fatalf("final request result contents = %v, want %v", reqResContents, tc.wantExec)
 				}
 				if len(tc.wantNames) > 0 && (!slices.Equal(reqCallNames, tc.wantNames) || !slices.Equal(reqResNames, tc.wantNames)) {
 					t.Fatalf("mapped names calls=%v results=%v, want %v", reqCallNames, reqResNames, tc.wantNames)

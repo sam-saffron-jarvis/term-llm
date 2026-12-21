@@ -162,8 +162,8 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 		compaction.lifecycle.finish(cause)
 	}()
 	var recoveredToolWork bool
-	// Scoped to committed async local recoveries within this run; survives
-	// normal turn advances and is not consulted or populated by ordinary turns.
+	// Tracks async call IDs of committed recovery batches within this run
+	// (surviving normal turn advances; assumes stable per-run explicit IDs).
 	var recoveredToolCalls map[string]core.RecoveredToolCallIdentity
 	var recoveredAtMessageCount = -1
 	var recoveryPriorErr error
