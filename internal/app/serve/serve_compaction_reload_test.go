@@ -54,14 +54,62 @@ func (s *blockingEventsStream) Recv() (core.Event, error) {
 
 func (s *blockingEventsStream) Close() error { return nil }
 
-type reloadEchoTool struct{}
+type reloadEchoTool struct {
+	calls *atomic.Int32
+}
 
 func (reloadEchoTool) Spec() core.ToolSpec {
 	return core.ToolSpec{Name: "echo_tool", Schema: map[string]any{"type": "object"}}
 }
 func (reloadEchoTool) Preview(json.RawMessage) string { return "echo" }
-func (reloadEchoTool) Execute(context.Context, json.RawMessage) (core.ToolOutput, error) {
+func (t reloadEchoTool) Execute(context.Context, json.RawMessage) (core.ToolOutput, error) {
+	if t.calls != nil {
+		t.calls.Add(1)
+	}
 	return core.TextOutput("tool ok"), nil
+}
+
+// failToolAddStore injects N transient failures on AddMessage* for RoleTool rows.
+type failToolAddStore struct {
+	session.Store
+	remaining atomic.Int32
+}
+
+func (s *failToolAddStore) failIfTool(msg *session.Message) error {
+	if msg != nil && msg.Role == core.RoleTool && s.remaining.Add(-1) >= 0 {
+		return errors.New("transient tool result write error")
+	}
+	return nil
+}
+
+func (s *failToolAddStore) AddMessage(ctx context.Context, sessionID string, msg *session.Message) error {
+	if err := s.failIfTool(msg); err != nil {
+		return err
+	}
+	return s.Store.AddMessage(ctx, sessionID, msg)
+}
+
+func (s *failToolAddStore) AddMessageWithTranscriptRev(ctx context.Context, sessionID string, msg *session.Message) (int64, error) {
+	if err := s.failIfTool(msg); err != nil {
+		return 0, err
+	}
+	return s.Store.(session.TranscriptRevisionWriter).AddMessageWithTranscriptRev(ctx, sessionID, msg)
+}
+
+func (s *failToolAddStore) UpdateStreamingMessageWithTranscriptRev(ctx context.Context, sessionID string, msg *session.Message, finalizeText bool) (int64, error) {
+	return s.Store.(session.TranscriptRevisionWriter).UpdateStreamingMessageWithTranscriptRev(ctx, sessionID, msg, finalizeText)
+}
+
+func (s *failToolAddStore) ReplaceMessagesWithTranscriptRev(ctx context.Context, sessionID string, messages []session.Message) (int64, error) {
+	return s.Store.(session.TranscriptRevisionWriter).ReplaceMessagesWithTranscriptRev(ctx, sessionID, messages)
+}
+
+func (s *failToolAddStore) ResetMessagesWithTranscriptRev(ctx context.Context, sessionID string, messages []session.Message) (int64, error) {
+	return s.Store.(session.TranscriptRevisionWriter).ResetMessagesWithTranscriptRev(ctx, sessionID, messages)
+}
+
+func (s *failToolAddStore) GetTranscriptPrompts(ctx context.Context, sessionID string, q promptnav.Query) (promptnav.Page, error) {
+	return s.Store.(session.TranscriptPromptReader).GetTranscriptPrompts(ctx, sessionID, q)
 }
 
 func seedCompactedReloadSession(t *testing.T, ctx context.Context, store session.Store, extraRetained ...core.Message) *session.Session {
@@ -352,5 +400,110 @@ func TestServeCompactedSnapshotFallbackAndDiscardEdgeCases(t *testing.T) {
 		if len(memRT.history) != 1 || memRT.history[0].Role != core.RoleUser || memRT.historyPersisted {
 			t.Fatalf("unexpected fallback history for %+v: %+v persisted=%t", spec, memRT.history, memRT.historyPersisted)
 		}
+	}
+}
+
+func TestServeReloadRecoversTransientToolAppendFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		failCount      int32
+		turn2Partial   bool
+		wantFailClosed bool
+	}{
+		{"no-new-partial", 1, false, false},
+		{"new-partial-after-heal", 1, true, false},
+		{"new-partial-fails-then-heals", 2, true, false},
+		{"persistent-failure-fails-closed", 5, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bg := context.Background()
+			baseStore := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			sess := seedCompactedReloadSession(t, bg, baseStore)
+			before := readCompactedState(t, bg, baseStore, sess.ID)
+
+			store := &failToolAddStore{Store: baseStore}
+			store.remaining.Store(tc.failCount)
+
+			ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+			defer cancel()
+			c, task, cleanup := newPrivateReloadTask(t, ctx)
+			defer cleanup()
+
+			var toolCalls atomic.Int32
+			provider := &reloadInterruptProvider{
+				MockProvider: mockprovider.NewMockProvider("mock"),
+				onStream: func(sctx context.Context, call int, req core.Request) (core.Stream, error) {
+					if call == 1 {
+						return mockprovider.NewMockProvider("mock").AddTurn(mockprovider.MockTurn{
+							Text:      "running tool",
+							ToolCalls: []core.ToolCall{{ID: "call-1", Name: "echo_tool", Arguments: json.RawMessage(`{}`)}},
+						}).Stream(sctx, req)
+					}
+					if tc.turn2Partial {
+						return &blockingEventsStream{
+							ctx: sctx,
+							events: []core.Event{
+								{Type: core.EventTextDelta, Text: "turn2 partial"},
+								{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "call-2", Name: "echo_tool", Arguments: json.RawMessage(`{}`)}},
+							},
+							onEnd: func() { c.Request() },
+						}, nil
+					}
+					c.Request()
+					<-sctx.Done()
+					return nil, sctx.Err()
+				},
+			}
+			eng := engine.NewEngine(provider, nil)
+			if err := eng.RegisterTool(reloadEchoTool{calls: &toolCalls}); err != nil {
+				t.Fatal(err)
+			}
+			rt := &serveRuntime{store: store, provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: eng, systemPrompt: "selected prompt"}
+			rt.inputs.Store(&SessionInputSelection{Prompt: "selected prompt"})
+			defer rt.Close()
+
+			input := core.UserText("new question")
+			input.AuthorID, input.ClientMessageID = "author-alice", "client-recover-1"
+			_, err := rt.Run(task, true, false, []core.Message{input}, core.Request{SessionID: sess.ID, Tools: eng.Tools().AllSpecs()})
+			if toolCalls.Load() != 1 {
+				t.Fatalf("tool executions = %d, want 1", toolCalls.Load())
+			}
+			var suspension *engine.SuspendedError
+			if tc.wantFailClosed {
+				if err == nil || errors.As(err, &suspension) {
+					t.Fatalf("expected fail-closed non-suspension error, got %v", err)
+				}
+				after := readCompactedState(t, bg, baseStore, sess.ID)
+				if len(rt.history) != len(after.active) || after.tails != before.tails || after.systems != 0 {
+					t.Fatalf("fail-closed diverged from durable store: history=%d store=%d tails=%d systems=%d", len(rt.history), len(after.active), after.tails, after.systems)
+				}
+				return
+			}
+			if !errors.As(err, &suspension) || !suspension.Continuation.DiscardPartial {
+				t.Fatalf("expected DiscardPartial suspension, got %v", err)
+			}
+
+			after := readCompactedState(t, bg, baseStore, sess.ID)
+			wantLen := len(before.active) + 3 // new user + committed assistant(tool_call) + committed tool result
+			if len(after.active) != wantLen || after.tails != before.tails || after.systems != 0 || after.turns != before.turns+1 {
+				t.Fatalf("after recovery: len=%d (want %d) tails=%d/%d systems=%d turns=%d/%d",
+					len(after.active), wantLen, after.tails, before.tails, after.systems, after.turns, before.turns+1)
+			}
+			toolRows := 0
+			for _, row := range after.active {
+				if row.Role == core.RoleTool {
+					toolRows++
+				}
+				if strings.Contains(row.TextContent, "turn2 partial") {
+					t.Fatalf("turn2 partial assistant survived: %+v", row)
+				}
+			}
+			if toolRows != 1 || after.active[len(after.active)-1].Role != core.RoleTool {
+				t.Fatalf("committed tool result missing or duplicated (count=%d): %+v", toolRows, after.active)
+			}
+			if len(rt.history) != wantLen || rt.history[len(rt.history)-1].Role != core.RoleTool {
+				t.Fatalf("rt.history missing recovered tool result: %+v", rt.history)
+			}
+		})
 	}
 }

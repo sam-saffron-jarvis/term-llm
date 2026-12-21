@@ -80,7 +80,10 @@ func CompactedReplacementCommonPrefix(ctx context.Context, tx *sql.Tx, sessionID
 		}
 
 		want := desired(prefix)
-		tailMismatch := compactionTail != want.CompactionTail && !(preserveTail && compactionTail && !want.CompactionTail)
+		tailMismatch := compactionTail != want.CompactionTail
+		if preserveTail && compactionTail && !want.CompactionTail {
+			tailMismatch = false
+		}
 		if role != string(want.Role) ||
 			partsJSON != desiredPartsJSON[prefix] ||
 			nullStringValue(textContent) != want.TextContent ||

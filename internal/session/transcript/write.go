@@ -177,7 +177,9 @@ func AppendTurnInput(ctx context.Context, store session.Store, sessionID string,
 
 // DiscardPendingAssistant removes messageID from sessionID's durable active
 // context when it is present as an assistant row, preserving every other row's
-// durable metadata. If write is nil, it writes through store.ReplaceMessages.
+// durable metadata. Callers pass write to apply their fencing/revision wrapper
+// (such as a response-run fence); if write is nil, it writes through
+// store.ReplaceMessages using ctx directly.
 func DiscardPendingAssistant(ctx context.Context, store session.Store, sessionID string, messageID int64, write func([]session.Message) error) (bool, error) {
 	if store == nil || sessionID == "" || messageID <= 0 {
 		return false, nil

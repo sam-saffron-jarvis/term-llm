@@ -168,18 +168,32 @@ func TestSuspendForReloadPreservesCompactedTailAndDiscardsPartialOnly(t *testing
 			wantPrompts = append(wantPrompts, "new question")
 			if tc.withCommitted {
 				call := &core.ToolCall{ID: "c1", Name: "shell", Arguments: json.RawMessage(`{"command":"true"}`)}
-				_ = store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: call}}}, -1))
-				_ = store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, core.ToolResultMessage("c1", "shell", "ok", nil), -1))
+				if err := store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: call}}}, -1)); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.AddMessage(ctx, m.sess.ID, session.NewMessage(m.sess.ID, core.ToolResultMessage("c1", "shell", "ok", nil), -1)); err != nil {
+					t.Fatal(err)
+				}
 			}
 
-			beforeMeta, _ := store.Get(ctx, m.sess.ID)
-			beforeActive, _ := session.LoadActiveMessages(ctx, store, beforeMeta)
+			beforeMeta, err := store.Get(ctx, m.sess.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeActive, err := session.LoadActiveMessages(ctx, store, beforeMeta)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if tc.withPartial {
 				partial := session.NewMessage(m.sess.ID, core.AssistantText("provisional partial"), -1)
 				if err := store.AddMessage(ctx, m.sess.ID, partial); err != nil {
 					t.Fatal(err)
 				}
+				m.pendingMu.Lock()
 				m.pendingAssistantMsgID = partial.ID
+				m.pendingAssistantSnapshot = core.AssistantText("provisional partial")
+				m.pendingAssistantSnapshotSet = true
+				m.pendingMu.Unlock()
 			}
 
 			reqMsgs := make([]core.Message, 0, len(beforeActive)+1)
@@ -193,10 +207,21 @@ func TestSuspendForReloadPreservesCompactedTailAndDiscardsPartialOnly(t *testing
 				reqMsgs = append(reqMsgs, row.ToLLMMessage())
 			}
 			saved := &core.Continuation{Turn: 1, DiscardPartial: true, Request: core.Request{Messages: reqMsgs}}
-			m.suspendForReload(saved)
+			// Mirror real engine ordering: EventAttemptDiscard precedes EventError(SuspendedError).
+			m.streaming = true
+			updated, _ := m.Update(streamEventMsg{event: ui.AttemptDiscardEvent(), generation: m.streamGeneration})
+			m = updated.(*Model)
+			updated, _ = m.Update(streamEventMsg{event: ui.ErrorEvent(&engine.SuspendedError{Continuation: saved}), generation: m.streamGeneration})
+			m = updated.(*Model)
 
-			afterMeta, _ := store.Get(ctx, m.sess.ID)
-			afterActive, _ := session.LoadActiveMessages(ctx, store, afterMeta)
+			afterMeta, err := store.Get(ctx, m.sess.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			afterActive, err := session.LoadActiveMessages(ctx, store, afterMeta)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if m.reloadContinuation != saved || afterMeta.UserTurns != beforeMeta.UserTurns || len(afterActive) != len(beforeActive) {
 				t.Fatalf("after suspend: turns=%d (want %d), active=%d (want %d)", afterMeta.UserTurns, beforeMeta.UserTurns, len(afterActive), len(beforeActive))
 			}
