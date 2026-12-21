@@ -1606,7 +1606,7 @@ providers:
     api_key: "op://Infrastructure/vLLM Cluster/credential?account=company.1password.com"
 ```
 
-Deferred vault, file, command, and DNS references resolve when needed, not when config loads. Endpoint resolution applies to provider `url` and `base_url` and to the additional endpoints listed in the guide. Successful deferred feature-credential lookups are cached; restart long-running processes after rotating secrets.
+See [Resolution is lazy](/guides/secret-management/#resolution-is-lazy) for when references resolve, including the credential-proxy exception at config load. Endpoint resolution applies to provider `url` and `base_url` and to the additional endpoints listed in the guide. Successful deferred feature-credential lookups are cached; restart long-running processes after rotating secrets.
 
 See **[Secret management](/guides/secret-management/)** for supported settings, MCP-specific syntax, failure and fallback behavior, and complete recipes for 1Password, macOS Keychain, Linux keyrings, and a private `secrets.yml`.
 

@@ -281,7 +281,9 @@ Only use trusted config files: `$(...)` executes shell commands with your user p
 
 ## Resolution is lazy
 
-Deferred vault, file, command, and DNS references are not resolved when the config loads. They resolve when their consumer needs them. For example, `image.venice.api_key` is resolved for image generation or another Venice feature that falls back to that shared key; a vault-backed `search.brave.api_key` is not touched until a web search happens. The web-push public key is also needed to prepare the browser UI, while the private key is needed when sending notifications.
+For ordinary provider and feature settings, deferred vault, file, command, and DNS references resolve when their consumer needs them, not when the config loads. For example, `image.venice.api_key` is resolved for image generation or another Venice feature that falls back to that shared key; a vault-backed `search.brave.api_key` is not touched until a web search happens. The web-push public key is also needed to prepare the browser UI, while the private key is needed when sending notifications.
+
+Credential proxies are an exception. When the global proxy is enabled, config loading resolves `proxy.token` and any `srv://` proxy URL, and contacts the proxy for provider discovery on a cache miss. Setting `proxy.providers: []` skips those global steps, but config loading still resolves any configured `providers.<name>.proxy.token` for `claude-bin`. A locked vault or failed discovery can therefore stop a command before it makes a model request.
 
 Availability checks ("is web search configured?", "does Telegram need setup?") deliberately inspect configuration without resolving, so they never trigger a vault unlock. Non-empty successful deferred feature-credential resolutions are memoized for the life of the process, and concurrent requests for the same reference share a lookup. Failed or empty lookups can be retried on subsequent use. Restart a long-running `term-llm serve` after rotating secrets.
 
