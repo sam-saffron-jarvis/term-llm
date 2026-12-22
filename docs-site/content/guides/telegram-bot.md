@@ -21,6 +21,8 @@ The bot runs your agent and streams replies to messages sent from your phone or 
 
 ## Step 2: Configure the token
 
+If this is your first time using term-llm, follow [Providers and setup](/getting-started/providers-and-setup/) to configure a provider before running the Telegram setup wizard.
+
 The fastest path is the setup wizard:
 
 ```bash
