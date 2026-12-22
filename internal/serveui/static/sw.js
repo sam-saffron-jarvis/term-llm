@@ -2,6 +2,7 @@ const SHELL_CACHE = 'term-llm-shell-v7';
 const SHELL_ASSETS = [
   './manifest.webmanifest',
   './icon-512.png',
+  './badge-96.png',
 ];
 
 // Replaced by Go with all chat build files. Hub assets never join this cache.
@@ -219,7 +220,7 @@ const decodeNotification = (raw, now) => {
     options: {
       body: raw.body,
       icon: new URL('./icon-512.png', self.registration.scope).href,
-      badge: new URL('./icon-512.png', self.registration.scope).href,
+      badge: new URL('./badge-96.png', self.registration.scope).href,
       tag: legacy ? `term-llm-legacy:${crypto.randomUUID()}` : `term-llm-${kind}:${raw.event_id}`,
       renotify: false,
       data: { ...raw, kind, url: scopedNotificationURL(raw.url) },

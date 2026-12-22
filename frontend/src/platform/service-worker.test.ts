@@ -175,6 +175,26 @@ const bind = async (
 
 // The server is the only completion authority. Visibility is not attention.
 describe('service worker v2 notification receiver', () => {
+  it('uses a dedicated monochrome badge distinct from the full-color notification icon', async () => {
+    const harness = workerHarness();
+    for (const payload of [
+      completionPayload(),
+      manualPayload(),
+      { title: 'Legacy title', body: 'Legacy body' },
+    ]) {
+      await harness.dispatch('push', pushEvent(payload));
+    }
+    expect(harness.showNotification).toHaveBeenCalledTimes(3);
+    for (const [, options] of harness.showNotification.mock.calls) {
+      expect(options).toEqual(
+        expect.objectContaining({
+          icon: 'https://example.test/ui/icon-512.png',
+          badge: 'https://example.test/ui/badge-96.png',
+        }),
+      );
+    }
+  });
+
   it('replaces duplicate cards silently and closes dismissed replays, even after worker restart', async () => {
     const storage: MemoryCaches = new Map();
     const harness = workerHarness([], 'v7', storage);
@@ -660,6 +680,15 @@ describe('service worker asset caching', () => {
     harness.network.mockImplementation(async () => new Response('newer'));
     expect(await (await harness.request('./mutable.js'))?.text()).toBe('newer');
     expect(harness.network).toHaveBeenCalledTimes(3);
+  });
+
+  it('caches the notification badge shell asset stale-while-revalidate', async () => {
+    const harness = workerHarness([first]);
+    harness.network.mockImplementationOnce(async () => new Response('badge-v1'));
+    expect(await (await harness.request('./badge-96.png', 'image'))?.text()).toBe('badge-v1');
+    harness.network.mockImplementationOnce(async () => new Response('badge-v2'));
+    expect(await (await harness.request('./badge-96.png', 'image'))?.text()).toBe('badge-v1');
+    expect(await (await harness.request('./badge-96.png', 'image'))?.text()).toBe('badge-v2');
   });
 
   it('bypasses navigations, APIs, extensions, Hub and other origins/scopes', async () => {

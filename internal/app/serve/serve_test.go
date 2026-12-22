@@ -1025,6 +1025,7 @@ func TestHandleUI_ReturnsEmbeddedStaticAsset(t *testing.T) {
 		{name: "module_js", path: "/" + uiBuildAsset(t, "dist/app.js"), contentType: "text/javascript; charset=utf-8", bodySnippet: "term_llm_token"},
 		{name: "lazy_chunk_js", path: "/" + uiBuildAsset(t, "dist/chunks/katex.js"), contentType: "text/javascript; charset=utf-8", bodySnippet: "katex"},
 		{name: "manifest", path: "/manifest.webmanifest", contentType: "", bodySnippet: `"display": "standalone"`},
+		{name: "badge", path: "/badge-96.png", contentType: "image/png", bodySnippet: ""},
 	}
 
 	for _, tt := range tests {
@@ -1332,6 +1333,7 @@ func TestHandleUI_ServiceWorkerVersionsShellCache(t *testing.T) {
 		`term-llm-shell-` + version,
 		`'./manifest.webmanifest?v=` + version + `'`,
 		`'./icon-512.png?v=` + version + `'`,
+		`'./badge-96.png?v=` + version + `'`,
 	} {
 		if !strings.Contains(body, snippet) {
 			t.Fatalf("expected %q in body", snippet)

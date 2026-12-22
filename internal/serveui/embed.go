@@ -21,7 +21,7 @@ import (
 // Text files in dist are stored as X.gz (see cmd/precompressui); callers use
 // the logical name X.
 //
-//go:embed static/index.html static/manifest.webmanifest static/icon-512.png static/sw.js
+//go:embed static/index.html static/manifest.webmanifest static/icon-512.png static/badge-96.png static/sw.js
 //go:embed all:static/dist
 var staticFiles embed.FS
 
@@ -226,6 +226,7 @@ func RenderServiceWorker() []byte {
 			{"term-llm-shell-v7", "term-llm-shell-" + AssetVersion()},
 			{"'./manifest.webmanifest'", "'./" + versioned("manifest.webmanifest") + "'"},
 			{"'./icon-512.png'", "'./" + versioned("icon-512.png") + "'"},
+			{"'./badge-96.png'", "'./" + versioned("badge-96.png") + "'"},
 		} {
 			data = bytes.ReplaceAll(data, []byte(replacement.old), []byte(replacement.new))
 		}

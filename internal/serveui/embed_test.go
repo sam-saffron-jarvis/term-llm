@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"image/png"
 	"io"
 	pathpkg "path"
 	"regexp"
@@ -818,6 +819,7 @@ func TestRenderServiceWorkerVersionsOnlyDirectShellAssets(t *testing.T) {
 		"term-llm-shell-" + AssetVersion(),
 		"'./manifest.webmanifest?v=" + AssetVersion() + "'",
 		"'./icon-512.png?v=" + AssetVersion() + "'",
+		"'./badge-96.png?v=" + AssetVersion() + "'",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("service worker missing %q", want)
@@ -833,6 +835,56 @@ func TestRenderServiceWorkerVersionsOnlyDirectShellAssets(t *testing.T) {
 	}
 	if strings.Contains(rendered, "hub.js") || strings.Contains(rendered, "hub.css") {
 		t.Fatal("standalone Hub assets must stay outside the chat service-worker cache")
+	}
+}
+
+func TestNotificationBadgeIsMonochromeAlphaPNG(t *testing.T) {
+	data, err := StaticAsset("badge-96.png")
+	if err != nil {
+		t.Fatalf("StaticAsset(badge-96.png): %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("decode badge-96.png: %v", err)
+	}
+	bounds := img.Bounds()
+	if bounds.Dx() != 96 || bounds.Dy() != 96 {
+		t.Fatalf("badge-96.png dimensions = %dx%d, want 96x96", bounds.Dx(), bounds.Dy())
+	}
+	for _, corner := range [][2]int{
+		{bounds.Min.X, bounds.Min.Y},
+		{bounds.Max.X - 1, bounds.Min.Y},
+		{bounds.Min.X, bounds.Max.Y - 1},
+		{bounds.Max.X - 1, bounds.Max.Y - 1},
+	} {
+		_, _, _, a := img.At(corner[0], corner[1]).RGBA()
+		if a != 0 {
+			t.Fatalf("badge corner (%d,%d) alpha = %d, want 0 (transparent background for Android status bar mask)", corner[0], corner[1], a)
+		}
+	}
+	var transparent, opaque int
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := img.At(x, y).RGBA()
+			if a == 0 {
+				transparent++
+				continue
+			}
+			if a == 0xffff {
+				opaque++
+			}
+			// Premultiplied RGBA for pure white (#ffffff) always has r == g == b == a.
+			if r != a || g != a || b != a {
+				t.Fatalf("badge pixel (%d,%d) premultiplied RGBA = (%d,%d,%d,%d), want monochrome white", x, y, r, g, b, a)
+			}
+		}
+	}
+	if transparent == 0 || opaque == 0 {
+		t.Fatalf("badge alpha distribution transparent=%d opaque=%d, want both transparent background and opaque glyph", transparent, opaque)
+	}
+	wantBadge := "badge: new URL('./badge-96.png?v=" + AssetVersion() + "', self.registration.scope).href"
+	if !strings.Contains(string(RenderServiceWorker()), wantBadge) {
+		t.Fatalf("rendered service worker missing %q", wantBadge)
 	}
 }
 
