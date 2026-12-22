@@ -1095,8 +1095,8 @@ providers:
 
 Booleans set `enabled`; unset provider fields inherit global ones.
 
-- `interval` after the last request: 30s–24h, default 27m for GPT-5.6+, otherwise 4m30s. Claude's maximum is 4m45s; longer global intervals skip it. OpenAI and ChatGPT caches may expire sooner.
-- `max_requests` per tool wait: 1–24, default 3. Misses or errors stop it.
+- `interval` after the last request: 30s–24h, default 27m for GPT-5.6+, otherwise 4m30s. Claude's maximum: 4m45s; longer global intervals skip it. OpenAI/ChatGPT caches may expire sooner.
+- `max_requests` per tool wait: 1–24, default 6 (Claude) or 3. Misses or errors stop it.
 
 Hits cost cache reads; misses can cost writes. ChatGPT, proxied and older OpenAI models may add 16 discarded output tokens. Repeats never run tools.
 

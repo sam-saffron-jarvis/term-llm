@@ -18,7 +18,8 @@ import (
 // shortly before its cache would expire. Nothing is sent once the tools return,
 // while a person is being asked something, or after the first cache miss.
 const (
-	// defaultMaxRequests bounds the cost of one tool batch.
+	// defaultMaxRequests bounds the cost of one tool batch if neither the user
+	// nor the provider does.
 	defaultMaxRequests = 3
 	// maxLate leaves room before the cache expires. A later request, such as
 	// after the machine slept, would pay to write the cache again.
@@ -147,7 +148,7 @@ func (t *Turn) send(ctx context.Context, warm core.PromptWarm) (usage core.Usage
 
 func (t *Turn) run(ctx context.Context, warm core.PromptWarm) {
 	started := warm.Started
-	for request := 1; request <= cmp.Or(t.settings.MaxRequests, defaultMaxRequests); request++ {
+	for request := 1; request <= cmp.Or(t.settings.MaxRequests, warm.DefaultMaxRequests, defaultMaxRequests); request++ {
 		// Wall-clock time also counts while the machine sleeps.
 		due := started.Round(0).Add(warm.Interval)
 		timer := time.NewTimer(time.Until(due))

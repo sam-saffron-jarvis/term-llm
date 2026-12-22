@@ -18,6 +18,9 @@ type PromptWarm struct {
 	// if the provider doesn't promise when it expires.
 	MaxInterval time.Duration
 	DefaultOn   bool // send even if the user hasn't asked for it
+	// DefaultMaxRequests limits one tool batch unless the user sets a limit; 0
+	// leaves it to the scheduler.
+	DefaultMaxRequests int
 	// Send makes exactly one attempt. It must not refresh credentials, follow
 	// redirects or change conversation state. Usage can accompany an error.
 	Send func(context.Context) (Usage, error)

@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -71,15 +72,17 @@ type warmRun struct {
 	status         int
 	warm           string
 	keepalive      cachewarm.Settings
+	toolTime       time.Duration // ten minutes by default
 
 	requests []warmRequest
 	used     []time.Duration
 	usage    core.Usage
 }
 
-// run has the engine wait ten minutes for a tool in fake time.
+// run has the engine wait for a tool in fake time.
 func (w *warmRun) run(t *testing.T) {
 	t.Helper()
+	toolTime := cmp.Or(w.toolTime, 10*time.Minute)
 	synctest.Test(t, func(t *testing.T) {
 		begin := time.Now()
 		httpClient := &http.Client{Transport: warmTransport(func(r *http.Request) (*http.Response, error) {
@@ -94,7 +97,7 @@ func (w *warmRun) run(t *testing.T) {
 			status, contentType, body := http.StatusOK, "text/event-stream", warmFinalTurn
 			if len(w.requests) == 1 {
 				body = warmToolTurn
-			} else if request.at < 10*time.Minute {
+			} else if request.at < toolTime {
 				contentType, body = "application/json", warmHit
 				if w.warm != "" {
 					body = w.warm
@@ -116,7 +119,7 @@ func (w *warmRun) run(t *testing.T) {
 			w.model = "claude-opus-5-6"
 		}
 		eng := engine.NewEngine(&AnthropicProvider{client: client, model: w.model, thinkingBudget: w.thinking}, nil)
-		tool := warmTool{10 * time.Minute}
+		tool := warmTool{toolTime}
 		eng.RegisterTool(tool)
 		eng.SetCacheKeepalive(func(string) cachewarm.Settings { return w.keepalive })
 		ctx := core.WithPromptCacheLifetime(t.Context(), "chat", func(context.Context) bool { return w.extended }, func(_ context.Context, at time.Time) {
@@ -191,6 +194,22 @@ func TestPromptKeepaliveSettings(t *testing.T) {
 				t.Errorf("sent %d keepalives, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// The last default request goes out after 27 minutes, so the cache outlives a
+// wait of about half an hour.
+func TestPromptKeepaliveRequestLimit(t *testing.T) {
+	for limit, want := range map[int]int{0: 6, 3: 3, 8: 8} {
+		w := &warmRun{keepalive: cachewarm.Settings{MaxRequests: limit}, toolTime: 100 * time.Hour}
+		w.run(t)
+		if got := len(w.requests) - 2; got != want {
+			t.Errorf("max_requests %d: sent %d keepalives, want %d", limit, got, want)
+			continue
+		}
+		if last, at := w.requests[want].at, time.Duration(want)*270*time.Second; last != at {
+			t.Errorf("max_requests %d: last keepalive at %v, want %v", limit, last, at)
+		}
 	}
 }
 

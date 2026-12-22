@@ -41,6 +41,7 @@ type batch struct {
 	t        *testing.T
 	settings Settings
 	optIn    bool // the provider leaves it to the user
+	requests int  // the provider's default limit
 	max      time.Duration
 	turn     *Turn
 	records  fakeRecords
@@ -59,7 +60,7 @@ func (b *batch) run(tool func(ctx context.Context)) {
 		}
 		b.begin = time.Now()
 		if capture := core.PromptWarmCapture(b.turn.Capture(t.Context())); capture != nil {
-			capture(core.PromptWarm{Model: "wire", Started: b.begin, Interval: interval, MaxInterval: b.max, DefaultOn: !b.optIn, Send: func(ctx context.Context) (core.Usage, error) {
+			capture(core.PromptWarm{Model: "wire", Started: b.begin, Interval: interval, MaxInterval: b.max, DefaultOn: !b.optIn, DefaultMaxRequests: b.requests, Send: func(ctx context.Context) (core.Usage, error) {
 				b.sent = append(b.sent, time.Since(b.begin))
 				if b.respond == nil {
 					return hit, nil
@@ -146,6 +147,16 @@ func TestSettings(t *testing.T) {
 			b.run(sleep(100 * time.Hour))
 			b.wantSent(tc.want...)
 		})
+	}
+}
+
+func TestRequestLimitPrecedence(t *testing.T) {
+	for _, tc := range []struct{ user, provider, want int }{{0, 0, 3}, {0, 6, 6}, {3, 6, 3}, {1, 6, 1}, {9, 6, 9}} {
+		b := &batch{t: t, settings: Settings{MaxRequests: tc.user}, requests: tc.provider}
+		b.run(sleep(100 * time.Hour))
+		if len(b.sent) != tc.want {
+			t.Errorf("user limit %d, provider default %d: sent %d, want %d", tc.user, tc.provider, len(b.sent), tc.want)
+		}
 	}
 }
 

@@ -65,6 +65,8 @@ data: {"type":"response.incomplete","response":{"id":"resp_warm","incomplete_det
 
 `
 
+const prewarmResponse = `{"id":"resp_warm","status":"completed","usage":{"input_tokens":3546,"output_tokens":0,"input_tokens_details":{"cached_tokens":3540}}}`
+
 func runWarmed(t *testing.T, provider core.Provider, client **http.Client, toolTime time.Duration, warm respondFunc) (requests []wireRequest, usage core.Usage) {
 	t.Helper()
 	return runSlowTool(t, cachewarm.Settings{Enabled: new(true)}, provider, client, toolTime, warm)
@@ -194,6 +196,7 @@ func TestKeepaliveIsOptIn(t *testing.T) {
 	}
 	chatGPT := func() core.Provider { return NewChatGPTProviderWithCreds(testCredentials(), "gpt-6-luna-low") }
 	on := new(true)
+	defaults := []time.Duration{longWarmInterval, 2 * longWarmInterval, 3 * longWarmInterval}
 	for name, tc := range map[string]struct {
 		provider core.Provider
 		client   **http.Client
@@ -204,10 +207,15 @@ func TestKeepaliveIsOptIn(t *testing.T) {
 		"ChatGPT by default":      {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{}, nil},
 		"ChatGPT, only tuned":     {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{Interval: time.Hour, MaxRequests: 5}, nil},
 		"ChatGPT, custom":         {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{Enabled: on, Interval: time.Hour, MaxRequests: 2}, []time.Duration{time.Hour, 2 * time.Hour}},
+		"OpenAI, opted in":        {openAI(openaiapi.DefaultBaseURL), &defaultHTTPClient, cachewarm.Settings{Enabled: on}, defaults},
+		"ChatGPT, opted in":       {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{Enabled: on}, defaults},
 		"custom endpoint, forced": {openAI("https://gateway.example/v1"), &defaultHTTPClient, cachewarm.Settings{Enabled: on}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			requests, _ := runSlowTool(t, tc.settings, tc.provider, tc.client, 100*time.Hour, func(int) (int, string, string) {
+				if tc.client == &defaultHTTPClient {
+					return http.StatusOK, "application/json", prewarmResponse
+				}
 				return http.StatusOK, "text/event-stream", cappedResponse
 			})
 			if len(requests) != 2+len(tc.want) {
@@ -253,7 +261,7 @@ func TestWarmingMakesOneAttempt(t *testing.T) {
 func TestOpenAIPrewarmsWithoutGenerating(t *testing.T) {
 	provider := &OpenAIProvider{apiKey: "test-key", model: "gpt-5.6-sol", endpoint: openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL}}
 	requests, _ := runWarmed(t, provider, &defaultHTTPClient, time.Hour, func(int) (int, string, string) {
-		return http.StatusOK, "application/json", `{"id":"resp_warm","status":"completed","usage":{"input_tokens":3546,"output_tokens":0,"input_tokens_details":{"cached_tokens":3540}}}`
+		return http.StatusOK, "application/json", prewarmResponse
 	})
 	if len(requests) != 4 || requests[1].at != longWarmInterval || requests[2].at != 2*longWarmInterval {
 		t.Fatalf("requests = %+v", requests)

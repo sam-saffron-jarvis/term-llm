@@ -18,6 +18,8 @@ import (
 const (
 	anthropicWarmInterval    = 270 * time.Second
 	anthropicMaxWarmInterval = 285 * time.Second
+	// Six requests keep the cache for about 32 minutes.
+	anthropicWarmRequests = 6
 )
 
 // offerPromptWarm lets the host repeat this request's prompt with max_tokens 0,
@@ -36,7 +38,7 @@ func (p *AnthropicProvider) offerPromptWarm(ctx context.Context, params *anthrop
 		if usage == nil || usage.PromptTokens() < core.MinPromptWarmTokens || usage.CachedInputTokens+usage.CacheWriteTokens == 0 {
 			return
 		}
-		capture(core.PromptWarm{Model: params.Model, Started: started, Interval: anthropicWarmInterval, MaxInterval: anthropicMaxWarmInterval, DefaultOn: true, Send: func(ctx context.Context) (core.Usage, error) {
+		capture(core.PromptWarm{Model: params.Model, Started: started, Interval: anthropicWarmInterval, MaxInterval: anthropicMaxWarmInterval, DefaultOn: true, DefaultMaxRequests: anthropicWarmRequests, Send: func(ctx context.Context) (core.Usage, error) {
 			sent := time.Now()
 			usage, err := p.client.warmPrompt(ctx, *params, repeat)
 			if err == nil && usage.PromptCacheHit() {
