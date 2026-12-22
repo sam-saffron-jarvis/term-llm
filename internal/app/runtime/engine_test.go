@@ -14,7 +14,6 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 )
 
 func TestDefaultToolRegistryExaMCPSearchKeepsDefaultJinaReader(t *testing.T) {
@@ -302,12 +301,27 @@ classify:
 	})
 }
 
-func TestNewEngineAppliesPromptCacheWarming(t *testing.T) {
-	off := false
-	if !NewEngine(mockprovider.NewMockProvider("mock"), &config.Config{}).PromptWarming() {
-		t.Error("warming is off by default")
+// anthropic and anthropic-plan have the same type and display name.
+func TestNewEngineAppliesPromptCacheKeepalive(t *testing.T) {
+	cfg := &config.Config{
+		PromptCacheKeepalive: &config.PromptCacheKeepalive{Enabled: new(true), MaxRequests: 5},
+		Providers: map[string]config.ProviderConfig{
+			"anthropic":      {Type: config.ProviderTypeAnthropic, ResolvedAPIKey: "test-key"},
+			"anthropic-plan": {Type: config.ProviderTypeAnthropic, ResolvedAPIKey: "test-key", PromptCacheKeepalive: &config.PromptCacheKeepalive{Enabled: new(false)}},
+		},
 	}
-	if NewEngine(mockprovider.NewMockProvider("mock"), &config.Config{PromptCacheWarming: &off}).PromptWarming() {
-		t.Error("prompt_cache_warming: false is ignored")
+	for name, want := range map[string]bool{"anthropic": true, "anthropic-plan": false} {
+		provider, err := llm.NewProviderByName(cfg, name, "claude-opus-5-6")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyed, ok := provider.(core.ConfiguredProvider)
+		if !ok {
+			t.Fatalf("%s: %T doesn't know its key", name, provider)
+		}
+		got := NewEngine(provider, cfg).CacheKeepalive()(keyed.ConfiguredProviderKey())
+		if got.Enabled == nil || *got.Enabled != want || got.MaxRequests != 5 {
+			t.Errorf("%s (key %q): settings = %+v, want enabled = %v", name, keyed.ConfiguredProviderKey(), got, want)
+		}
 	}
 }

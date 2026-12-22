@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
@@ -32,7 +33,7 @@ func TestCacheWarmingShowsInLiveStatsWithoutBeingStoredTwice(t *testing.T) {
 	m.stats = ui.NewSessionStats()
 	m.store = noUsageStore{m.store, t}
 	m.sess = &session.Session{ID: "chat", CachedInputTokens: 100}
-	_, _ = m.Update(streamEventMsg{event: ui.CacheWarmEvent("warm-model", core.Usage{InputTokens: 10, OutputTokens: 16, CachedInputTokens: 9000})})
+	_, _ = m.Update(streamEventMsg{event: ui.CacheKeepaliveEvent("warm-model", core.Usage{InputTokens: 10, OutputTokens: 16, CachedInputTokens: 9000})})
 
 	if m.stats.InputTokens != 10 || m.stats.OutputTokens != 16 || m.stats.CachedInputTokens != 9000 || m.stats.LLMCallCount != 0 {
 		t.Errorf("stats = %+v", m.stats)
@@ -40,7 +41,7 @@ func TestCacheWarmingShowsInLiveStatsWithoutBeingStoredTwice(t *testing.T) {
 	if m.sess.InputTokens != 10 || m.sess.CachedInputTokens != 9100 || m.sess.LLMTurns != 0 {
 		t.Errorf("session = %+v", m.sess)
 	}
-	if calls, _ := m.stats.UsageCalls(); len(calls) != 1 || calls[0].Model != "warm-model" || calls[0].Kind() != "cache_warm" {
+	if calls, _ := m.stats.UsageCalls(); len(calls) != 1 || calls[0].Model != "warm-model" || calls[0].Kind() != "cache_keepalive" {
 		t.Errorf("calls = %+v", calls)
 	}
 }
@@ -146,7 +147,7 @@ func testReturningToARun(t *testing.T, rebuild bool) {
 		eng := engine.NewEngine(provider, nil)
 		eng.RegisterTool(slowTool{})
 		eng.SetSessionRecords(session.EngineRecords(store))
-		eng.SetPromptWarming(true)
+		eng.SetCacheKeepalive(func(string) cachewarm.Settings { return cachewarm.Settings{Enabled: new(true)} })
 		first := open()
 		first.streaming = true
 		first.mainRunViewComplete = true

@@ -681,7 +681,7 @@ func TestStreamAdapterEmitsAudioInArtifactOrder(t *testing.T) {
 // Warming runs beside the turn, so a retry must not take its usage back.
 func TestStreamAdapterReportsCacheWarmingApartFromTheAttempt(t *testing.T) {
 	stream := &testStream{events: []core.Event{
-		{Type: core.EventCacheWarm, Model: "warm-model", Use: &core.Usage{InputTokens: 10, CachedInputTokens: 9000}},
+		{Type: core.EventCacheKeepalive, Model: "warm-model", Use: &core.Usage{InputTokens: 10, CachedInputTokens: 9000}},
 		{Type: core.EventAttemptDiscard},
 	}}
 	adapter := NewStreamAdapter(10)
@@ -689,7 +689,7 @@ func TestStreamAdapterReportsCacheWarmingApartFromTheAttempt(t *testing.T) {
 	var warmed []StreamEvent
 	for event := range adapter.Events() {
 		switch event.Type {
-		case StreamEventCacheWarm:
+		case StreamEventCacheKeepalive:
 			warmed = append(warmed, event)
 		case StreamEventUsage:
 			t.Errorf("reported as a call: %+v", event)

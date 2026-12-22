@@ -37,5 +37,5 @@ func (r engineRecords) RecordPromptWarm(ctx context.Context, sessionID, model st
 	if err := r.store.UpdateMetrics(ctx, sessionID, 0, 0, u.InputTokens, u.OutputTokens, u.CachedInputTokens, u.CacheWriteTokens); err != nil {
 		return err
 	}
-	return r.store.RecordModelUsage(ctx, sessionID, NewModelUsage(model, ModelUsageCacheWarm, u, 0, 0))
+	return r.store.RecordModelUsage(ctx, sessionID, NewModelUsage(model, ModelUsageCacheKeepalive, u, 0, 0))
 }

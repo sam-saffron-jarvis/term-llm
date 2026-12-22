@@ -30,34 +30,3 @@ func (c *Config) PromptCacheMode() string {
 	}
 	return strings.ToLower(strings.TrimSpace(c.PromptCache))
 }
-
-// PromptCacheWarmingEnabled reports whether the prompt is kept cached while the
-// agent waits for its own tools. Only an explicit false turns it off.
-func (c *Config) PromptCacheWarmingEnabled() bool {
-	return c == nil || c.PromptCacheWarming == nil || *c.PromptCacheWarming
-}
-
-// cacheWarmingForSave returns only an opt-out, since on is the default. It keeps
-// an existing one when setup saves a fresh Config.
-func cacheWarmingForSave(cfg *Config) (*bool, error) {
-	setting := cfg.PromptCacheWarming
-	if setting == nil {
-		path, err := FindConfigFile()
-		if err != nil {
-			return nil, err
-		}
-		file, err := readFileSettings(path)
-		if err != nil {
-			return nil, err
-		}
-		var existing Config
-		if err := decodeSettings(file.mergedSettings(), &existing, path); err != nil {
-			return nil, err
-		}
-		setting = existing.PromptCacheWarming
-	}
-	if setting == nil || *setting {
-		return nil, nil
-	}
-	return setting, nil
-}

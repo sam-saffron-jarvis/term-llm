@@ -274,7 +274,7 @@ func TestNamedChatGPTCompanionIsScopedToItsInferenceRoot(t *testing.T) {
 	}
 }
 
-// Cache warming relies on the profile of the exact operation, which bindings
+// Cache keepalive relies on the profile of the exact operation, which bindings
 // for other uses of the same route must not hide.
 func TestProxyInferenceOperationsKeepTheirProfile(t *testing.T) {
 	payload := proxyDiscoveryPayload{Providers: []proxyDiscoveredProvider{

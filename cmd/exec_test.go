@@ -86,7 +86,7 @@ func TestExecRunSinkEndsToolTiming(t *testing.T) {
 }
 
 // Guardian reviews report from tool goroutines while the engine's events, such
-// as cache warming, arrive on the stream's.
+// as cache keepalive, arrive on the stream's.
 func TestExecRunSinkSerializesGuardianAndStreamUsage(t *testing.T) {
 	const each = 200
 	stats := ui.NewSessionStats()
@@ -100,7 +100,7 @@ func TestExecRunSinkSerializesGuardianAndStreamUsage(t *testing.T) {
 		})
 	}
 	for range each {
-		sink.Event(core.Event{Type: core.EventCacheWarm, Model: "warm-model", Use: &core.Usage{InputTokens: 1}})
+		sink.Event(core.Event{Type: core.EventCacheKeepalive, Model: "warm-model", Use: &core.Usage{InputTokens: 1}})
 		sink.Event(core.Event{Type: core.EventUsage, Use: &core.Usage{InputTokens: 1}})
 	}
 	wg.Wait()

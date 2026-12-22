@@ -478,9 +478,9 @@ func (s *execRunSink) Event(event core.Event) {
 		return
 	}
 
-	if event.Type == core.EventCacheWarm && event.Use != nil {
+	if event.Type == core.EventCacheKeepalive && event.Use != nil {
 		if s.stats != nil {
-			s.stats.AddCacheWarmUsageForModel(event.Model, *event.Use)
+			s.stats.AddCacheKeepaliveUsageForModel(event.Model, *event.Use)
 		}
 		return
 	}

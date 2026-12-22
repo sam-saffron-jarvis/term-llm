@@ -89,7 +89,7 @@ export type LiveToolCallResult =
 export type SessionMetrics = WebSessionMetrics;
 export interface StatsModel extends SessionMetrics {
   model: string;
-  /** Why the model was billed: main, guardian, compaction, side_question, handover, subagent, cache_warm. */
+  /** Why the model was billed: main, guardian, compaction, side_question, handover, subagent, cache_keepalive. */
   kinds?: string[];
   running?: boolean;
   active_ms?: number;

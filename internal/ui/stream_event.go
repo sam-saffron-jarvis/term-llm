@@ -32,7 +32,7 @@ const (
 	StreamEventFilesystemObservation // Detected non-attributed filesystem effect
 	StreamEventOutputClaimDiagnostic // Shell claim/tracking diagnostic
 	StreamEventGuardian              // Guardian review correlated with a tool call
-	StreamEventCacheWarm             // Usage of a prompt cache warming request
+	StreamEventCacheKeepalive        // Usage of a prompt cache keepalive request
 )
 
 // StreamEvent represents a unified event from the LLM stream.
@@ -43,7 +43,7 @@ type StreamEvent struct {
 	// Text content (for StreamEventText)
 	Text string
 
-	// Model of a StreamEventCacheWarm
+	// Model of a StreamEventCacheKeepalive
 	Model string
 
 	// Model switch metadata (for StreamEventModelSwitch)
@@ -184,10 +184,10 @@ func UsageEvent(u core.Usage) StreamEvent {
 	}
 }
 
-// CacheWarmEvent reports a prompt cache warming request, which is no model call.
-func CacheWarmEvent(model string, u core.Usage) StreamEvent {
+// CacheKeepaliveEvent reports a prompt cache keepalive request, which is no model call.
+func CacheKeepaliveEvent(model string, u core.Usage) StreamEvent {
 	event := UsageEvent(u)
-	event.Type, event.Model = StreamEventCacheWarm, model
+	event.Type, event.Model = StreamEventCacheKeepalive, model
 	return event
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/openaiapi"
@@ -64,9 +65,14 @@ data: {"type":"response.incomplete","response":{"id":"resp_warm","incomplete_det
 
 `
 
-// runWarmed has the engine wait for one slow tool. warm answers everything
-// between the first turn and the last one.
 func runWarmed(t *testing.T, provider core.Provider, client **http.Client, toolTime time.Duration, warm respondFunc) (requests []wireRequest, usage core.Usage) {
+	t.Helper()
+	return runSlowTool(t, cachewarm.Settings{Enabled: new(true)}, provider, client, toolTime, warm)
+}
+
+// runSlowTool has the engine wait for one slow tool. warm answers everything
+// between the first turn and the last one.
+func runSlowTool(t *testing.T, settings cachewarm.Settings, provider core.Provider, client **http.Client, toolTime time.Duration, warm respondFunc) (requests []wireRequest, usage core.Usage) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		begin := time.Now()
@@ -99,7 +105,7 @@ func runWarmed(t *testing.T, provider core.Provider, client **http.Client, toolT
 		tool := &slowTool{Duration: toolTime}
 		eng := engine.NewEngine(provider, nil)
 		eng.RegisterTool(tool)
-		eng.SetPromptWarming(true)
+		eng.SetCacheKeepalive(func(string) cachewarm.Settings { return settings })
 		selections := 0
 		ctx := core.WithModelSelectionObserver(t.Context(), "chat", func(context.Context, core.ModelSelection) { selections++ })
 		stream, err := eng.Stream(ctx, core.Request{
@@ -176,6 +182,41 @@ func TestChatGPTWarmsWithCappedRequests(t *testing.T) {
 			}
 			if usage.OutputTokens != 25 || usage.CachedInputTokens != 6500 {
 				t.Errorf("turn usage includes the warming requests: %+v", usage)
+			}
+		})
+	}
+}
+
+// These requests cost more than a cache read, so the user has to ask for them.
+func TestKeepaliveIsOptIn(t *testing.T) {
+	openAI := func(baseURL string) core.Provider {
+		return &OpenAIProvider{apiKey: "test-key", model: "gpt-5.6-sol", endpoint: openaiapi.Endpoint{BaseURL: baseURL}}
+	}
+	chatGPT := func() core.Provider { return NewChatGPTProviderWithCreds(testCredentials(), "gpt-6-luna-low") }
+	on := new(true)
+	for name, tc := range map[string]struct {
+		provider core.Provider
+		client   **http.Client
+		settings cachewarm.Settings
+		want     []time.Duration
+	}{
+		"OpenAI by default":       {openAI(openaiapi.DefaultBaseURL), &defaultHTTPClient, cachewarm.Settings{}, nil},
+		"ChatGPT by default":      {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{}, nil},
+		"ChatGPT, only tuned":     {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{Interval: time.Hour, MaxRequests: 5}, nil},
+		"ChatGPT, custom":         {chatGPT(), &chatGPTHTTPClient, cachewarm.Settings{Enabled: on, Interval: time.Hour, MaxRequests: 2}, []time.Duration{time.Hour, 2 * time.Hour}},
+		"custom endpoint, forced": {openAI("https://gateway.example/v1"), &defaultHTTPClient, cachewarm.Settings{Enabled: on}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests, _ := runSlowTool(t, tc.settings, tc.provider, tc.client, 100*time.Hour, func(int) (int, string, string) {
+				return http.StatusOK, "text/event-stream", cappedResponse
+			})
+			if len(requests) != 2+len(tc.want) {
+				t.Fatalf("sent %d requests, want 2 turns and %d keepalives", len(requests), len(tc.want))
+			}
+			for i, at := range tc.want {
+				if requests[i+1].at != at {
+					t.Errorf("keepalive %d sent at %v, want %v", i+1, requests[i+1].at, at)
+				}
 			}
 		})
 	}

@@ -10,13 +10,13 @@ import (
 type Kind string
 
 const (
-	Main         Kind = "main"
-	Guardian     Kind = "guardian"
-	Compaction   Kind = "compaction"
-	SideQuestion Kind = "side_question"
-	Handover     Kind = "handover"
-	Subagent     Kind = "subagent"
-	CacheWarm    Kind = "cache_warm"
+	Main           Kind = "main"
+	Guardian       Kind = "guardian"
+	Compaction     Kind = "compaction"
+	SideQuestion   Kind = "side_question"
+	Handover       Kind = "handover"
+	Subagent       Kind = "subagent"
+	CacheKeepalive Kind = "cache_keepalive"
 )
 
 // UnknownModel labels rows recorded before the billing model was resolved.

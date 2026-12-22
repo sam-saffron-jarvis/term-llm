@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 // A warming request that read everything from the cache has neither uncached
 // input nor output, and still costs something.
 func TestFullyCachedWarmingIsLoggedAndLoaded(t *testing.T) {
-	Record("anthropic", "claude-opus-5-6", CacheWarm, core.Usage{CachedInputTokens: 6000})
+	Record("anthropic", "claude-opus-5-6", CacheKeepalive, core.Usage{CachedInputTokens: 6000})
 	files, err := filepath.Glob(filepath.Join(os.Getenv("XDG_DATA_HOME"), "term-llm", "usage", "*.jsonl"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("log files = %v, %v", files, err)
@@ -33,7 +33,7 @@ func TestFullyCachedWarmingIsLoggedAndLoaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(line), `"purpose":"cache_warm"`) {
+	if !strings.Contains(string(line), `"purpose":"cache_keepalive"`) {
 		t.Errorf("log entry = %s", line)
 	}
 	result := usage.LoadTermLLMUsage()

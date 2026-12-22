@@ -1104,6 +1104,9 @@ func TestSchemaHasNoLeafPrefixCollisions(t *testing.T) {
 		paths = append(paths, "providers.*."+spec.Path)
 	}
 	for i, path := range paths {
+		if path == "prompt_cache_keepalive" || path == "providers.*.prompt_cache_keepalive" {
+			continue // also takes a boolean; its fields have no defaults to clobber
+		}
 		for j, other := range paths {
 			if i == j {
 				continue

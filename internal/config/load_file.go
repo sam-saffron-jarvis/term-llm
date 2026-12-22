@@ -265,7 +265,7 @@ func decodeSettings(settings map[string]any, cfg *Config, path string) error {
 	}
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		WeaklyTypedInput: true,
-		DecodeHook:       mapstructure.ComposeDecodeHookFunc(liveControlPlaneDecodeHook(), providerModelsDecodeHook()),
+		DecodeHook:       mapstructure.ComposeDecodeHookFunc(liveControlPlaneDecodeHook(), providerModelsDecodeHook(), promptCacheKeepaliveDecodeHook()),
 		Result:           cfg,
 	})
 	if err != nil {
@@ -344,6 +344,9 @@ func decodeConfig(file *fileSettings, prepareProxy func(*Config, *fileSettings) 
 	}
 	if _, err := ParsePromptCache(cfg.PromptCacheMode()); err != nil {
 		return nil, fmt.Errorf("invalid prompt_cache: %w", err)
+	}
+	if err := cfg.validateClaudeKeepalive(); err != nil {
+		return nil, err
 	}
 	if err := cfg.ValidateLifecycle(); err != nil {
 		return nil, err

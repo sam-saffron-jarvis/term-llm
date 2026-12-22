@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 )
@@ -30,14 +31,14 @@ func TestReplaceEnginePreservesStallGuard(t *testing.T) {
 	}
 }
 
-func TestReplaceEngineKeepsPromptWarming(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		old := engine.NewEngine(mockprovider.NewMockProvider("old"), nil)
-		old.SetPromptWarming(enabled)
-		m := &Model{engine: old}
-		m.replaceEngine(engine.NewEngine(mockprovider.NewMockProvider("new"), nil))
-		if m.engine.PromptWarming() != enabled {
-			t.Errorf("replacement engine: warming = %v, want %v", !enabled, enabled)
-		}
+func TestReplaceEngineKeepsCacheKeepalive(t *testing.T) {
+	old := engine.NewEngine(mockprovider.NewMockProvider("old"), nil)
+	old.SetCacheKeepalive(func(provider string) cachewarm.Settings {
+		return cachewarm.Settings{MaxRequests: len(provider)}
+	})
+	m := &Model{engine: old}
+	m.replaceEngine(engine.NewEngine(mockprovider.NewMockProvider("newer"), nil))
+	if policy := m.engine.CacheKeepalive(); policy == nil || policy("newer").MaxRequests != 5 {
+		t.Error("the replacement engine lost the settings for its provider")
 	}
 }

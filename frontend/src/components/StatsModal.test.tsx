@@ -146,7 +146,7 @@ describe('web stats', () => {
           input_tokens: 5720,
           cached_input_tokens: 35795091,
           model: 'opus',
-          kinds: ['main', 'subagent', 'cache_warm'],
+          kinds: ['main', 'subagent', 'cache_keepalive'],
         },
       ],
       sections: [],
@@ -154,7 +154,9 @@ describe('web stats', () => {
     await screen.findByText('Recorded history');
     const models = screen.getByRole('region', { name: 'Model usage' });
     expect(
-      within(models).getByRole('rowheader', { name: /opus\s*\(session, delegated, cache warm\)/ }),
+      within(models).getByRole('rowheader', {
+        name: /opus\s*\(session, delegated, cache keepalive\)/,
+      }),
     ).toBeTruthy();
     const cacheRead = within(models).getByText('35.8M');
     expect(cacheRead.getAttribute('title')).toBe('35,795,091');

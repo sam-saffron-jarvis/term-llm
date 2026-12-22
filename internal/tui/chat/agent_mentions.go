@@ -40,7 +40,7 @@ func (m *Model) CurrentAgentMentionEngine() *engine.Engine {
 
 func (m *Model) replaceEngine(engine *engine.Engine) {
 	engine.SetStallGuard(m.engine.StallGuard())
-	engine.SetPromptWarming(m.engine.PromptWarming())
+	engine.SetCacheKeepalive(m.engine.CacheKeepalive())
 	engine.SetCodeModeCellIDReserver(session.CodeCellIDReserver(m.store))
 	engine.SetSessionRecords(session.EngineRecords(m.store))
 	m.engine = engine

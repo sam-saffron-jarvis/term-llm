@@ -13,7 +13,11 @@ const MinPromptWarmTokens = 2048
 type PromptWarm struct {
 	Model    string        // wire model
 	Started  time.Time     // when the request was sent; the cache lifetime runs from here
-	Interval time.Duration // how long after a request the next one is due
+	Interval time.Duration // how long after a request the next one is due by default
+	// MaxInterval is the longest interval that can still find the cache, or 0
+	// if the provider doesn't promise when it expires.
+	MaxInterval time.Duration
+	DefaultOn   bool // send even if the user hasn't asked for it
 	// Send makes exactly one attempt. It must not refresh credentials, follow
 	// redirects or change conversation state. Usage can accompany an error.
 	Send func(context.Context) (Usage, error)
@@ -43,7 +47,7 @@ func (u Usage) PromptCacheHit() bool {
 }
 
 // PromptWarmRecorder is implemented by a SessionRecordStore that accounts for
-// warming requests apart from the session's own turns.
+// keepalive requests apart from the session's own turns.
 type PromptWarmRecorder interface {
 	RecordPromptWarm(ctx context.Context, sessionID, model string, usage Usage) error
 }

@@ -29,7 +29,7 @@ func TestPromptWarmUsageIsRecordedApartFromTurns(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows = %+v, %v", rows, err)
 	}
-	if row := rows[0]; row.Kind != ModelUsageCacheWarm || row.InputTokens != 20 || row.CachedInputTokens != 12_000 || row.CacheWriteTokens != 10 || row.LLMTurns != 0 {
+	if row := rows[0]; row.Kind != ModelUsageCacheKeepalive || row.InputTokens != 20 || row.CachedInputTokens != 12_000 || row.CacheWriteTokens != 10 || row.LLMTurns != 0 {
 		t.Errorf("row = %+v", row)
 	}
 	sess, err := store.Get(t.Context(), "chat")

@@ -13,9 +13,12 @@ import (
 	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
-// anthropicWarmInterval leaves 30 seconds of the default five-minute lifetime,
-// which runs from the start of the last request that used the cache.
-const anthropicWarmInterval = 270 * time.Second
+// The default five-minute lifetime runs from the start of the last request that
+// used the cache. A request may go out up to 15 seconds late.
+const (
+	anthropicWarmInterval    = 270 * time.Second
+	anthropicMaxWarmInterval = 285 * time.Second
+)
 
 // offerPromptWarm lets the host repeat this request's prompt with max_tokens 0,
 // which refreshes the cache without generating anything. The API rejects that
@@ -33,7 +36,7 @@ func (p *AnthropicProvider) offerPromptWarm(ctx context.Context, params *anthrop
 		if usage == nil || usage.PromptTokens() < core.MinPromptWarmTokens || usage.CachedInputTokens+usage.CacheWriteTokens == 0 {
 			return
 		}
-		capture(core.PromptWarm{Model: params.Model, Started: started, Interval: anthropicWarmInterval, Send: func(ctx context.Context) (core.Usage, error) {
+		capture(core.PromptWarm{Model: params.Model, Started: started, Interval: anthropicWarmInterval, MaxInterval: anthropicMaxWarmInterval, DefaultOn: true, Send: func(ctx context.Context) (core.Usage, error) {
 			sent := time.Now()
 			usage, err := p.client.warmPrompt(ctx, *params, repeat)
 			if err == nil && usage.PromptCacheHit() {

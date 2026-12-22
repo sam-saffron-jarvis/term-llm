@@ -72,7 +72,10 @@ The index below follows the canonical config schema. A dash means no default or 
 | `credentials_dir` | string | `""` | Native ChatGPT/Grok/Copilot OAuth directory; TERM_LLM_CREDENTIALS_DIR overrides; empty uses the config directory |
 | `provider_discovery` | string | `auto` | — |
 | `auto_compact` | boolean | `true` | — |
-| `prompt_cache_warming` | boolean | `true` | Try to keep prompts cached during slow tools |
+| `prompt_cache_keepalive` | boolean | — | Sets `enabled` |
+| `prompt_cache_keepalive.enabled` | boolean | — | During slow tools; default: Claude only |
+| `prompt_cache_keepalive.interval` | string | — | 30s–24h |
+| `prompt_cache_keepalive.max_requests` | integer | — | 1–24 |
 | `prompt_cache` | string | `auto` | Default Claude prompt cache lifetime: auto, 5m, or 1h |
 | `memory.secrets.disable` | list of string | `[]` | Built-in memory secret detector names to disable; all disables every built-in |
 | `memory.secrets.patterns` | list of string | — | Additional RE2 secret patterns; matched spans are redacted |

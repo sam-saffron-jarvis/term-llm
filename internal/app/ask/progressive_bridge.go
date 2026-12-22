@@ -236,10 +236,10 @@ func (b *ProgressiveBridge) HandleEvent(event core.Event) error {
 			}
 			return b.send(ui.UsageEvent(*event.Use))
 		}
-	case core.EventCacheWarm:
+	case core.EventCacheKeepalive:
 		if event.Use != nil {
-			b.stats.AddCacheWarmUsageForModel(event.Model, *event.Use)
-			return b.send(ui.CacheWarmEvent(event.Model, *event.Use))
+			b.stats.AddCacheKeepaliveUsageForModel(event.Model, *event.Use)
+			return b.send(ui.CacheKeepaliveEvent(event.Model, *event.Use))
 		}
 	case core.EventPhase:
 		if event.Text != "" {

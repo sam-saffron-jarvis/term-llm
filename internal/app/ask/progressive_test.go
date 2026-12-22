@@ -105,10 +105,10 @@ func TestAskProgressiveBridge_StopUnblocksProducerAfterConsumerWriteError(t *tes
 
 func TestAskProgressiveBridgeAccountsCacheWarming(t *testing.T) {
 	bridge := NewProgressiveBridge(2)
-	if err := bridge.HandleEvent(core.Event{Type: core.EventCacheWarm, Model: "warm-model", Use: &core.Usage{InputTokens: 10, CachedInputTokens: 9000}}); err != nil {
+	if err := bridge.HandleEvent(core.Event{Type: core.EventCacheKeepalive, Model: "warm-model", Use: &core.Usage{InputTokens: 10, CachedInputTokens: 9000}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-bridge.Events(); got.Type != ui.StreamEventCacheWarm || got.Model != "warm-model" || got.CachedTokens != 9000 {
+	if got := <-bridge.Events(); got.Type != ui.StreamEventCacheKeepalive || got.Model != "warm-model" || got.CachedTokens != 9000 {
 		t.Errorf("event = %+v", got)
 	}
 	if stats := bridge.Stats(); stats.CachedInputTokens != 9000 || stats.LLMCallCount != 0 {

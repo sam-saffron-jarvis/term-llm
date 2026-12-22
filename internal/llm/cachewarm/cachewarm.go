@@ -2,6 +2,7 @@
 package cachewarm
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"time"
@@ -17,14 +18,21 @@ import (
 // shortly before its cache would expire. Nothing is sent once the tools return,
 // while a person is being asked something, or after the first cache miss.
 const (
-	// maxRequests bounds the cost of one tool batch.
-	maxRequests = 3
+	// defaultMaxRequests bounds the cost of one tool batch.
+	defaultMaxRequests = 3
 	// maxLate leaves room before the cache expires. A later request, such as
 	// after the machine slept, would pay to write the cache again.
 	maxLate        = 15 * time.Second
 	requestTimeout = 30 * time.Second
 	recordTimeout  = 5 * time.Second
 )
+
+// Settings are the user's choices. A zero field leaves it to the provider.
+type Settings struct {
+	Enabled     *bool
+	Interval    time.Duration
+	MaxRequests int // of one tool batch
+}
 
 // Host is what a Turn reports to.
 type Host struct {
@@ -36,6 +44,7 @@ type Host struct {
 
 // Turn warms the prompt of one provider turn. A nil Turn does nothing.
 type Turn struct {
+	settings         Settings
 	host             Host
 	sessionID, model string
 
@@ -46,11 +55,11 @@ type Turn struct {
 }
 
 // NewTurn returns nil if req must not be warmed.
-func NewTurn(enabled bool, req *core.Request, host Host) *Turn {
-	if !enabled || req.Ephemeral || req.Persistent != nil {
+func NewTurn(settings Settings, req *core.Request, host Host) *Turn {
+	if (settings.Enabled != nil && !*settings.Enabled) || req.Ephemeral || req.Persistent != nil {
 		return nil
 	}
-	return &Turn{host: host, sessionID: req.SessionID}
+	return &Turn{settings: settings, host: host, sessionID: req.SessionID}
 }
 
 // Capture returns the context for the turn's provider request.
@@ -76,9 +85,21 @@ func (t *Turn) Start(ctx context.Context, model string, anotherTurn bool) (toolC
 	warm := t.warm
 	t.warm = nil
 	t.mu.Unlock()
+	if warm == nil || (t.settings.Enabled == nil && !warm.DefaultOn) {
+		return ctx, func() {}
+	}
+	if t.settings.Interval > 0 {
+		warm.Interval = t.settings.Interval
+	}
+	if warm.MaxInterval > 0 && warm.Interval > warm.MaxInterval {
+		// The cache would be gone, and shortening the interval would cost more
+		// than the user agreed to.
+		runtimeoutput.Debug("prompt cache keepalive skipped: the interval is too long for this cache", "model", warm.Model, "interval", warm.Interval, "max_interval", warm.MaxInterval)
+		return ctx, func() {}
+	}
 	// A long response can use up the interval. Warming at once would also reach
 	// fast tools and questions, which aren't waits yet.
-	if warm == nil || !time.Now().Round(0).Before(warm.Started.Round(0).Add(warm.Interval)) {
+	if !time.Now().Round(0).Before(warm.Started.Round(0).Add(warm.Interval)) {
 		return ctx, func() {}
 	}
 	if t.model = model; model == "" {
@@ -126,7 +147,7 @@ func (t *Turn) send(ctx context.Context, warm core.PromptWarm) (usage core.Usage
 
 func (t *Turn) run(ctx context.Context, warm core.PromptWarm) {
 	started := warm.Started
-	for request := 1; request <= maxRequests; request++ {
+	for request := 1; request <= cmp.Or(t.settings.MaxRequests, defaultMaxRequests); request++ {
 		// Wall-clock time also counts while the machine sleeps.
 		due := started.Round(0).Add(warm.Interval)
 		timer := time.NewTimer(time.Until(due))
@@ -163,10 +184,10 @@ func (t *Turn) record(ctx context.Context, wireModel string, request int, usage 
 	case !usage.PromptCacheHit():
 		result = "miss"
 	}
-	runtimeoutput.Debug("prompt cache warming", "result", result, "session_id", t.sessionID, "model", wireModel, "request", request,
+	runtimeoutput.Debug("prompt cache keepalive", "result", result, "session_id", t.sessionID, "model", wireModel, "request", request,
 		"input_tokens", usage.InputTokens, "cached_input_tokens", usage.CachedInputTokens, "cache_write_tokens", usage.CacheWriteTokens, "output_tokens", usage.OutputTokens)
 	if logger, ok := t.host.Debug.(interface{ LogDiagnostic(string, map[string]any) }); ok {
-		logger.LogDiagnostic("prompt_cache_warm", map[string]any{
+		logger.LogDiagnostic("prompt_cache_keepalive", map[string]any{
 			"result": result, "session_id": t.sessionID, "model": wireModel, "request": request,
 			"input_tokens": usage.InputTokens, "cached_input_tokens": usage.CachedInputTokens, "cache_write_tokens": usage.CacheWriteTokens, "output_tokens": usage.OutputTokens,
 		})
@@ -174,7 +195,7 @@ func (t *Turn) record(ctx context.Context, wireModel string, request int, usage 
 	if usage.BillableCountersZero() {
 		return
 	}
-	usagelog.Record(t.host.Provider, t.model, usagelog.CacheWarm, usage)
+	usagelog.Record(t.host.Provider, t.model, usagelog.CacheKeepalive, usage)
 	if t.host.Report != nil {
 		t.host.Report(t.model, usage)
 	}
@@ -182,7 +203,7 @@ func (t *Turn) record(ctx context.Context, wireModel string, request int, usage 
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 		defer cancel()
 		if err := recorder.RecordPromptWarm(ctx, t.sessionID, t.model, usage); err != nil {
-			runtimeoutput.Debug("record prompt cache warming failed", "session_id", t.sessionID, "error", err)
+			runtimeoutput.Debug("record prompt cache keepalive failed", "session_id", t.sessionID, "error", err)
 		}
 	}
 }

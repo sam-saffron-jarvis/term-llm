@@ -526,10 +526,10 @@ func modelStatsCost(calls []ui.UsageCall, fallbackModel string) (string, bool, b
 func modelStatsKinds(kinds map[string]bool) string {
 	labels := map[string]string{
 		"main": "session", "guardian": "guardian", "compaction": "compaction",
-		"side_question": "side question", "handover": "handover", "subagent": "delegated", "cache_warm": "cache warming",
+		"side_question": "side question", "handover": "handover", "subagent": "delegated", "cache_keepalive": "cache keepalive",
 	}
 	var present []string
-	for _, kind := range []string{"main", "guardian", "compaction", "side_question", "handover", "subagent", "cache_warm"} {
+	for _, kind := range []string{"main", "guardian", "compaction", "side_question", "handover", "subagent", "cache_keepalive"} {
 		if kinds[kind] {
 			present = append(present, labels[kind])
 		}

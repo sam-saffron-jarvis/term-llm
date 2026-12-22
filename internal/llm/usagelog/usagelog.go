@@ -10,8 +10,8 @@ import (
 	"github.com/term-llm/term-llm/internal/usage"
 )
 
-// CacheWarm is the purpose of requests that only kept a prompt cache alive.
-const CacheWarm = "cache_warm"
+// CacheKeepalive is the purpose of requests that only kept a prompt cache alive.
+const CacheKeepalive = "cache_keepalive"
 
 // Record logs usage. purpose is empty for a model's ordinary work.
 func Record(providerName, model, purpose string, u core.Usage) {

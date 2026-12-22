@@ -163,7 +163,9 @@ func (e *Engine) hasPendingStallGuardSteering() bool {
 	return len(e.pendingSteering) > 0 || e.steeringTransition != nil
 }
 
-func stallGuardProviderKey(provider core.Provider) string {
+// configuredProviderKey returns the providers.<name> key, or the display name of
+// a provider that wasn't built from the config.
+func configuredProviderKey(provider core.Provider) string {
 	if configured, ok := provider.(core.ConfiguredProvider); ok {
 		if key := configured.ConfiguredProviderKey(); key != "" {
 			return key
@@ -181,7 +183,7 @@ func (e *Engine) reviewStallStop(c *engineTurnCompletion, req *core.Request, rep
 		c.ctx.Err() != nil || e.hasPendingStallGuardSteering() {
 		return 0
 	}
-	provider := stallGuardProviderKey(e.provider)
+	provider := configuredProviderKey(e.provider)
 	policy := s.options.Policy(provider, req.Model)
 	if policy.MaxNudges <= s.NudgesUsed {
 		return 0

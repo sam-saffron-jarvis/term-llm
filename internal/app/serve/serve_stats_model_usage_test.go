@@ -603,11 +603,11 @@ func TestDurableModelStatsLabelCacheWarming(t *testing.T) {
 	out := &serveStatsResponse{}
 	entries := []session.ModelUsage{
 		{Model: "opus", Kind: session.ModelUsageMain, InputTokens: 10, CachedInputTokens: 6000, LLMTurns: 1},
-		{Model: "opus", Kind: session.ModelUsageCacheWarm, CachedInputTokens: 6000},
+		{Model: "opus", Kind: session.ModelUsageCacheKeepalive, CachedInputTokens: 6000},
 	}
 	appendDurableModelStats(out, entries, webSessionMetrics{InputTokens: 10, CachedInputTokens: 12000})
 	row := modelUsageStatsRow(t, out.Models, "opus")
-	if row.CachedInputTokens != 12000 || row.LLMTurns != 1 || !slices.Equal(row.Kinds, []string{"main", "cache_warm"}) || out.Unattributed != nil {
+	if row.CachedInputTokens != 12000 || row.LLMTurns != 1 || !slices.Equal(row.Kinds, []string{"main", "cache_keepalive"}) || out.Unattributed != nil {
 		t.Errorf("row = %+v, unattributed = %+v", row, out.Unattributed)
 	}
 }

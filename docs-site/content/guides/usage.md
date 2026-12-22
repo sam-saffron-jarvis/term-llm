@@ -380,7 +380,7 @@ Event types, in typical order:
 | `text.delta` | `text`, one chunk of streamed response |
 | `tool.started` | `call_id`, `name`, `info`, `args` (raw JSON or `null`) |
 | `tool.completed` | `call_id`, `name`, `info`, `success` |
-| `usage`, `cache_warm` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
+| `usage`, `cache_keepalive` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
 | `phase` | `phase` |
 | `retry` | `attempt`, `max`, `wait_seconds` |
 | `image` | `path` |

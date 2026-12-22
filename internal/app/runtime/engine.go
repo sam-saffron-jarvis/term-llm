@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/classify/backends"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
@@ -69,7 +70,8 @@ func NewReadURLToolForConfig(cfg *config.Config) *llm.ReadURLTool {
 func NewEngine(provider core.Provider, cfg *config.Config) *engine.Engine {
 	e := engine.NewEngine(provider, DefaultToolRegistry(cfg))
 	e.SetMaxToolOutputChars(cfg.Tools.MaxToolOutputChars)
-	e.SetPromptWarming(cfg.PromptCacheWarmingEnabled())
+	keepalive := cfg.PromptCacheKeepalivePolicy()
+	e.SetCacheKeepalive(func(provider string) cachewarm.Settings { return cachewarm.Settings(keepalive(provider)) })
 	if cfg.StallGuardEnabled() {
 		options := engine.StallGuardOptions{Policy: func(provider, model string) engine.StallGuardPolicy {
 			// Built-in effort variants (kimi-…-high) use the base model's entry

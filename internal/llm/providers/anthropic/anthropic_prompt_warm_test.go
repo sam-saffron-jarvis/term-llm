@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/proxyclient"
@@ -69,6 +70,7 @@ type warmRun struct {
 	choice         core.ToolChoice
 	status         int
 	warm           string
+	keepalive      cachewarm.Settings
 
 	requests []warmRequest
 	used     []time.Duration
@@ -116,7 +118,7 @@ func (w *warmRun) run(t *testing.T) {
 		eng := engine.NewEngine(&AnthropicProvider{client: client, model: w.model, thinkingBudget: w.thinking}, nil)
 		tool := warmTool{10 * time.Minute}
 		eng.RegisterTool(tool)
-		eng.SetPromptWarming(true)
+		eng.SetCacheKeepalive(func(string) cachewarm.Settings { return w.keepalive })
 		ctx := core.WithPromptCacheLifetime(t.Context(), "chat", func(context.Context) bool { return w.extended }, func(_ context.Context, at time.Time) {
 			w.used = append(w.used, at.Sub(begin))
 		})
@@ -171,6 +173,27 @@ func TestPromptWarmingRepeatsTheRequestWithoutOutput(t *testing.T) {
 	}
 }
 
+func TestPromptKeepaliveSettings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		settings cachewarm.Settings
+		want     int
+	}{
+		"defaults":      {cachewarm.Settings{}, 2},
+		"off":           {cachewarm.Settings{Enabled: new(false)}, 0},
+		"frequent":      {cachewarm.Settings{Interval: time.Minute, MaxRequests: 8}, 8},
+		"longest":       {cachewarm.Settings{Interval: 285 * time.Second}, 2},
+		"cache expired": {cachewarm.Settings{Enabled: new(true), Interval: 286 * time.Second}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &warmRun{keepalive: tc.settings}
+			w.run(t)
+			if got := len(w.requests) - 2; got != tc.want {
+				t.Errorf("sent %d keepalives, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPromptWarmingMakesOneAttempt(t *testing.T) {
 	for name, w := range map[string]*warmRun{
 		"rejected":     {status: http.StatusBadRequest},
@@ -203,6 +226,7 @@ func TestPromptWarmingSkipsUnsuitableRequests(t *testing.T) {
 		"web search":      {search: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			w.keepalive.Enabled = new(true) // can't force these
 			w.run(t)
 			if len(w.requests) != 2 {
 				t.Fatalf("requests = %+v", w.requests)

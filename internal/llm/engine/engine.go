@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"sort"
@@ -121,7 +122,7 @@ type Engine struct {
 	// indirectVision routes user image parts through textual path references so
 	// text-only models can call view_image instead of receiving image bytes.
 	indirectVision atomic.Bool
-	promptWarming  atomic.Bool // keep prompts cached during slow tools
+	cacheKeepalive func(providerKey string) cachewarm.Settings // guarded by callbackMu
 
 	// allowedTools filters which tools can be executed. A nil map means no
 	// filter; a non-nil empty map is an explicit filter allowing no tools.
@@ -406,11 +407,20 @@ func (e *Engine) IndirectVision() bool {
 	return e.indirectVision.Load()
 }
 
-// SetPromptWarming keeps the prompt of a turn cached while its tools run.
-func (e *Engine) SetPromptWarming(enabled bool) { e.promptWarming.Store(enabled) }
+// SetCacheKeepalive lets prompts stay cached while tools run, with the settings
+// for the provider's config key. Without a policy no such request is made.
+func (e *Engine) SetCacheKeepalive(policy func(providerKey string) cachewarm.Settings) {
+	e.callbackMu.Lock()
+	defer e.callbackMu.Unlock()
+	e.cacheKeepalive = policy
+}
 
-// PromptWarming reports whether SetPromptWarming is on.
-func (e *Engine) PromptWarming() bool { return e.promptWarming.Load() }
+// CacheKeepalive returns the current policy, for example when replacing an engine.
+func (e *Engine) CacheKeepalive() func(providerKey string) cachewarm.Settings {
+	e.callbackMu.RLock()
+	defer e.callbackMu.RUnlock()
+	return e.cacheKeepalive
+}
 
 // RegisterTool adds a tool to the engine's registry. It reports a provenance
 // conflict instead of silently replacing a tool owned by another origin.

@@ -15,7 +15,7 @@ type LogEntry struct {
 	SessionID           string    `json:"session_id,omitempty"`
 	Model               string    `json:"model"`
 	Provider            string    `json:"provider"`
-	Purpose             string    `json:"purpose,omitempty"` // Set for auxiliary requests such as cache_warm
+	Purpose             string    `json:"purpose,omitempty"` // Set for auxiliary requests such as cache_keepalive
 	InputTokens         int       `json:"input_tokens"`
 	OutputTokens        int       `json:"output_tokens"`
 	CacheWriteTokens    int       `json:"cache_write_tokens,omitempty"`

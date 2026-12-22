@@ -28,7 +28,7 @@ type UsageCall struct {
 	SideQuestion       bool
 	Guardian           bool
 	Subagent           bool
-	CacheWarm          bool // only kept a prompt cached; not a model call of the session
+	CacheKeepalive     bool // only kept a prompt cached; not a model call of the session
 }
 
 // Kind names why the request was billed. The values deliberately match the
@@ -47,8 +47,8 @@ func (c UsageCall) Kind() string {
 		return "guardian"
 	case c.Subagent:
 		return "subagent"
-	case c.CacheWarm:
-		return "cache_warm"
+	case c.CacheKeepalive:
+		return "cache_keepalive"
 	default:
 		return "main"
 	}
@@ -300,7 +300,7 @@ func (s *SessionStats) DiscardUsage(input, output, cached, cacheWrite, calls int
 		// rollback of that attempt must never consume them. Handover belongs
 		// here too: it is real spend that outlives the attempt it ran beside.
 		call := s.usageCalls[i]
-		if call.Compaction || call.SideQuestion || call.Guardian || call.Subagent || call.Handover || call.CacheWarm {
+		if call.Compaction || call.SideQuestion || call.Guardian || call.Subagent || call.Handover || call.CacheKeepalive {
 			continue
 		}
 		s.usageCalls = append(s.usageCalls[:i], s.usageCalls[i+1:]...)
@@ -315,7 +315,7 @@ func (s *SessionStats) rebuildPerCallHints() {
 	s.lastInputTokens, s.lastOutputTokens, s.peakInputTokens = 0, 0, 0
 	s.hasPerCallUsage = false
 	for _, call := range s.usageCalls {
-		if call.SideQuestion || call.Guardian || call.Subagent || call.Handover || call.CacheWarm {
+		if call.SideQuestion || call.Guardian || call.Subagent || call.Handover || call.CacheKeepalive {
 			continue
 		}
 		total := call.InputTokens + call.CachedInputTokens + call.OutputTokens
@@ -459,10 +459,10 @@ func (s SessionStats) Render() string {
 	var firstTTFT time.Duration
 	var generated int
 	var generationTime time.Duration
-	warmed := 0
+	keepalives := 0
 	for _, call := range s.usageCalls {
-		if call.CacheWarm {
-			warmed++
+		if call.CacheKeepalive {
+			keepalives++
 		}
 		if !call.ObservedOutput {
 			continue
@@ -493,8 +493,8 @@ func (s SessionStats) Render() string {
 	if s.LLMCallCount > 0 {
 		activity = append(activity, fmt.Sprintf("%d %s", s.LLMCallCount, plural(s.LLMCallCount, "call", "calls")))
 	}
-	if warmed > 0 {
-		activity = append(activity, fmt.Sprintf("%d cache %s", warmed, plural(warmed, "warming", "warmings")))
+	if keepalives > 0 {
+		activity = append(activity, fmt.Sprintf("%d cache %s", keepalives, plural(keepalives, "keepalive", "keepalives")))
 	}
 	if len(activity) > 0 {
 		parts = append(parts, strings.Join(activity, ", "))
@@ -535,9 +535,9 @@ func (s *SessionStats) AddSubagentUsageForModel(model string, u core.Usage) {
 	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), InputTokens: input, OutputTokens: output, CachedInputTokens: cached, CacheWriteTokens: cacheWrite, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests, Subagent: true})
 }
 
-// AddCacheWarmUsageForModel adds the tokens and cost of keeping a prompt cached.
+// AddCacheKeepaliveUsageForModel adds the tokens and cost of keeping a prompt cached.
 // It counts no call and leaves context size and timing alone.
-func (s *SessionStats) AddCacheWarmUsageForModel(model string, u core.Usage) {
+func (s *SessionStats) AddCacheKeepaliveUsageForModel(model string, u core.Usage) {
 	if s == nil || u.BillableCountersZero() {
 		return
 	}
@@ -545,5 +545,5 @@ func (s *SessionStats) AddCacheWarmUsageForModel(model string, u core.Usage) {
 	s.OutputTokens += u.OutputTokens
 	s.CachedInputTokens += u.CachedInputTokens
 	s.CacheWriteTokens += u.CacheWriteTokens
-	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, CacheWarm: true})
+	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, CacheKeepalive: true})
 }

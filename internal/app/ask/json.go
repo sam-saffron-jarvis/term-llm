@@ -209,10 +209,10 @@ func emitStreamEvent(e *JSONEmitter, ev ui.StreamEvent) error {
 			"cache_write_tokens":  u.CacheWriteTokens,
 		})
 
-	case ui.StreamEventUsage, ui.StreamEventCacheWarm:
+	case ui.StreamEventUsage, ui.StreamEventCacheKeepalive:
 		name := "usage"
-		if ev.Type == ui.StreamEventCacheWarm {
-			name = "cache_warm"
+		if ev.Type == ui.StreamEventCacheKeepalive {
+			name = "cache_keepalive"
 		}
 		return e.emit(name, map[string]any{
 			"input_tokens":        ev.InputTokens,

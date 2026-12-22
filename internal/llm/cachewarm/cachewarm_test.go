@@ -38,25 +38,28 @@ func (d *fakeDebug) LogDiagnostic(name string, fields map[string]any) {
 
 // batch runs one tool batch in fake time.
 type batch struct {
-	t       *testing.T
-	turn    *Turn
-	records fakeRecords
-	debug   fakeDebug
-	begin   time.Time
-	sent    []time.Duration // when each request went out
-	respond func(ctx context.Context, request int) (core.Usage, error)
-	final   bool
+	t        *testing.T
+	settings Settings
+	optIn    bool // the provider leaves it to the user
+	max      time.Duration
+	turn     *Turn
+	records  fakeRecords
+	debug    fakeDebug
+	begin    time.Time
+	sent     []time.Duration // when each request went out
+	respond  func(ctx context.Context, request int) (core.Usage, error)
+	final    bool
 }
 
 func (b *batch) run(tool func(ctx context.Context)) {
 	b.t.Helper()
 	synctest.Test(b.t, func(t *testing.T) {
 		if b.turn == nil {
-			b.turn = NewTurn(true, &core.Request{SessionID: "chat", Model: "before the switch"}, Host{Provider: "test", Records: &b.records, Debug: &b.debug})
+			b.turn = NewTurn(b.settings, &core.Request{SessionID: "chat", Model: "before the switch"}, Host{Provider: "test", Records: &b.records, Debug: &b.debug})
 		}
 		b.begin = time.Now()
 		if capture := core.PromptWarmCapture(b.turn.Capture(t.Context())); capture != nil {
-			capture(core.PromptWarm{Model: "wire", Started: b.begin, Interval: interval, Send: func(ctx context.Context) (core.Usage, error) {
+			capture(core.PromptWarm{Model: "wire", Started: b.begin, Interval: interval, MaxInterval: b.max, DefaultOn: !b.optIn, Send: func(ctx context.Context) (core.Usage, error) {
 				b.sent = append(b.sent, time.Since(b.begin))
 				if b.respond == nil {
 					return hit, nil
@@ -106,6 +109,42 @@ func TestWarmsAtMostThreeTimesWhileToolsRun(t *testing.T) {
 					t.Errorf("recorded %+v", entry)
 				}
 			}
+		})
+	}
+}
+
+// However long a tool runs, the number of requests is bounded.
+func TestSettings(t *testing.T) {
+	const day = 24 * time.Hour
+	on, off := new(true), new(false)
+	every := func(interval time.Duration, n int) (sent []time.Duration) {
+		for i := range n {
+			sent = append(sent, time.Duration(i+1)*interval)
+		}
+		return sent
+	}
+	for name, tc := range map[string]struct {
+		settings Settings
+		optIn    bool
+		max      time.Duration
+		want     []time.Duration
+	}{
+		"provider defaults":         {Settings{}, false, 0, every(interval, 3)},
+		"one request":               {Settings{MaxRequests: 1}, false, 0, every(interval, 1)},
+		"more than the default":     {Settings{MaxRequests: 24}, false, 0, every(interval, 24)},
+		"interval":                  {Settings{Interval: time.Minute}, false, 285 * time.Second, every(time.Minute, 3)},
+		"interval and requests":     {Settings{Interval: day, MaxRequests: 4}, false, 0, every(day, 4)},
+		"longest useful interval":   {Settings{Interval: 285 * time.Second}, false, 285 * time.Second, every(285*time.Second, 3)},
+		"interval outlasts cache":   {Settings{Enabled: on, Interval: 286 * time.Second}, false, 285 * time.Second, nil},
+		"off":                       {Settings{Enabled: off, Interval: time.Minute, MaxRequests: 5}, false, 0, nil},
+		"off by default":            {Settings{}, true, 0, nil},
+		"tuning doesn't turn it on": {Settings{Interval: time.Minute, MaxRequests: 5}, true, 0, nil},
+		"opted in":                  {Settings{Enabled: on}, true, 0, every(interval, 3)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := &batch{t: t, settings: tc.settings, optIn: tc.optIn, max: tc.max}
+			b.run(sleep(100 * time.Hour))
+			b.wantSent(tc.want...)
 		})
 	}
 }
@@ -180,8 +219,8 @@ func TestSkipsABatchThatStartsWhenWarmingIsDue(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			sent := 0
-			turn := NewTurn(true, &core.Request{}, Host{})
-			core.PromptWarmCapture(turn.Capture(t.Context()))(core.PromptWarm{Started: time.Now().Add(-elapsed), Interval: interval, Send: func(context.Context) (core.Usage, error) {
+			turn := NewTurn(Settings{}, &core.Request{}, Host{})
+			core.PromptWarmCapture(turn.Capture(t.Context()))(core.PromptWarm{Started: time.Now().Add(-elapsed), Interval: interval, DefaultOn: true, Send: func(context.Context) (core.Usage, error) {
 				sent++
 				return core.Usage{}, nil
 			}})
@@ -199,10 +238,10 @@ func TestReportsUsageOfTheModelTheTurnRanOn(t *testing.T) {
 	for selected, want := range map[string]string{"selected": "selected", "": "wire"} {
 		synctest.Test(t, func(t *testing.T) {
 			var reported []recorded
-			turn := NewTurn(true, &core.Request{Model: "before the switch"}, Host{Report: func(model string, usage core.Usage) {
+			turn := NewTurn(Settings{}, &core.Request{Model: "before the switch"}, Host{Report: func(model string, usage core.Usage) {
 				reported = append(reported, recorded{"", model, usage})
 			}})
-			core.PromptWarmCapture(turn.Capture(t.Context()))(core.PromptWarm{Model: "wire", Started: time.Now(), Interval: interval, Send: func(context.Context) (core.Usage, error) {
+			core.PromptWarmCapture(turn.Capture(t.Context()))(core.PromptWarm{Model: "wire", Started: time.Now(), Interval: interval, DefaultOn: true, Send: func(context.Context) (core.Usage, error) {
 				return hit, nil
 			}})
 			_, stop := turn.Start(t.Context(), selected, true)
@@ -255,8 +294,8 @@ func TestDoesNotWarmWhileAPersonIsAsked(t *testing.T) {
 	t.Run("by a sub-agent", func(t *testing.T) {
 		b := &batch{t: t}
 		b.run(func(ctx context.Context) {
-			child := NewTurn(true, &core.Request{}, Host{})
-			core.PromptWarmCapture(child.Capture(ctx))(core.PromptWarm{Started: time.Now(), Interval: interval, Send: func(context.Context) (core.Usage, error) {
+			child := NewTurn(Settings{}, &core.Request{}, Host{})
+			core.PromptWarmCapture(child.Capture(ctx))(core.PromptWarm{Started: time.Now(), Interval: interval, DefaultOn: true, Send: func(context.Context) (core.Usage, error) {
 				t.Error("the sub-agent warmed its prompt")
 				return hit, nil
 			}})
@@ -276,9 +315,9 @@ func TestOnlyWarmsForAnotherTurn(t *testing.T) {
 
 func TestTurnIsOptional(t *testing.T) {
 	for name, turn := range map[string]*Turn{
-		"disabled":   NewTurn(false, &core.Request{}, Host{}),
-		"ephemeral":  NewTurn(true, &core.Request{Ephemeral: true}, Host{}),
-		"persistent": NewTurn(true, &core.Request{Persistent: &core.PersistentTurn{}}, Host{}),
+		"disabled":   NewTurn(Settings{Enabled: new(false)}, &core.Request{}, Host{}),
+		"ephemeral":  NewTurn(Settings{}, &core.Request{Ephemeral: true}, Host{}),
+		"persistent": NewTurn(Settings{}, &core.Request{Persistent: &core.PersistentTurn{}}, Host{}),
 	} {
 		if turn != nil {
 			t.Errorf("%s request would be warmed", name)

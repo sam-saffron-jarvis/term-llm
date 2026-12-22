@@ -137,6 +137,7 @@ type ProviderConfig struct {
 	FileUpload                *FileUploadConfig     `mapstructure:"file_upload"`                 // Optional upload/native-file support overrides
 	VisionVia                 string                `mapstructure:"vision_via"`                  // Optional provider:model route for indirect image understanding
 	StallGuard                *StallGuardOverride   `mapstructure:"stall_guard"`                 // Opt-in stall recovery; see stall_guard.go
+	PromptCacheKeepalive      *PromptCacheKeepalive `mapstructure:"prompt_cache_keepalive"`      // Overrides fields of the global setting
 
 	UseNativeSearch *bool `mapstructure:"use_native_search"` // Search behavior: nil means auto (use native if available)
 
@@ -238,8 +239,8 @@ type Config struct {
 	AutoCompact     bool                      `mapstructure:"auto_compact"`
 	PromptCache     string                    `mapstructure:"prompt_cache"`
 
-	// PromptCacheWarming is on unless set to false; see PromptCacheWarmingEnabled.
-	PromptCacheWarming *bool `mapstructure:"prompt_cache_warming"`
+	// PromptCacheKeepalive applies to every provider; providers.<name> can override it.
+	PromptCacheKeepalive *PromptCacheKeepalive `mapstructure:"prompt_cache_keepalive"`
 
 	Serve         ServeConfig         `mapstructure:"serve"`
 	Web           WebConfig           `mapstructure:"web"`
