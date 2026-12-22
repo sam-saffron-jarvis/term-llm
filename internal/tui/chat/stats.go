@@ -332,11 +332,16 @@ func (m *Model) recordGuardianUsage(ctx context.Context, model string, u core.Us
 		}
 	}
 	if m.sess != nil {
-		m.sess.InputTokens += u.InputTokens
-		m.sess.OutputTokens += u.OutputTokens
-		m.sess.CachedInputTokens += u.CachedInputTokens
-		m.sess.CacheWriteTokens += u.CacheWriteTokens
+		addSessionTokens(m.sess, u)
 	}
+}
+
+// addSessionTokens keeps the totals in memory in step with the stored ones.
+func addSessionTokens(sess *session.Session, u core.Usage) {
+	sess.InputTokens += u.InputTokens
+	sess.OutputTokens += u.OutputTokens
+	sess.CachedInputTokens += u.CachedInputTokens
+	sess.CacheWriteTokens += u.CacheWriteTokens
 }
 
 func (m *Model) recordHandoverUsage(ctx context.Context, sessionID, model string, u core.Usage) {
@@ -353,10 +358,7 @@ func (m *Model) recordHandoverUsage(ctx context.Context, sessionID, model string
 		}
 	}
 	if m.sess != nil && (sessionID == "" || m.sess.ID == sessionID) {
-		m.sess.InputTokens += u.InputTokens
-		m.sess.OutputTokens += u.OutputTokens
-		m.sess.CachedInputTokens += u.CachedInputTokens
-		m.sess.CacheWriteTokens += u.CacheWriteTokens
+		addSessionTokens(m.sess, u)
 	}
 }
 
@@ -372,10 +374,7 @@ func (m *Model) recordPathNoteUsage(ctx context.Context, sessionID string, u cor
 		}
 	}
 	if m.sess != nil && (sessionID == "" || m.sess.ID == sessionID) {
-		m.sess.InputTokens += u.InputTokens
-		m.sess.OutputTokens += u.OutputTokens
-		m.sess.CachedInputTokens += u.CachedInputTokens
-		m.sess.CacheWriteTokens += u.CacheWriteTokens
+		addSessionTokens(m.sess, u)
 	}
 }
 
@@ -390,10 +389,7 @@ func (m *Model) recordCompactionUsage(ctx context.Context, sessionID, model stri
 		}
 	}
 	if !u.BillableCountersZero() && m.sess != nil && (sessionID == "" || m.sess.ID == sessionID) {
-		m.sess.InputTokens += u.InputTokens
-		m.sess.OutputTokens += u.OutputTokens
-		m.sess.CachedInputTokens += u.CachedInputTokens
-		m.sess.CacheWriteTokens += u.CacheWriteTokens
+		addSessionTokens(m.sess, u)
 	}
 }
 
@@ -530,10 +526,10 @@ func modelStatsCost(calls []ui.UsageCall, fallbackModel string) (string, bool, b
 func modelStatsKinds(kinds map[string]bool) string {
 	labels := map[string]string{
 		"main": "session", "guardian": "guardian", "compaction": "compaction",
-		"side_question": "side question", "handover": "handover", "subagent": "delegated",
+		"side_question": "side question", "handover": "handover", "subagent": "delegated", "cache_warm": "cache warming",
 	}
 	var present []string
-	for _, kind := range []string{"main", "guardian", "compaction", "side_question", "handover", "subagent"} {
+	for _, kind := range []string{"main", "guardian", "compaction", "side_question", "handover", "subagent", "cache_warm"} {
 		if kinds[kind] {
 			present = append(present, labels[kind])
 		}
@@ -711,10 +707,7 @@ func (m *Model) recordSubagentUsage(ctx context.Context, model string, u core.Us
 		}
 	}
 	if m.sess != nil {
-		m.sess.InputTokens += u.InputTokens
-		m.sess.OutputTokens += u.OutputTokens
-		m.sess.CachedInputTokens += u.CachedInputTokens
-		m.sess.CacheWriteTokens += u.CacheWriteTokens
+		addSessionTokens(m.sess, u)
 	}
 }
 

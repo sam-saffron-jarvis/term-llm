@@ -121,6 +121,7 @@ type Engine struct {
 	// indirectVision routes user image parts through textual path references so
 	// text-only models can call view_image instead of receiving image bytes.
 	indirectVision atomic.Bool
+	promptWarming  atomic.Bool // keep prompts cached during slow tools
 
 	// allowedTools filters which tools can be executed. A nil map means no
 	// filter; a non-nil empty map is an explicit filter allowing no tools.
@@ -404,6 +405,12 @@ func (e *Engine) IndirectVision() bool {
 	}
 	return e.indirectVision.Load()
 }
+
+// SetPromptWarming keeps the prompt of a turn cached while its tools run.
+func (e *Engine) SetPromptWarming(enabled bool) { e.promptWarming.Store(enabled) }
+
+// PromptWarming reports whether SetPromptWarming is on.
+func (e *Engine) PromptWarming() bool { return e.promptWarming.Load() }
 
 // RegisterTool adds a tool to the engine's registry. It reports a provenance
 // conflict instead of silently replacing a tool owned by another origin.

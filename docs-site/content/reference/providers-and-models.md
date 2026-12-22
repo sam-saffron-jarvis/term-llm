@@ -1064,29 +1064,34 @@ The direct Anthropic adapter takes model IDs, context and output limits, effort 
 
 `-thinking` uses adaptive thinking when the catalog reports it, which covers Claude 4.6 and newer; Claude 4.5 and older use a token budget. Effort suffixes (`-low`, `-medium`, `-high`, `-xhigh`, `-max`) are accepted only where the catalog lists them. For example, Sonnet 4.6 and Opus 4.6 have no `-xhigh`, Opus 4.5 stops at `-high`, and Haiku 4.5 and Sonnet 4.5 have none.
 
-On Claude models that tie thinking to the conversation (Opus, Sonnet and Haiku 5.5 and newer, Fable 5.1 and newer), changing tools mid-conversation keeps earlier thinking and the prompt cache: term-llm leaves the original tool list in place and sends additions and removals as messages. Reasoning effort works the same way, so switching level doesn't rewrite the cache. A level changed while Claude is working through tool calls applies from your next message. All of this applies to Anthropic's own API, not Bedrock or custom gateways, where a tool change drops earlier thinking and an effort change rewrites the cache.
+On Claude models that tie thinking to the conversation (Opus, Sonnet and Haiku 5.5 and newer, Fable 5.1 and newer), changing tools or reasoning effort mid-conversation keeps earlier thinking and the prompt cache. Effort changed during tool calls applies from your next message. On Bedrock or custom gateways, a tool change drops earlier thinking and an effort change rewrites the cache.
 
 If Claude's safety system refuses a request, term-llm reports an error with the category and reason the API gives.
 
 #### Prompt cache lifetime
 
-Claude's prompt cache lasts 5 minutes by default. `/cache` shows or changes that for one terminal or web chat:
+Claude's prompt cache lasts 5 minutes by default. In terminal and web chats, `/cache` shows the setting and `/cache 5m` or `/cache 1h` pins it. `/cache auto`, the default, moves to 1 hour after the first pause over 5 minutes.
 
-| Setting | Behavior |
-|---|---|
-| `/cache auto` | Start at 5 minutes, then use 1 hour after the first pause longer than 5 minutes. This is the default. |
-| `/cache 5m` | Always 5 minutes. |
-| `/cache 1h` | Always 1 hour. Useful when you expect to come back to a chat later. |
+Writing a 1-hour cache costs 2x the normal input price, not 1.25x; reads cost the same. Switching a warm cache to 1 hour rewrites the conversation; `/cache` estimates the tokens. Switching back rewrites nothing.
 
-Writing to a 1-hour cache costs 2x the normal input price, compared with 1.25x for 5 minutes. Reading from either costs the same. Switching to 1 hour while the cache is still warm rewrites the whole conversation at the higher price; `/cache` tells you roughly how many tokens that is. Switching back to 5 minutes rewrites nothing.
-
-The setting is saved with the chat, copied to its forks, and applies from the next request. To change the default for chats that haven't set their own:
+Chats and their forks keep the setting, which applies from the next request. To set the default:
 
 ```yaml
 prompt_cache: 1h # auto, 5m, or 1h
 ```
 
-This applies only to Claude on Anthropic's own API, not Bedrock, custom gateways or `claude-bin`. Subagents, `ask`, jobs, Telegram and background helpers always use 5 minutes. Linked devices can't change it. term-llm never sends requests just to keep a cache alive.
+This needs Anthropic's own API, not Bedrock, custom gateways or `claude-bin`. Subagents, `ask`, jobs, Telegram and helpers always use 5 minutes. Linked devices can't change it.
+
+#### Prompt cache warming
+
+While tools run, term-llm tries to keep prompts cached by repeating them after:
+
+- 4½ minutes: Claude with a 5-minute cache; older OpenAI API and ChatGPT models.
+- 27 minutes: GPT-5.6 and later; best effort on ChatGPT.
+
+Claude, and GPT-5.6 and later directly on the OpenAI API, are asked for no output. Others can use up to 16 discarded output tokens, including reasoning. Repeats don't run tools or searches.
+
+Hits cost a cache read; misses can cost a write. Each wait gets at most three requests, stopping at a miss or error. An active `wait_agent` is warmed whatever its sub-agent does. Warming skips direct questions and approvals, prompts under 2,048 tokens, custom gateways, ChatGPT's native tool discovery, and Claude turns with web search, a thinking budget or a forced tool. Set `prompt_cache_warming: false` to disable.
 
 ### AWS Bedrock
 

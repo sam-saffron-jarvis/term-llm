@@ -69,7 +69,7 @@ func loadTermLLMFile(path string) ([]UsageEntry, []error) {
 		}
 
 		// Skip entries with no usage data
-		if entry.InputTokens == 0 && entry.OutputTokens == 0 {
+		if entry.InputTokens == 0 && entry.OutputTokens == 0 && entry.CacheReadTokens == 0 && entry.CacheWriteTokens == 0 {
 			continue
 		}
 

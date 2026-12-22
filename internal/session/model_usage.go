@@ -23,6 +23,7 @@ const (
 	ModelUsageSideQuestion = modelusagedb.SideQuestion
 	ModelUsageHandover     = modelusagedb.Handover
 	ModelUsageSubagent     = modelusagedb.Subagent
+	ModelUsageCacheWarm    = modelusagedb.CacheWarm
 
 	// UnknownUsageModel labels rows recorded before the billing model was resolved.
 	UnknownUsageModel = modelusagedb.UnknownModel

@@ -28,14 +28,11 @@ term-llm usage --json                    # Emit structured JSON
 
 ## Local usage
 
-Local history and estimated cost reporting are available for:
+Local history and costs, estimated from token counts and list prices, cover term-llm and Claude Code. Date, breakdown, and external-usage filters apply here.
 
-- term-llm
-- Claude Code
+For Claude's native web search, term-llm adds Anthropic's $10 fee per 1,000 searches. Older searches and Claude Code records don't include it.
 
-Date, breakdown, and external-usage filters apply to these local records.
-
-Costs are estimates from token counts and list prices. For Claude's native web search, term-llm adds Anthropic's fee of $10 per 1,000 searches: the API reports how many searches ran, but not what they cost. Searches from before this was tracked aren't included. Claude Code records don't include the fee.
+[Prompt cache warming](/reference/providers-and-models/#prompt-cache-warming) is included. Session stats and logs in `~/.local/share/term-llm/usage/` list it separately.
 
 ## OpenRouter account usage
 

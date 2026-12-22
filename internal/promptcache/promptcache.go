@@ -50,6 +50,10 @@ func Bind(ctx context.Context, store session.Store, sessionID, defaultMode strin
 			return false
 		}
 		return active(effectiveMode(state, defaultMode), state) == config.PromptCacheLong
+	}, func(ctx context.Context, at time.Time) {
+		if err := settings.RecordUse(ctx, sessionID, at); err != nil {
+			runtimeoutput.Debug("record prompt cache use failed", "session_id", sessionID, "error", err)
+		}
 	})
 }
 

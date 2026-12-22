@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 )
 
 func TestDefaultToolRegistryExaMCPSearchKeepsDefaultJinaReader(t *testing.T) {
@@ -299,4 +300,14 @@ classify:
 			t.Fatalf("explicit stall_guard.provider policy = %+v, want DeterministicOnly=false", p)
 		}
 	})
+}
+
+func TestNewEngineAppliesPromptCacheWarming(t *testing.T) {
+	off := false
+	if !NewEngine(mockprovider.NewMockProvider("mock"), &config.Config{}).PromptWarming() {
+		t.Error("warming is off by default")
+	}
+	if NewEngine(mockprovider.NewMockProvider("mock"), &config.Config{PromptCacheWarming: &off}).PromptWarming() {
+		t.Error("prompt_cache_warming: false is ignored")
+	}
 }

@@ -16,6 +16,7 @@ const (
 	SideQuestion Kind = "side_question"
 	Handover     Kind = "handover"
 	Subagent     Kind = "subagent"
+	CacheWarm    Kind = "cache_warm"
 )
 
 // UnknownModel labels rows recorded before the billing model was resolved.

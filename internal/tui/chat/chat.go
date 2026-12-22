@@ -476,6 +476,7 @@ type Model struct {
 	mainRunID             string
 	mainRunSubscription   uint64
 	mainRunLastSeq        uint64
+	mainRunSeededSeq      uint64 // events up to here are in the totals the session was loaded with
 	mainRunViewComplete   bool
 	backgroundRunCount    int
 	scriptStatus          ui.ScriptCellsStatus

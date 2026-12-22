@@ -104,6 +104,7 @@ func (t *InitiateHandoverTool) Execute(ctx context.Context, args json.RawMessage
 		return core.TextOutput(formatHandoverResult("error", "handover UI not available")), nil
 	}
 
+	defer core.BeginHumanWait(ctx)()
 	confirmed, err := fn(ctx, agent)
 	if err != nil {
 		return core.TextOutput(formatHandoverResult("error", err.Error())), nil

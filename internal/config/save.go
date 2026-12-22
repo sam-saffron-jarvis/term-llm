@@ -66,6 +66,7 @@ func Save(cfg *Config) error {
 		MCP             *MCPConfig              `yaml:"mcp,omitempty"`
 		DefaultProvider string                  `yaml:"default_provider,omitempty"`
 		CredentialsDir  string                  `yaml:"credentials_dir,omitempty"`
+		CacheWarming    *bool                   `yaml:"prompt_cache_warming,omitempty"`
 		Exec            saveExec                `yaml:"exec"`
 		Image           *saveImage              `yaml:"image,omitempty"`
 		Providers       map[string]saveProvider `yaml:"providers,omitempty"`
@@ -90,6 +91,9 @@ func Save(cfg *Config) error {
 		if err != nil {
 			return fmt.Errorf("preserve credentials_dir: %w", err)
 		}
+	}
+	if saved.CacheWarming, err = cacheWarmingForSave(cfg); err != nil {
+		return fmt.Errorf("preserve prompt_cache_warming: %w", err)
 	}
 	policy := cfg.MCP
 	if len(policy.Servers) == 0 {

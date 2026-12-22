@@ -529,3 +529,31 @@ func TestFormatStatsDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheWarmUsageIsSpendButNoCall(t *testing.T) {
+	stats := NewSessionStats()
+	stats.SetModel("main-model")
+	stats.AddUsage(100, 20, 5, 0)
+	lastInput, lastOutput, peak := stats.lastInputTokens, stats.lastOutputTokens, stats.peakInputTokens
+	requestStart := time.Now().Add(-time.Second)
+	stats.requestStartTime = requestStart
+
+	stats.AddCacheWarmUsageForModel("warm-model", core.Usage{})
+	stats.AddCacheWarmUsageForModel("warm-model", core.Usage{InputTokens: 10, OutputTokens: 16, CachedInputTokens: 9000, CacheWriteTokens: 30, CacheWrite1hTokens: 7})
+
+	if stats.InputTokens != 110 || stats.OutputTokens != 36 || stats.CachedInputTokens != 9005 || stats.CacheWriteTokens != 30 {
+		t.Errorf("totals = %+v", stats)
+	}
+	if stats.LLMCallCount != 1 || stats.lastInputTokens != lastInput || stats.lastOutputTokens != lastOutput || stats.peakInputTokens != peak || stats.requestStartTime != requestStart {
+		t.Errorf("warming changed calls, context or timing: %+v", stats)
+	}
+	if out := stats.Render(); !strings.Contains(out, "1 call, 1 cache warming") {
+		t.Errorf("rendered %q", out)
+	}
+
+	stats.DiscardUsage(100, 20, 5, 0, 1)
+	calls, _ := stats.UsageCalls()
+	if len(calls) != 1 || calls[0].Kind() != "cache_warm" || calls[0].Model != "warm-model" || calls[0].CacheWrite1hTokens != 7 || stats.peakInputTokens != 0 {
+		t.Errorf("after a discarded attempt: calls = %+v, peak = %d", calls, stats.peakInputTokens)
+	}
+}

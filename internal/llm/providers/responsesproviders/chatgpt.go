@@ -300,6 +300,7 @@ func (p *ChatGPTProvider) Stream(ctx context.Context, req Request) (Stream, erro
 			return nil, err
 		}
 		p.responsesClient.UseWebSocket = p.useWebSocket
+		p.responsesClient.PromptWarm = p.promptWarmPolicy
 		if p.useWebSocket {
 			// ChatGPT's HTTP Responses path historically sends full history because
 			// previous_response_id hydration is not supported there. WebSocket mode keeps

@@ -527,7 +527,7 @@ func (a *modelStatsAccumulator) flush(out *serveStatsResponse, pricing modelPric
 		}
 		for _, kind := range []session.ModelUsageKind{
 			session.ModelUsageMain, session.ModelUsageGuardian, session.ModelUsageCompaction,
-			session.ModelUsageSideQuestion, session.ModelUsageHandover, session.ModelUsageSubagent,
+			session.ModelUsageSideQuestion, session.ModelUsageHandover, session.ModelUsageSubagent, session.ModelUsageCacheWarm,
 		} {
 			if a.kinds[model][kind] {
 				row.Kinds = append(row.Kinds, string(kind))

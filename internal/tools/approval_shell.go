@@ -99,7 +99,9 @@ func (m *ApprovalManager) checkShellApprovalWithContext(ctx context.Context, com
 		ToolInfo:    command,
 	}
 
+	answered := core.BeginHumanWait(ctx)
 	outcome, pattern := promptFunc(req)
+	answered()
 	if hasEnv {
 		pattern = "" // environment-bearing grants are exact and session-only
 		if outcome == ProceedAlwaysAndSave {

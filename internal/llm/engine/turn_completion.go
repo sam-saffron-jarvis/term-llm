@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/restart"
@@ -46,6 +47,7 @@ type engineTurnCompletion struct {
 	hasFinalAnswer, replayFollowup, briefToolCall bool
 	recoveredToolWork                             bool
 	recoveryPriorErr, uncommittedPriorErr         error
+	warm                                          *cachewarm.Turn
 }
 
 func (e *Engine) completeTextTurn(c *engineTurnCompletion) (bool, error) {
@@ -336,8 +338,9 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 		reasoningKind,
 	)
 	assistantMsg = attachProviderReplayParts(assistantMsg, providerReplayParts)
+	compacted := false
 	if len(batch.local) > 0 || (req.Persistent == nil && len(assistantMsg.Parts) > 0) {
-		compaction.maybeAfterResponse([]core.Message{assistantMsg})
+		compacted = compaction.maybeAfterResponse([]core.Message{assistantMsg})
 	}
 
 	if len(batch.local) == 0 {
@@ -392,7 +395,10 @@ func (e *Engine) completeAsyncTurn(c *engineTurnCompletion) error {
 	}
 
 	transcriptForApproval := buildApprovalTranscript(req.ApprovalTranscriptPrefix, req.Messages, assistantMsg)
-	toolResults, batchFinish, err := e.executeToolCalls(ctx, registered, req.ParallelToolCalls, send, req.Debug, req.DebugRaw, transcriptForApproval)
+	reusesPrompt := attempt < maxTurns-1 && !batch.clientHandoff && !compaction.softActive && !compacted
+	toolCtx, stopWarming := c.warm.Start(ctx, req.Model, len(registered) > 0 && reusesPrompt)
+	toolResults, batchFinish, err := e.executeToolCalls(toolCtx, registered, req.ParallelToolCalls, send, req.Debug, req.DebugRaw, transcriptForApproval)
+	stopWarming()
 	if err != nil {
 		return err
 	}

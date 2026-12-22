@@ -32,6 +32,7 @@ const (
 	StreamEventFilesystemObservation // Detected non-attributed filesystem effect
 	StreamEventOutputClaimDiagnostic // Shell claim/tracking diagnostic
 	StreamEventGuardian              // Guardian review correlated with a tool call
+	StreamEventCacheWarm             // Usage of a prompt cache warming request
 )
 
 // StreamEvent represents a unified event from the LLM stream.
@@ -41,6 +42,9 @@ type StreamEvent struct {
 
 	// Text content (for StreamEventText)
 	Text string
+
+	// Model of a StreamEventCacheWarm
+	Model string
 
 	// Model switch metadata (for StreamEventModelSwitch)
 	ReasoningEffort string
@@ -177,6 +181,21 @@ func UsageEvent(u core.Usage) StreamEvent {
 		WriteTokens:   u.CacheWriteTokens,
 		Write1hTokens: u.CacheWrite1hTokens,
 		WebSearches:   u.WebSearchRequests,
+	}
+}
+
+// CacheWarmEvent reports a prompt cache warming request, which is no model call.
+func CacheWarmEvent(model string, u core.Usage) StreamEvent {
+	event := UsageEvent(u)
+	event.Type, event.Model = StreamEventCacheWarm, model
+	return event
+}
+
+// TokenUsage returns the token counts of a usage event.
+func (e StreamEvent) TokenUsage() core.Usage {
+	return core.Usage{
+		InputTokens: e.InputTokens, OutputTokens: e.OutputTokens,
+		CachedInputTokens: e.CachedTokens, CacheWriteTokens: e.WriteTokens, CacheWrite1hTokens: e.Write1hTokens,
 	}
 }
 

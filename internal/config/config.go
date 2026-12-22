@@ -237,10 +237,14 @@ type Config struct {
 	AgentsMd        AgentsMdConfig            `mapstructure:"agents_md"`
 	AutoCompact     bool                      `mapstructure:"auto_compact"`
 	PromptCache     string                    `mapstructure:"prompt_cache"`
-	Serve           ServeConfig               `mapstructure:"serve"`
-	Web             WebConfig                 `mapstructure:"web"`
-	FileTracking    FileTrackingConfig        `mapstructure:"file_tracking"`
-	LinkedDevices   LinkedDevicesConfig       `mapstructure:"linked_devices" yaml:"linked_devices,omitempty"`
+
+	// PromptCacheWarming is on unless set to false; see PromptCacheWarmingEnabled.
+	PromptCacheWarming *bool `mapstructure:"prompt_cache_warming"`
+
+	Serve         ServeConfig         `mapstructure:"serve"`
+	Web           WebConfig           `mapstructure:"web"`
+	FileTracking  FileTrackingConfig  `mapstructure:"file_tracking"`
+	LinkedDevices LinkedDevicesConfig `mapstructure:"linked_devices" yaml:"linked_devices,omitempty"`
 
 	// ProviderDiscovery decides which routes enable a text provider:
 	// auto (config, default_provider, env var, local login), env (config

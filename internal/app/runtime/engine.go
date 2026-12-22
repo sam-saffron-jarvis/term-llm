@@ -69,6 +69,7 @@ func NewReadURLToolForConfig(cfg *config.Config) *llm.ReadURLTool {
 func NewEngine(provider core.Provider, cfg *config.Config) *engine.Engine {
 	e := engine.NewEngine(provider, DefaultToolRegistry(cfg))
 	e.SetMaxToolOutputChars(cfg.Tools.MaxToolOutputChars)
+	e.SetPromptWarming(cfg.PromptCacheWarmingEnabled())
 	if cfg.StallGuardEnabled() {
 		options := engine.StallGuardOptions{Policy: func(provider, model string) engine.StallGuardPolicy {
 			// Built-in effort variants (kimi-…-high) use the base model's entry

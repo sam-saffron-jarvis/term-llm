@@ -72,7 +72,8 @@ The index below follows the canonical config schema. A dash means no default or 
 | `credentials_dir` | string | `""` | Native ChatGPT/Grok/Copilot OAuth directory; TERM_LLM_CREDENTIALS_DIR overrides; empty uses the config directory |
 | `provider_discovery` | string | `auto` | — |
 | `auto_compact` | boolean | `true` | — |
-| `prompt_cache` | string | `auto` | Default Claude prompt cache lifetime for chats: auto, 5m, or 1h; /cache changes one chat |
+| `prompt_cache_warming` | boolean | `true` | Try to keep prompts cached during slow tools |
+| `prompt_cache` | string | `auto` | Default Claude prompt cache lifetime: auto, 5m, or 1h |
 | `memory.secrets.disable` | list of string | `[]` | Built-in memory secret detector names to disable; all disables every built-in |
 | `memory.secrets.patterns` | list of string | — | Additional RE2 secret patterns; matched spans are redacted |
 | `memory.exclude_paths` | list of string | `[]` | Fragment path globs excluded from automated memory processing |

@@ -701,7 +701,7 @@ func (m *Model) beginResponse(content, userDisplay string, preSendCmds []tea.Cmd
 	// Manager sequences restart at one for every run. Clear the previous run's
 	// cursor before Start so events published before attachment are replayed.
 	m.mainRunID = ""
-	m.mainRunLastSeq = 0
+	m.mainRunLastSeq, m.mainRunSeededSeq = 0, 0
 	m.mainRunSubscription++
 	m.mainRunReplay = nil
 	m.mainRunLive = nil
@@ -1216,7 +1216,7 @@ func (m *Model) attachMainRun(sessionID string) tea.Cmd {
 	}
 	if reattach {
 		m.mainRunViewComplete = false
-		m.mainRunLastSeq = snapshot.LastSequence
+		m.mainRunLastSeq, m.mainRunSeededSeq = snapshot.LastSequence, snapshot.LastSequence
 		if presentation != nil && presentation.runID == snapshot.RunID {
 			m.tracker = presentation.tracker
 			m.subagentTracker = presentation.subagentTracker
@@ -1292,7 +1292,7 @@ func (m *Model) detachMainRun() {
 func (m *Model) resetMainRunSessionBinding() {
 	m.detachMainRun()
 	m.mainRunID = ""
-	m.mainRunLastSeq = 0
+	m.mainRunLastSeq, m.mainRunSeededSeq = 0, 0
 }
 
 func (m *Model) attachVisibleMainRunUISink() {

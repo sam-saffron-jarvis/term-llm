@@ -147,6 +147,7 @@ func (c *ResponsesClient) Stream(ctx context.Context, req ResponsesRequest, debu
 	}
 	// Neither request dumps nor raw events should contain recording bytes.
 	debugRaw = debugRaw && !audioPresent && req.video == nil
+	defer c.offerPromptWarm(ctx, &openedStream, req, audioPresent, time.Now())
 	defer addResponsesAudioNotice(&openedStream, req)
 	req.preparePersistentReplay()
 	buildFullInput, buildContinuationInput := responsesRequestInputBuilders(req)
@@ -320,6 +321,23 @@ func responsesRequestInputBuilders(req ResponsesRequest) (buildFull, buildContin
 	return buildFullInput, buildContinuationInput
 }
 
+func (c *ResponsesClient) newHTTPRequest(ctx context.Context, body []byte, req ResponsesRequest, auth string) (*http.Request, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if req.Stream {
+		httpReq.Header.Set("Accept", "text/event-stream")
+	}
+	if auth != "" {
+		httpReq.Header.Set("Authorization", auth)
+	}
+	req.setSessionIDHeader(httpReq.Header)
+	c.applyHTTPHeaders(httpReq.Header, req.ExtraHeaders)
+	return httpReq, nil
+}
+
 func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload ResponsesRequest, buildFullInput func() []ResponsesInputItem, responseStateGeneration uint64, debugRaw bool) (Stream, error) {
 	body, err := json.Marshal(httpPayload)
 	if err != nil {
@@ -332,19 +350,14 @@ func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload Re
 		debugRawSection(debugRaw, "Responses API Request", prettyBody.String())
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	// Set headers
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream")
+	auth := ""
 	if c.GetAuthHeader != nil {
-		httpReq.Header.Set("Authorization", c.GetAuthHeader())
+		auth = c.GetAuthHeader()
 	}
-	httpPayload.setSessionIDHeader(httpReq.Header)
-	c.applyHTTPHeaders(httpReq.Header, httpPayload.ExtraHeaders)
+	httpReq, err := c.newHTTPRequest(ctx, body, httpPayload, auth)
+	if err != nil {
+		return nil, err
+	}
 
 	httpClient := c.configuredHTTPClient()
 	resp, err := c.doConfiguredRequest(httpClient, httpReq)

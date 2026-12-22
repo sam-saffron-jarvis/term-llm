@@ -487,7 +487,7 @@ Supported actions are `set`, `edit`, `pause`, `resume`, and `clear`. `GET /ui/v1
 
 ## Claude prompt cache lifetime
 
-`GET /ui/v1/sessions/:id/runtime/cache` returns a chat's `mode` (`auto`, `5m`, or `1h`), the `active` lifetime for its next request (`5m` or `1h`), and a `message` to display. `POST` the same path with `{"mode":"1h"}` to change it. Models without a selectable lifetime and subagent sessions return `409`. See [Prompt cache lifetime](/reference/providers-and-models/#prompt-cache-lifetime) for costs.
+`GET /ui/v1/sessions/:id/runtime/cache` returns a chat's `mode` (`auto`, `5m`, or `1h`), the `active` lifetime for its next request (`5m` or `1h`), and a `message` to display. `POST` `{"mode":"1h"}` to change it. Models without a selectable lifetime and subagent sessions return `409`. See [costs](/reference/providers-and-models/#prompt-cache-lifetime).
 
 ## Steering a running response
 

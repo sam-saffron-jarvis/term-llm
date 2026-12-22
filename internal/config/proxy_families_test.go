@@ -273,3 +273,24 @@ func TestNamedChatGPTCompanionIsScopedToItsInferenceRoot(t *testing.T) {
 		t.Fatal("named provider bound global ChatGPT settings")
 	}
 }
+
+// Cache warming relies on the profile of the exact operation, which bindings
+// for other uses of the same route must not hide.
+func TestProxyInferenceOperationsKeepTheirProfile(t *testing.T) {
+	payload := proxyDiscoveryPayload{Providers: []proxyDiscoveredProvider{
+		familyProvider("anthropic-plan", "inference", familyRoute("plan", "anthropic", "/plan/")),
+		familyProvider("chatgpt", "inference", familyRoute("chatgpt", "chatgpt", "/codex/"), familyRoute("dictation", "chatgpt-backend", "/wham/")),
+	}}
+	cfg, root := loadFamilyProxy(t, payload, "  providers: [anthropic-plan, chatgpt]\n", "")
+	for _, tc := range []struct{ provider, operation, profile, kind string }{
+		{"anthropic-plan", "/v1/messages", "anthropic", ""},
+		{"chatgpt", "/responses", "chatgpt", "chatgpt"},
+	} {
+		base := cfg.Providers[tc.provider].BaseURL
+		b, ok := proxyclient.Lookup(base + tc.operation)
+		if !ok || !strings.HasPrefix(base, root) || !proxyclient.SameRoot(b.Root, base) || b.InferenceProfile != tc.profile ||
+			!b.SamePrincipal(proxyclient.Binding{Kind: tc.kind, Token: familyProxyToken}) {
+			t.Errorf("%s: registered=%v profile=%q kind=%q", tc.provider, ok, b.InferenceProfile, b.Kind)
+		}
+	}
+}

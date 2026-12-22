@@ -312,6 +312,14 @@ func (a *StreamAdapter) ProcessStream(ctx context.Context, stream core.Stream) {
 				}
 			}
 
+		case core.EventCacheWarm:
+			if event.Use != nil {
+				a.updateStats(func(stats *SessionStats) { stats.AddCacheWarmUsageForModel(event.Model, *event.Use) })
+				if !emit(CacheWarmEvent(event.Model, *event.Use)) {
+					return
+				}
+			}
+
 		case core.EventPhase:
 			if event.Text != "" {
 				if !emit(PhaseEvent(event.Text)) {

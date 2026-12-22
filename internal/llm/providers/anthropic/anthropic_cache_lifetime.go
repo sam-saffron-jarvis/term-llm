@@ -9,10 +9,11 @@ import (
 const anthropicCacheOneHour = "1h"
 
 // applyCacheLifetime moves every cache breakpoint to the one-hour lifetime when
-// the host asks for it. Mixing lifetimes would need the longer ones first.
-func (p *AnthropicProvider) applyCacheLifetime(ctx context.Context, params *anthropicMessagesRequest, req core.Request) {
+// the host asks for it, and reports whether it did. Mixing lifetimes would need
+// the longer ones first.
+func (p *AnthropicProvider) applyCacheLifetime(ctx context.Context, params *anthropicMessagesRequest, req core.Request) bool {
 	if !p.usesAnthropicAPI() || !core.UseExtendedPromptCache(ctx, req) {
-		return
+		return false
 	}
 	extend := func(cc *anthropicCacheControl) {
 		if cc != nil {
@@ -37,4 +38,5 @@ func (p *AnthropicProvider) applyCacheLifetime(ctx context.Context, params *anth
 			}
 		}
 	}
+	return true
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/app/runtime/mcpstart"
@@ -368,6 +369,7 @@ type execSuggestionsResult struct {
 }
 
 type execRunSink struct {
+	mu         sync.Mutex // guardian reviews report from tool goroutines, not the stream's
 	progressCh chan<- ui.ProgressUpdate
 	stats      *ui.SessionStats
 	debug      bool
@@ -396,6 +398,8 @@ func (s *execRunSink) PromptWorkspaceApproval(workspace string) (tools.Workspace
 
 func (s *execRunSink) GuardianEvent(event tools.GuardianEvent) {
 	if s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		addGuardianUsage(s.stats, event)
 	}
 }
@@ -404,6 +408,8 @@ func (s *execRunSink) Event(event core.Event) {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	// Handle tool execution events
 	if event.Type == core.EventToolExecStart {
 		if event.ToolName != "" {
@@ -468,6 +474,13 @@ func (s *execRunSink) Event(event core.Event) {
 		}
 		if s.stats != nil {
 			s.stats.SetModel(model)
+		}
+		return
+	}
+
+	if event.Type == core.EventCacheWarm && event.Use != nil {
+		if s.stats != nil {
+			s.stats.AddCacheWarmUsageForModel(event.Model, *event.Use)
 		}
 		return
 	}

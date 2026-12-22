@@ -21,6 +21,15 @@ func (m *Model) handleStreamProgress(msg streamEventMsg, ev ui.StreamEvent, stat
 		m.handleStreamToolEnd(msg, ev, state)
 	case ui.StreamEventUsage:
 		m.handleStreamUsage(msg, ev, state)
+	case ui.StreamEventCacheWarm:
+		// Display only: the engine stores it, so a session loaded later has it.
+		if msg.mainRunSeq > 0 && msg.mainRunSeq <= m.mainRunSeededSeq {
+			return
+		}
+		m.stats.AddCacheWarmUsageForModel(ev.Model, ev.TokenUsage())
+		if m.sess != nil {
+			addSessionTokens(m.sess, ev.TokenUsage())
+		}
 	case ui.StreamEventText:
 		m.handleStreamText(msg, ev, state)
 	case ui.StreamEventGenerationActivity:

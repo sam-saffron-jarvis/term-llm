@@ -29,3 +29,15 @@ func TestReplaceEnginePreservesStallGuard(t *testing.T) {
 		t.Fatal("replacement lost the gate or the policy for the new provider")
 	}
 }
+
+func TestReplaceEngineKeepsPromptWarming(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		old := engine.NewEngine(mockprovider.NewMockProvider("old"), nil)
+		old.SetPromptWarming(enabled)
+		m := &Model{engine: old}
+		m.replaceEngine(engine.NewEngine(mockprovider.NewMockProvider("new"), nil))
+		if m.engine.PromptWarming() != enabled {
+			t.Errorf("replacement engine: warming = %v, want %v", !enabled, enabled)
+		}
+	}
+}

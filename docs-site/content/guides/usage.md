@@ -198,7 +198,7 @@ Set `TERM_LLM_AT_MENTIONS=0` to disable `@` autocomplete and submit-time textual
 
 When web search is enabled, the chat status line shows `web`; when fast service tier is enabled, it shows `fast`.
 
-In the web UI, typing `/` opens an alphabetized command menu. `/compact` manually compresses the active conversation context without adding a user message; `/cache` shows or sets how long [Claude's prompt cache](/reference/providers-and-models/#prompt-cache-lifetime) lasts; `/commit` opens the native Git workflow; `/goal`, `/mcp`, and `/model` open their existing controls; `/new` starts a fresh conversation; and `/side` opens a side question.
+In the web UI, typing `/` opens an alphabetized command menu. `/compact` manually compresses the active conversation context without adding a user message; `/cache` shows or sets [Claude's prompt cache lifetime](/reference/providers-and-models/#prompt-cache-lifetime); `/commit` opens the native Git workflow; `/goal`, `/mcp`, and `/model` open their existing controls; `/new` starts a fresh conversation; and `/side` opens a side question.
 
 The web header shows the conversation's approximate context use next to the model chip: a ring and the share of the model's window, for example `22% · 160k`. Phones drop the window size, and the narrowest screens show only the ring. The meter turns amber from 70% and red at the auto-compaction point (or at 90% where term-llm does not compact). Clicking it shows the token counts, where term-llm compacts automatically, **Compact now**, and **Session stats**. The auto-compaction point appears only when term-llm compacts the conversation itself; providers that manage their own context, such as the CLI-backed ones, compact on their own schedule.
 
@@ -380,7 +380,7 @@ Event types, in typical order:
 | `text.delta` | `text`, one chunk of streamed response |
 | `tool.started` | `call_id`, `name`, `info`, `args` (raw JSON or `null`) |
 | `tool.completed` | `call_id`, `name`, `info`, `success` |
-| `usage` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
+| `usage`, `cache_warm` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
 | `phase` | `phase` |
 | `retry` | `attempt`, `max`, `wait_seconds` |
 | `image` | `path` |

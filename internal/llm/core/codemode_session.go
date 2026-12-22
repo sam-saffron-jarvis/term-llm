@@ -125,6 +125,7 @@ func WithInteractiveApprovalWait(ctx context.Context, begin func() func()) conte
 // WithCodeModeApproval parks shared dispatch permits only during a human prompt.
 func WithCodeModeApproval[T any](ctx context.Context, prompt func() (T, error)) (T, error) {
 	value, err := WithCodeModeWait(ctx, func() (T, error) {
+		defer BeginHumanWait(ctx)()
 		if begin, ok := ctx.Value(interactiveApprovalWaitKey{}).(func() func()); ok {
 			defer begin()()
 		}

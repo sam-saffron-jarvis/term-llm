@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -81,5 +82,30 @@ func TestExecRunSinkEndsToolTiming(t *testing.T) {
 	}
 	if stats.ToolTime != toolTime {
 		t.Fatalf("tool time continued after end: before=%s after=%s", toolTime, stats.ToolTime)
+	}
+}
+
+// Guardian reviews report from tool goroutines while the engine's events, such
+// as cache warming, arrive on the stream's.
+func TestExecRunSinkSerializesGuardianAndStreamUsage(t *testing.T) {
+	const each = 200
+	stats := ui.NewSessionStats()
+	sink := &execRunSink{stats: stats}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			for range each {
+				sink.GuardianEvent(tools.GuardianEvent{Model: "guardian-model", Usage: core.Usage{InputTokens: 1}})
+			}
+		})
+	}
+	for range each {
+		sink.Event(core.Event{Type: core.EventCacheWarm, Model: "warm-model", Use: &core.Usage{InputTokens: 1}})
+		sink.Event(core.Event{Type: core.EventUsage, Use: &core.Usage{InputTokens: 1}})
+	}
+	wg.Wait()
+	calls, _ := stats.UsageCalls()
+	if stats.InputTokens != 4*each || len(calls) != 4*each || stats.LLMCallCount != 3*each {
+		t.Errorf("tokens = %d, ledger = %d, calls = %d", stats.InputTokens, len(calls), stats.LLMCallCount)
 	}
 }
