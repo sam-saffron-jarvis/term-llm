@@ -421,7 +421,7 @@ describe('Structured secrets management', () => {
     // Clicking Replace displays an inline rotation warning; name and format are fixed.
     await click(root, 'Replace analytics-sa');
     expect(root.textContent).toContain('invalidates cached access tokens');
-    expect(root.textContent).toContain('fresh client approval');
+    expect(root.textContent).toContain('keep access and will act as the account');
     expect(queryByLabelText(root, 'Secret name')).toBeNull();
     expect(queryByLabelText(root, 'Secret format')).toBeNull();
 

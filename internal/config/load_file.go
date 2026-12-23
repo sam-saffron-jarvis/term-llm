@@ -200,6 +200,16 @@ func (s *fileSettings) mergedSettings() map[string]any {
 		setNestedValue(merged, strings.Split(strings.ToLower(key), "."), value)
 	}
 	mergeSettings(merged, s.values)
+	// A default fast_model names the provider's own model, so it must not follow
+	// fast_provider to another provider.
+	providers, _ := s.values["providers"].(map[string]any)
+	for name, value := range providers {
+		provider, _ := value.(map[string]any)
+		target, _ := provider["fast_provider"].(string)
+		if target = strings.TrimSpace(target); target != "" && target != name && provider["fast_model"] == nil {
+			delete(setNestedMap(merged, "providers", name), "fast_model")
+		}
+	}
 	for name, env := range s.providerEnv {
 		provider := setNestedMap(merged, "providers", name)
 		provider["env"] = env

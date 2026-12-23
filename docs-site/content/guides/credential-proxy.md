@@ -119,17 +119,19 @@ Approving a client for a provider authorizes all of that provider's current
 routes, not other providers or future routes. If you add a route, the client
 is marked as needing approval for it.
 
-Whether editing a route requires reapproval depends on how you manage it:
+Whether editing a route requires reapproval depends on how you make the change:
 
-- **Database-managed:** Browser and admin API edits, including YAML imports,
-  keep existing approvals if the route keeps its name and remains non-relay.
-  Even changing the upstream, account, access policy or credential rules
-  does not revoke access.
+- **Browser and admin API:** Edits, including YAML imports, keep existing
+  approvals. Changing the upstream, account, access policy, credential rules or
+  a relay's credential exchange does not revoke access. Only deleting the route,
+  or turning a relay into another kind of route or back, removes its approvals.
 - **File-managed (`--config`):** Reloading the file drops approvals for routes
   whose authority changes, for example when you change the upstream base URL,
   account, access policy or credential rules.
-- **Relay routes:** In either mode, changing a relay route's authority requires
-  reapproval.
+
+Approved clients use whatever the edited route points at. If you replace a
+credential with one for a different account, they act as that account from then
+on. Remove their approval first if you don't want that.
 
 Existing clients created with per-route grants keep exactly the grants they
 already have; they are not expanded automatically. Approve the provider when you
@@ -325,8 +327,9 @@ client or make HTTP requests directly to the relay mount.
    or per-client headers, and allowed methods and paths.
 2. In **Access**, approve a client. Supply every per-client header value; none
    are inherited. Changing a value reapproves that client without rotating its
-   token. Changing header names or the client token header or prefix requires
-   fresh approvals.
+   token. If you add a per-client header later, approved clients get `401` and
+   show **Needs approval** until you set its value for each of them. Their other
+   values are kept.
 3. Share the displayed base URL, header and one-time token. The proxy supplies
    upstream secrets and managed headers.
 
@@ -429,10 +432,12 @@ without replay; repeated rejections within five seconds pause minting for five
 seconds. Dry runs never mint. Payload debugging skips exchange response bodies,
 but clients receive them unchanged. Avoid credential-echoing endpoints.
 
-Changing signing references, claims, scopes, endpoints or resolved issuer
-requires reapproval. Changing assertion lifetime or rotating the same identity's
-signing key does not. Rotation clears cached tokens. Enforce SQL permissions
-and spending limits through IAM and project quotas, not relay paths.
+Changing an exchange or its secret in the browser keeps client approvals, even
+if the new key belongs to a different identity. A file-managed reload requires
+reapproval after a change to signing references, claims, scopes, endpoints or
+resolved issuer, but not to assertion lifetime or the same identity's signing
+key. Rotation clears cached tokens. Enforce SQL permissions and spending limits
+through IAM and project quotas, not relay paths.
 
 ### OAuth refresh tokens
 
@@ -465,7 +470,8 @@ exchanges:
 
 Both destinations must match the JSON exactly. The issuer receives the refresh token;
 only the allowed origin receives bearer tokens. `scope` is optional.
-Changing credentials or scope requires reapproval. The proxy ignores `token_uri`.
+Changing credentials or scope requires reapproval only on a file-managed reload.
+The proxy ignores `token_uri`.
 Omitting both JSON destinations selects [Colab](#google-colab) exclusively.
 
 ### Google Colab
@@ -793,6 +799,11 @@ curl -fsS -H "Authorization: Bearer $TERM_LLM_PROXY_ADMIN_KEY" \
   -d '{"name":"Build worker","grants":["venice"],"revision":7,"external_id":"build/worker-1"}' \
   "$api/clients"
 ```
+
+For a relay with per-client headers, also send their values, for example
+`"client_values": {"forum": {"Api-Username": "alice"}}`. If an administrator
+adds a header later, the client's relay moves from `grants` to `pending` and is
+blocked until you send the grants again with every value.
 
 To replace grants, `PUT /clients/{id}/grants` with `grants` and the current
 `revision`. If the revision is stale (`409`), fetch routes again and check the
@@ -1612,9 +1623,10 @@ for the new routes separately.
   or edit the existing provider directly. Empty `routes: []` never deletes routes in Merge.
 - **Replace** is for a complete configuration, not a snippet. It requires a
   `routes` list (`routes: []` removes **all** routes). Review the names being
-  removed or changed and the routes that will lose approvals. Non-relay routes
-  that keep their names and remain non-relay retain approvals, even if their
-  upstream changes. Check **Route destinations and credentials** carefully;
+  removed or changed and the routes that will lose approvals. Routes that keep
+  their names retain approvals, even if their upstream changes, unless a relay
+  becomes another kind of route or the reverse. Check **Route destinations and
+  credentials** carefully;
   the preview hides paths and literal values. Click **Download backup**. Check that your browser saved
   `routes-before-replace.yaml` before typing `REPLACE` and clicking **Apply
   replacement**. If fetching the export fails, replacement stops.
@@ -1714,8 +1726,8 @@ must be canonical. The tail can contain doubled slashes, colons and escapes,
 but the path must be at most 8 KiB and cannot contain dot segments, backslashes
 or control characters, including after decoding. Allowed paths and queries are
 forwarded without normalizing the tail. On a subpath route, put `allow` on the
-individual rule. Catch-alls are not allowed on account routes. Adding or widening
-one requires new approval for that route.
+individual rule. Catch-alls are not allowed on account routes. On a file-managed
+reload, adding or widening one requires new approval for that route.
 
 ### DNS SRV upstreams
 
@@ -2013,8 +2025,9 @@ configuration, reissue signing keys and clients, and approve access again.
 
 For operator YAML you can declare `{format: json, stored: analytics-sa}` before
 provisioning `analytics-sa` through the UI. Until the signing secret is stored,
-its exchange is unavailable; other routes remain usable. Approve clients after
-provisioning. Operator-supplied secret files are still managed externally.
+its exchange is unavailable; other routes remain usable. Clients you approve
+before then can use the relay once it is stored. Operator-supplied secret files
+are still managed externally.
 Older binaries cannot open the upgraded store; back up before upgrading.
 
 ### Upgrade to stored providers (schema v9)

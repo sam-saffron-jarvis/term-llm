@@ -341,7 +341,7 @@ func TestStructuredSecretsRejectDowngradeAndFormatMutations(t *testing.T) {
 	}
 }
 
-func TestStructuredSecretAtomicGrantPruningRollbackAndFileMode(t *testing.T) {
+func TestStructuredSecretAtomicGrantRebindRollbackAndFileMode(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 
@@ -377,11 +377,11 @@ func TestStructuredSecretAtomicGrantPruningRollbackAndFileMode(t *testing.T) {
 	}
 	tok := caller(t, s, "relay-route")
 
-	// Inject a SQLite fault during grant pruning: rotation MUST roll back both secret and grants atomically.
+	// Inject a SQLite fault while moving grants to the new identity: rotation MUST roll back both secret and grants atomically.
 	revBefore := s.snap.revision
-	execProxySQL(t, s.store, `CREATE TRIGGER block_grant_prune BEFORE DELETE ON grants BEGIN SELECT RAISE(FAIL, 'synthetic prune fault'); END;`)
+	execProxySQL(t, s.store, `CREATE TRIGGER block_grant_rebind BEFORE UPDATE ON grants BEGIN SELECT RAISE(FAIL, 'synthetic rebind fault'); END;`)
 	if rr := adminRequest(s, "PUT", "secrets", map[string]any{"name": "sa", "value": jsonB, "format": "json", "replace": true}, cookie, csrf); rr.Code != 503 {
-		t.Fatalf("expected 503 on atomic prune failure, got %d %s", rr.Code, rr.Body.String())
+		t.Fatalf("expected 503 on atomic rebind failure, got %d %s", rr.Code, rr.Body.String())
 	}
 	if s.snap.revision != revBefore || s.snap.secrets["sa"].Value != jsonA {
 		t.Fatal("failed atomic rotation mutated active snapshot")
@@ -391,19 +391,19 @@ func TestStructuredSecretAtomicGrantPruningRollbackAndFileMode(t *testing.T) {
 	}
 	storedAfterFail, err := s.store.materials()
 	if err != nil || storedAfterFail["sa"].Value != jsonA {
-		t.Fatalf("failed atomic rotation persisted new secret without pruning grant: %v", err)
+		t.Fatalf("failed atomic rotation persisted new secret without its grants: %v", err)
 	}
 
-	// Remove fault and retry: secret updates and stale grant is atomically pruned.
-	execProxySQL(t, s.store, `DROP TRIGGER block_grant_prune`)
+	// Remove fault and retry: secret updates and the grant moves with it.
+	execProxySQL(t, s.store, `DROP TRIGGER block_grant_rebind`)
 	if rr := adminRequest(s, "PUT", "secrets", map[string]any{"name": "sa", "value": jsonB, "format": "json", "replace": true}, cookie, csrf); rr.Code != 200 {
 		t.Fatalf("retry rotation failed: %d %s", rr.Code, rr.Body.String())
 	}
-	if proxyCount(t, s.store, "SELECT count(*) FROM grants") != 0 {
-		t.Fatal("identity-changing rotation did not prune stale grant")
+	if s.snap.exchanges["ex"].Status().Issuer != "identity-b@example.iam" {
+		t.Fatal("rotation did not change the exchange identity; test is not exercising rebinding")
 	}
-	if _, err := s.store.authorize(tok, s.snap.routes[0]); err == nil {
-		t.Fatal("stale caller token authorized after identity change")
+	if _, err := s.store.authorize(tok, s.snap.routes[0]); err != nil {
+		t.Fatalf("identity-changing rotation dropped the client's grant: %v", err)
 	}
 
 	// File-mode structured secret validation and non-reload on stored rotation.

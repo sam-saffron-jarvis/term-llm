@@ -9,7 +9,6 @@ import { actions, button, card, el, input, type UIContext } from './dom';
 import { exchangeCreator, exchangeForm, exchangeTemplatePicker } from './exchange-form';
 import { exchangeGlyph, exchangeIcon } from './exchange-icons';
 import {
-  affectedClientsForExchange,
   exchangeEntries,
   exchangeScopeInfo,
   exchangeStatusSummary,
@@ -565,7 +564,7 @@ export function exchangesView(
       const editForm = refresh
         ? el(
             'p',
-            'Use Import configuration to edit this exchange. The token endpoint and allowed origin must match the credential under Secrets. Changing scope or credentials requires fresh client approval.',
+            'Use Import configuration to edit this exchange. The token endpoint and allowed origin must match the credential under Secrets. Approved clients keep access.',
           )
         : exchangeForm({
             state,
@@ -579,18 +578,11 @@ export function exchangesView(
               pendingNotice.hidden = !isDirty;
               syncOverviewTestButton(prefs.tab);
             },
-            onSaved: async (savedName, changed) => {
-              const affectedCount = changed
-                ? affectedClientsForExchange(state, savedName).uniqueClients.length
-                : 0;
+            onSaved: async (savedName) => {
               prefs.selected = savedName;
               prefs.tab = 'overview';
               await context.refresh(`exchange:${savedName}`);
-              context.announce(
-                affectedCount
-                  ? `Saved exchange ${savedName}. Review ${affectedCount} paused ${affectedCount === 1 ? 'client' : 'clients'} under Providers → Access.`
-                  : `Saved exchange ${savedName}.`,
-              );
+              context.announce(`Saved exchange ${savedName}.`);
             },
           });
 

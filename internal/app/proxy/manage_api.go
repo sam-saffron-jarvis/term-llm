@@ -130,7 +130,7 @@ func (s *Service) readManage(w http.ResponseWriter, r *http.Request, auth manage
 		routes, err := s.projectManageRoutes(ctx)
 		return manageResult{body: map[string]any{"revision": s.snap.revision, "routes": routes}, err: err}, true
 	case manageGet:
-		c, err := managedCallerWithGrants(ctx, s.store.db, id)
+		c, err := s.store.managedCallerWithGrants(ctx, s.snap, id)
 		return manageResult{body: map[string]any{"client": c}, err: err}, true
 	default:
 		q, err := url.ParseQuery(r.URL.RawQuery)
@@ -141,7 +141,7 @@ func (s *Service) readManage(w http.ResponseWriter, r *http.Request, auth manage
 		if q.Has("external_id") && (len(q["external_id"]) != 1 || !externalIDPattern.MatchString(external)) {
 			return manageResult{err: inputError("Invalid external_id")}, true
 		}
-		cs, err := s.store.managedCallers(ctx, external)
+		cs, err := s.store.managedCallers(ctx, s.snap, external)
 		return manageResult{body: map[string]any{"clients": cs}, err: err}, true
 	}
 }

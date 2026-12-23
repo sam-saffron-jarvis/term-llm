@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,7 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/forwardhttp"
 )
 
-func TestRelayAdminApprovalAndScopeChange(t *testing.T) {
+func TestRelayAdminApprovalAndEdits(t *testing.T) {
 	s := testService(t)
 	up := relayUpstream(t, s, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.Header.Get("Api-Username"))) })
 	configure(t, s, relayConfig(up.URL, "Api-Username"), relaySecrets)
@@ -55,7 +56,7 @@ func TestRelayAdminApprovalAndScopeChange(t *testing.T) {
 	}
 	execProxySQL(t, s.store, "UPDATE grants SET client_values='{}' WHERE caller=?", c.Caller.ID)
 	check(401, "")
-	if a := state(); len(a.Grants) != 0 || len(a.ClientValues) != 0 {
+	if a := state(); len(a.Grants) != 0 || len(a.ClientValues) != 0 || !slices.Equal(a.Pending, []string{"relay-route"}) {
 		t.Fatalf("incomplete grant advertised: %+v", a)
 	}
 	proxyResponse[map[string]bool](t, patch(s.snap.revision, map[string]string{"Api-Username": "restored"}), 200)
@@ -79,13 +80,53 @@ func TestRelayAdminApprovalAndScopeChange(t *testing.T) {
 	if before == s.snap.routes[0].authority {
 		t.Fatal("slot addition did not change authority")
 	}
+	// Nothing to send for the new header: blocked, but not forgotten.
 	check(401, "")
+	if a := state(); len(a.Grants) != 0 || !slices.Equal(a.Pending, []string{"relay-route"}) || !maps.Equal(a.ClientValues["relay-route"], map[string]string{"Api-Username": "restored"}) {
+		t.Fatalf("client awaiting a value: %+v", a)
+	}
 	proxyResponse[map[string]string](t, patch(oldRevision, map[string]string{"Api-Username": "updated"}), 409)
 	proxyResponse[map[string]bool](t, patch(s.snap.revision, map[string]string{"Api-Username": "updated", "X-Region": "eu"}), 200)
 	check(200, "updated")
 	cfg.Routes[0].ClientValues = []string{"Api-Username"}
 	save()
-	check(401, "")
+	check(200, "updated")
+	if a := state(); len(a.Pending) != 0 || !maps.Equal(a.ClientValues["relay-route"], map[string]string{"Api-Username": "updated"}) {
+		t.Fatalf("removed header still in Access: %+v", a)
+	}
+}
+
+// Automation must not see a relay that blocks its client as granted.
+func TestManageAPIReportsRelayMissingAValueAsPending(t *testing.T) {
+	s := testService(t)
+	configure(t, s, relayConfig("https://api.example.test", "Api-Username"), relaySecrets)
+	cookie, csrf := loginAdmin(t, s)
+	key := issueAdminKey(t, s, cookie, csrf, "Manage")
+	created := proxyResponse[issuedMachineClient](t, manageRequest(s, "POST", "clients", key.Token, map[string]any{
+		"name": "Machine", "revision": s.snap.revision, "grants": []string{"relay-route"},
+		"client_values": map[string]any{"relay-route": map[string]string{"Api-Username": "alice"}},
+	}), 201)
+	read := func() []Caller {
+		one := proxyResponse[map[string]Caller](t, manageRequest(s, "GET", "clients/"+created.Client.ID, key.Token, nil), 200)
+		all := proxyResponse[map[string][]Caller](t, manageRequest(s, "GET", "clients", key.Token, nil), 200)
+		return append(all["clients"], one["client"])
+	}
+	check := func(grants, pending []string) {
+		t.Helper()
+		clients := read()
+		if len(clients) != 2 {
+			t.Fatalf("clients: %+v", clients)
+		}
+		for _, c := range clients {
+			if !slices.Equal(c.Grants, grants) || !slices.Equal(c.Pending, pending) || c.ClientValues != nil {
+				t.Fatalf("got %+v, want grants %v pending %v and no values", c, grants, pending)
+			}
+		}
+	}
+	check([]string{"relay-route"}, nil)
+	execProxySQL(t, s.store, "UPDATE grants SET client_values='{}'")
+	check(nil, []string{"relay-route"})
+	proxyResponse[map[string]string](t, manageRequest(s, "GET", "clients/unknown", key.Token, nil), 404)
 }
 
 func TestRelayManageApprovalAndBrowserPreview(t *testing.T) {

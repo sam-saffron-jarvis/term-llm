@@ -107,5 +107,6 @@ export function providerApproval(
     return group.mcp.approved.includes(caller.id) ? 'approved' : 'none';
   }
   const count = group.routes.filter((route) => caller.grants.includes(route.name)).length;
-  return !count ? 'none' : count === group.routes.length ? 'approved' : 'partial';
+  if (!count && !group.routes.some((route) => caller.pending?.includes(route.name))) return 'none';
+  return count === group.routes.length ? 'approved' : 'partial';
 }

@@ -38,8 +38,9 @@ func compileExchanges(cfg Config, secrets map[string]material) (map[string]*exch
 	return sources, nil
 }
 
-// The exchange is part of the authority approved by each client. Its secret
-// may rotate in place, but a different resolved principal needs new grants.
+// The exchange is part of the relay's authority. Its signing key may rotate in
+// place; a different resolved principal is a new authority, which only an
+// administrator's own edit carries existing grants over to (see rebindGrants).
 func bindExchange(ar *activeRoute, sources map[string]*exchange.Source) error {
 	for key, rule := range ar.SetHeaders {
 		if rule.Exchange == "" {

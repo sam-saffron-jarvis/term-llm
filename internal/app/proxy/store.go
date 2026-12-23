@@ -129,6 +129,10 @@ func (s *store) materials() (map[string]material, error) {
 }
 func (s *store) commitSecretChange(next *snapshot, name string, m material, deleting, replace bool) error {
 	dropped, err := secretbox.Commit(s.db, s.secretBox, name, m, deleting, replace, next.revision, func(tx *sql.Tx) (int64, error) {
+		// A replacement can give an exchange, and so its relays, a new identity.
+		if err := rebindGrants(tx, next); err != nil {
+			return 0, err
+		}
 		return reconcileGrants(tx, next)
 	})
 	if err == nil && dropped > 0 {
@@ -230,6 +234,9 @@ type Caller struct {
 	Grants       []string                     `json:"grants"`
 	CreatedBy    string                       `json:"created_by"`
 	ExternalID   string                       `json:"external_id"`
+	// Pending names relays that block this client until an administrator sets a
+	// value for every per-client header.
+	Pending []string `json:"pending,omitempty"`
 }
 
 // The latest admission is an indexed tail lookup, not an aggregate over retained history.

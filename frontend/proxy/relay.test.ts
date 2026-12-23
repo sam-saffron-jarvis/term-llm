@@ -319,6 +319,36 @@ it('re-approves an existing relay client without issuing a token and shows exist
   expect(queryByRole(root, 'heading', { name: 'Copy this token now' })).toBeNull();
 });
 
+it('keeps a client waiting for a new per-client header in view and prefills its other values', () => {
+  const waiting: ProxyCaller = {
+    ...alice,
+    pending: [route.name],
+    client_values: { [route.name]: { 'Api-Username': 'alice' } },
+  };
+  const clients = setup({ ...state, callers: [waiting] }, callersView);
+  expect(clients.root.querySelector('.client-row')).toHaveTextContent('forum (needs approval)');
+
+  const { root, api } = setup({ ...state, callers: [waiting] });
+  const approve = vi.spyOn(api, 'updateProviderApprovals').mockResolvedValue();
+  expect(root.querySelector('.provider-list-item')).toHaveTextContent('1 client needs approval');
+  const row = root.querySelector<HTMLElement>('.route-access-client')!;
+  expect(row).toHaveTextContent('Alice');
+  expect(row).toHaveTextContent('Needs approval');
+  expect(queryByRole(row, 'button', { name: 'Save values & re-approve' })).toBeNull();
+  const section = getByText(root, 'Approve Alice (needs approval)', {
+    selector: 'summary',
+  }).closest('details')!;
+  section.open = true;
+  expect(getByLabelText(section, 'Api-Username')).toHaveValue('alice');
+  fill(section, 'X-Team', 'ops');
+  submit(section, 'Approve');
+  expect(approve).toHaveBeenCalledWith(
+    'c_alice',
+    [{ id: 'forum', approved: true, client_values: { 'Api-Username': 'alice', 'X-Team': 'ops' } }],
+    4,
+  );
+});
+
 it.each(['Providers', 'Clients'])(
   'shows relay connection details with the one-time token from %s',
   async (page) => {

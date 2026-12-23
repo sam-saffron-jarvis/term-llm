@@ -189,7 +189,7 @@ func TestExchangeRuntimeDispatchAdmission401AndNoRetry(t *testing.T) {
 	_ = up
 }
 
-func TestExchangeDryRunNeverMintsAndEnforcesGrantReapproval(t *testing.T) {
+func TestExchangeDryRunNeverMintsAndEnforcesApproval(t *testing.T) {
 	var mints, upCalls atomic.Int32
 	s, idp, up, cookie, csrf := exchangeRelaySetup(t,
 		func(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +224,7 @@ func TestExchangeDryRunNeverMintsAndEnforcesGrantReapproval(t *testing.T) {
 		t.Fatalf("same-issuer rotation broke grant: %d %q mints=%d", rr.Code, rr.Body, mints.Load())
 	}
 
-	// Scope change revokes relay grant; client request, preview, and saved test must not mint.
+	// A scope change keeps the grant and mints a token with the new scope.
 	changed := exchange.Config{
 		Type: "oauth2_jwt_bearer", Secret: "signing", TokenURL: idp.URL + "/token", AllowedOrigin: up.URL,
 		Signing: exchange.Signing{Algorithm: "RS256", KeyField: "rsa"},
@@ -234,8 +234,18 @@ func TestExchangeDryRunNeverMintsAndEnforcesGrantReapproval(t *testing.T) {
 	if rr := adminRequest(s, "PUT", "exchanges", map[string]any{"revision": s.snap.revision, "name": "reports", "exchange": changed}, cookie, csrf); rr.Code != 200 {
 		t.Fatalf("update scope: %d %s", rr.Code, rr.Body)
 	}
+	if rr := relayRequest(s, client.Token, "GET", "/posts.json", nil, nil); rr.Code != 200 || rr.Body.String() != "alice" || mints.Load() != 2 {
+		t.Fatalf("scope change broke grant: %d %q mints=%d", rr.Code, rr.Body, mints.Load())
+	}
+
+	// Without approval, client request, preview, and saved test must not mint.
+	if rr := adminRequest(s, "PUT", "callers", map[string]any{"id": client.Caller.ID, "revision": s.snap.revision, "provider_changes": []map[string]any{
+		{"id": "relay-api", "approved": false},
+	}}, cookie, csrf); rr.Code != 200 {
+		t.Fatalf("remove approval: %d %s", rr.Code, rr.Body)
+	}
 	if rr := relayRequest(s, client.Token, "GET", "/posts.json", nil, nil); rr.Code != 401 {
-		t.Fatalf("stale grant admitted after scope change: %d", rr.Code)
+		t.Fatalf("unapproved client admitted: %d", rr.Code)
 	}
 	prev := proxyResponse[forwardhttp.Preview](t, adminRequest(s, "POST", "providers/relay-api/preview", map[string]string{
 		"client_id": client.Caller.ID, "method": "GET", "path": "/posts.json",
@@ -249,7 +259,7 @@ func TestExchangeDryRunNeverMintsAndEnforcesGrantReapproval(t *testing.T) {
 	if testRes.OK || !strings.Contains(testRes.Message, "approved") {
 		t.Fatalf("saved test accepted unapproved client: %+v", testRes)
 	}
-	if mints.Load() != 1 {
+	if mints.Load() != 2 {
 		t.Fatalf("unapproved paths minted token: %d", mints.Load())
 	}
 }

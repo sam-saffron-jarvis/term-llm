@@ -2,6 +2,7 @@
 package guardian
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -160,14 +161,15 @@ func resolveGuardianTargetFor(cfg *config.Config, provider, model string) (guard
 
 	providerConfig := cfg.GetProviderConfig(providerName)
 	if providerConfig != nil {
-		if model := strings.TrimSpace(providerConfig.FastModel); model != "" {
-			targetProvider := providerName
-			if fastProvider := strings.TrimSpace(providerConfig.FastProvider); fastProvider != "" {
-				targetProvider = fastProvider
+		targetProvider := cmp.Or(strings.TrimSpace(providerConfig.FastProvider), providerName)
+		// An explicit guardian.provider pins the provider. fast_model belongs to
+		// fast_provider, so it can only be used when it targets the same provider.
+		if !explicitProvider || targetProvider == providerName {
+			model := strings.TrimSpace(providerConfig.FastModel)
+			if model == "" && targetProvider != providerName {
+				model = llm.FastProviderModel(cfg, targetProvider)
 			}
-			// An explicit guardian.provider pins the provider. fast_model belongs to
-			// fast_provider, so it can only be used when it targets the same provider.
-			if !explicitProvider || targetProvider == providerName {
+			if model != "" {
 				return guardianTarget{Provider: targetProvider, Model: model}, nil
 			}
 		}

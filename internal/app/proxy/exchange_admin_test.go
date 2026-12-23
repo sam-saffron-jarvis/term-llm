@@ -79,11 +79,10 @@ func TestExchangeAdminLifecycle(t *testing.T) {
 		t.Fatal("merge removed the existing exchange")
 	}
 	token := caller(t, s, "relay-route")
-	approved := func(want bool) {
+	approved := func() {
 		t.Helper()
-		_, err := s.store.authorize(token, s.snap.routes[0])
-		if (err == nil) != want {
-			t.Fatalf("grant present=%v, want %v", err == nil, want)
+		if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
+			t.Fatalf("exchange edit dropped the client's grant: %v", err)
 		}
 	}
 	health := s.snap.routes[0].healthFingerprint
@@ -91,16 +90,15 @@ func TestExchangeAdminLifecycle(t *testing.T) {
 	if s.snap.routes[0].healthFingerprint == health {
 		t.Fatal("old health evidence retained after key rotation")
 	}
-	approved(true)
+	approved()
 	definition.AssertionLifetimeSeconds = 180
 	save(200)
-	approved(true)
+	approved()
 	putSecret("service-two", true)
-	approved(false)
-	token = caller(t, s, "relay-route")
+	approved()
 	definition.Scope = "reports.all"
 	save(200)
-	approved(false)
+	approved()
 	definition.AllowedOrigin = "https://different.example"
 	save(400)
 	request("DELETE", "providers/relay-api", map[string]any{"revision": s.snap.revision}, 200)
@@ -167,7 +165,7 @@ func TestExchangeFileModeProvisionAfterStartup(t *testing.T) {
 	if rr.Code != 200 || s.snap.exchanges["reports"].Status().Issuer != "service" {
 		t.Fatalf("provisioning: %d %s", rr.Code, rr.Body)
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err == nil {
-		t.Fatal("grant for unknown identity survived provisioning")
+	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
+		t.Fatalf("storing the signing secret dropped the client's grant: %v", err)
 	}
 }

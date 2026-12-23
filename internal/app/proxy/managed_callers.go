@@ -90,28 +90,44 @@ func listCallers(ctx context.Context, db callerReader, snap *snapshot, where str
 
 // Non-relay Access retains its prior grant-list behavior. A relay grant is
 // shown as approved only when the current scope and all slot values are present.
+// One that lacks a slot value is pending instead, with the values it does have.
 func projectRelayAccess(c *Caller, route *activeRoute, authority, raw string) bool {
 	if route == nil || !route.Relay {
 		return true
 	}
-	values, ok := grantscope.DecodeValues(route.ClientValues, raw)
-	if !ok || authority != route.authority {
+	if authority != route.authority {
 		return false
 	}
-	if c != nil && len(values) != 0 {
+	values, ok := grantscope.DecodeValues(route.ClientValues, raw)
+	if c == nil {
+		return ok
+	}
+	if !ok {
+		c.Pending = append(c.Pending, route.Name)
+	}
+	if len(values) != 0 {
 		if c.ClientValues == nil {
 			c.ClientValues = make(routeClientValues)
 		}
 		c.ClientValues[route.Name] = values
 	}
-	return true
+	return ok
 }
 
-func (s *store) managedCallers(ctx context.Context, externalID string) ([]Caller, error) {
+func (s *store) managedCallers(ctx context.Context, snap *snapshot, externalID string) ([]Caller, error) {
 	if externalID != "" {
-		return listCallers(ctx, s.db, nil, " WHERE c.created_by!='' AND c.external_id=?", externalID)
+		return s.listManaged(ctx, snap, " AND c.external_id=?", externalID)
 	}
-	return listCallers(ctx, s.db, nil, " WHERE c.created_by!=''")
+	return s.listManaged(ctx, snap, "")
+}
+
+// listManaged lists API-created clients without their header values.
+func (s *store) listManaged(ctx context.Context, snap *snapshot, where string, args ...any) ([]Caller, error) {
+	callers, err := listCallers(ctx, s.db, snap, " WHERE c.created_by!=''"+where, args...)
+	for i := range callers {
+		callers[i].ClientValues = nil
+	}
+	return callers, err
 }
 
 func managedCaller(ctx context.Context, db callerReader, id string) (Caller, error) {
@@ -122,13 +138,15 @@ func managedCaller(ctx context.Context, db callerReader, id string) (Caller, err
 	return c, err
 }
 
-func managedCallerWithGrants(ctx context.Context, db callerReader, id string) (Caller, error) {
-	c, err := managedCaller(ctx, db, id)
+func (s *store) managedCallerWithGrants(ctx context.Context, snap *snapshot, id string) (Caller, error) {
+	callers, err := s.listManaged(ctx, snap, " AND c.id=?", id)
 	if err != nil {
-		return c, err
+		return Caller{}, err
 	}
-	c.Grants, err = selectStrings(ctx, db, "SELECT route FROM grants WHERE caller=? ORDER BY route", id)
-	return c, err
+	if len(callers) == 0 {
+		return Caller{}, errCallerMissing
+	}
+	return callers[0], nil
 }
 
 func selectStrings(ctx context.Context, db callerReader, query string, args ...any) ([]string, error) {

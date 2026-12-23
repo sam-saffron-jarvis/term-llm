@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -327,6 +328,7 @@ func mergeDiscoveredProviderConfig(name string, pc ProviderConfig, discovered pr
 		pc.Type = discovered.Type
 	}
 	hasLocalModels := localSet("models", len(pc.Models) > 0 || len(pc.ModelConfigs) > 0)
+	mergeDiscoveredFastTarget(name, &pc, discovered, localSet)
 	mergeDiscoveredCoreFields(&pc, discovered, localSet)
 	mergeDiscoveredProtocolFields(&pc, discovered, localSet)
 	mergeDiscoveredOllamaOptions(&pc, discovered, localSet)
@@ -334,10 +336,24 @@ func mergeDiscoveredProviderConfig(name string, pc ProviderConfig, discovered pr
 	return pc, nil
 }
 
+// mergeDiscoveredFastTarget keeps a fast model with the provider it was chosen
+// for: neither the proxy's fast_model nor the built-in default may follow a
+// fast_provider that points elsewhere. An explicit local fast_model always wins.
+func mergeDiscoveredFastTarget(name string, pc *ProviderConfig, discovered proxyprofile.ClientProviderConfig, localSet func(string, bool) bool) {
+	setString(&pc.FastProvider, discovered.FastProvider, "fast_provider", localSet)
+	if localSet("fast_model", pc.FastModel != "") {
+		return
+	}
+	target := cmp.Or(strings.TrimSpace(pc.FastProvider), name)
+	if discovered.FastModel != "" && target == cmp.Or(strings.TrimSpace(discovered.FastProvider), name) {
+		pc.FastModel = discovered.FastModel
+	} else if target != name {
+		pc.FastModel = ""
+	}
+}
+
 func mergeDiscoveredCoreFields(pc *ProviderConfig, discovered proxyprofile.ClientProviderConfig, localSet func(string, bool) bool) {
 	setString(&pc.Model, discovered.Model, "model", localSet)
-	setString(&pc.FastModel, discovered.FastModel, "fast_model", localSet)
-	setString(&pc.FastProvider, discovered.FastProvider, "fast_provider", localSet)
 	setString(&pc.ServiceTier, discovered.ServiceTier, "service_tier", localSet)
 	setString(&pc.Reasoning, discovered.Reasoning, "reasoning", localSet)
 	setString(&pc.VisionVia, discovered.VisionVia, "vision_via", localSet)

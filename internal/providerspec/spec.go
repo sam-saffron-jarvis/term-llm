@@ -300,7 +300,7 @@ var specs = []Spec{
 	},
 	{
 		Name: "gemini", ModelListing: ModelListingAPIKey, Type: TypeGemini, HeaderPolicy: HeaderPolicyHTTP, Wizard: WizardSpec{Order: 10, Label: "Gemini - GEMINI_API_KEY", Hint: "set GEMINI_API_KEY"}, ConfigDefault: true, ShowInConfig: true, ResetTemplate: true,
-		Defaults:    []DefaultField{{"model", "gemini-3-flash-preview"}, {"fast_model", "gemini-2.5-flash-lite"}},
+		Defaults:    []DefaultField{{"model", "gemini-3-flash-preview"}, {"fast_model", "gemini-3.5-flash-lite"}},
 		Description: "Google Gemini API (consumer API key)",
 		Credential:  CredentialAPIKey, APIKeyEnv: "GEMINI_API_KEY",
 	},

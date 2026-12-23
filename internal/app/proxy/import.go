@@ -64,13 +64,14 @@ func (s *Service) importYAML(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Like rebindGrants, preserve approvals across non-relay edits only. Show
-// every affected route, even if a client is approved after the preview.
+// Like rebindGrants, preserve approvals unless the route goes away or changes
+// between a relay and another kind of route. Show every affected route, even if
+// a client is approved after the preview.
 func importGrantLoss(current, next *snapshot) []string {
 	lost := []string{}
 	for _, old := range current.routes {
 		r := next.routeByName(old.Name)
-		if r == nil || (old.Relay || r.Relay) && r.authority != old.authority {
+		if r == nil || r.Relay != old.Relay {
 			lost = append(lost, old.Name)
 		}
 	}

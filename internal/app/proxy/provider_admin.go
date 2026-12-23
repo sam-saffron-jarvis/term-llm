@@ -219,6 +219,9 @@ func (s *store) saveProviderEdit(ctx context.Context, next *snapshot, add string
 	if err = rename.Save(ctx, tx, next.config.Money); err != nil {
 		return err
 	}
+	if err = rebindGrants(tx, next); err != nil {
+		return err
+	}
 	if err = saveSetupConfig(ctx, tx, next); err != nil {
 		return err
 	}

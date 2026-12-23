@@ -402,39 +402,22 @@ describe('exchangesView', () => {
     expect(context.refresh).toHaveBeenCalledWith('exchange:warehouse-reader');
   });
 
-  it('keeps approvals for a change only to assertion lifetime', async () => {
-    const { root, api } = setup();
-    const save = vi.spyOn(api, 'saveExchange').mockResolvedValue(undefined);
-    const panel = openTab(root, 'Configuration');
-    fill(panel, 'Assertion lifetime (seconds)', '120');
-    fireEvent.submit(getByRole(panel, 'button', { name: 'Save changes' }).closest('form')!);
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(queryByRole(root, 'dialog')).toBeNull();
-  });
-
-  it('confirms affected approved clients when editing a referenced exchange', async () => {
+  it('saves an exchange that approved clients use without asking for reapproval', async () => {
     const { root, api, context } = setup();
     const saveSpy = vi.spyOn(api, 'saveExchange').mockResolvedValue(undefined);
     const configPanel = openTab(root, 'Configuration');
+    expect(configPanel).toHaveTextContent(
+      'Approved clients of attached relays keep access and use the new settings.',
+    );
 
     fill(configPanel, 'OAuth scope', 'https://www.googleapis.com/auth/bigquery');
     expect(root).toHaveTextContent('Unsaved changes');
 
     fireEvent.submit(getByRole(configPanel, 'button', { name: 'Save changes' }).closest('form')!);
-    const dialog = getByRole(root, 'dialog', { name: 'Review access changes' });
-    expect(dialog).toHaveTextContent('2 approved clients');
-    expect(dialog).toHaveTextContent('analytics-tool · reporting-job');
-
-    // Cancelling keeps editing and does not call API.
-    fireEvent.click(getByRole(dialog, 'button', { name: 'Keep editing' }));
-    expect(saveSpy).not.toHaveBeenCalled();
-
-    // Confirming saves and refreshes.
-    fireEvent.submit(getByRole(configPanel, 'button', { name: 'Save changes' }).closest('form')!);
-    const confirmDialog = getByRole(root, 'dialog', { name: 'Review access changes' });
-    fireEvent.click(getByRole(confirmDialog, 'button', { name: 'Save and pause access' }));
     await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+    expect(queryByRole(root, 'dialog')).toBeNull();
     expect(context.refresh).toHaveBeenCalledWith('exchange:analytics-reader');
+    expect(context.announce).toHaveBeenLastCalledWith('Saved exchange analytics-reader.');
   });
 
   it('blocks deleting an in-use exchange and deletes an unused exchange with confirmation', async () => {

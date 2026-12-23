@@ -26,7 +26,7 @@ type Scope struct {
 	ClientValues     []string `json:",omitempty"`
 }
 
-// RelayPrefix keeps relay grants from being rebound to a non-relay route.
+// RelayPrefix keeps grants from being rebound between relay and other routes.
 const RelayPrefix = "relay:"
 
 func IsSRV(raw string) bool {

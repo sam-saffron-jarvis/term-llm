@@ -542,7 +542,7 @@ export function relayForm(
     form.append(
       el(
         'p',
-        'Changing the upstream, managed headers, allow entries, or token header or prefix can require clients to be approved again.',
+        'Approved clients keep access when you save. If you add a per-client header, each client is blocked until you set its value under Access.',
       ),
     );
   if (!route)

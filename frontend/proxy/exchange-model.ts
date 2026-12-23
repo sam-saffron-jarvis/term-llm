@@ -1,6 +1,5 @@
 import type {
   ProxyAdminRoute,
-  ProxyCaller,
   ProxyExchange,
   ProxyExchangeStatus,
   ProxyHeaderRule,
@@ -189,30 +188,6 @@ export function matchingOriginRelays(
       !attached.has(route.name) &&
       urlOrigin(route.upstream) === allowedOrigin,
   );
-}
-
-export interface AffectedClientsSummary {
-  relays: { route: ProxyAdminRoute; clients: ProxyCaller[] }[];
-  uniqueClients: ProxyCaller[];
-}
-
-export function affectedClientsForExchange(
-  state: ProxyState,
-  exchangeName: string,
-): AffectedClientsSummary {
-  const activeCallers = state.callers.filter((caller) => !caller.revoked);
-  const relays: { route: ProxyAdminRoute; clients: ProxyCaller[] }[] = [];
-  const seen = new Map<string, ProxyCaller>();
-  for (const { route } of relaysUsingExchange(state, exchangeName)) {
-    const clients = activeCallers.filter((caller) => caller.grants.includes(route.name));
-    if (!clients.length) continue;
-    relays.push({ route, clients });
-    for (const client of clients) seen.set(client.id, client);
-  }
-  return {
-    relays,
-    uniqueClients: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)),
-  };
 }
 
 export function validExchangeName(raw: string): boolean {

@@ -142,7 +142,7 @@ function validateStructuredCredential(format: 'json' | 'pem', raw: string): void
 function rotationWarningText(format: SecretFormat): string {
   const jsonNote =
     format === 'json'
-      ? ' Changing public identity fields or OAuth credentials requires fresh client approval on linked relays, and removing referenced fields will be rejected.'
+      ? ' Approved clients of linked relays keep access and will act as the account in the new credential. Removing referenced fields will be rejected.'
       : '';
   return `Replacing this secret invalidates cached access tokens immediately; dispatched requests may continue using previous tokens.${jsonNote}`;
 }
@@ -155,7 +155,7 @@ function rotationConfirmMessage(
   if (exchanges.length) {
     const jsonNote =
       format === 'json'
-        ? '; identity or OAuth refresh credential changes require client re-approval'
+        ? '; approved clients keep access and will act as the account in the new credential'
         : '';
     return `Replace secret ${existing.name}? Its old value cannot be recovered. Cached tokens for ${exchanges.join(', ')} will be invalidated${jsonNote}. Dispatched requests may still use previously issued tokens.`;
   }

@@ -26,8 +26,7 @@
 }
 
 .exchanges-view svg,
-.exchange-creator svg,
-.exchange-impact-dialog svg {
+.exchange-creator svg {
   flex: none;
   vertical-align: middle;
 }
@@ -350,22 +349,6 @@ button.exchange-picker-btn small {
 
 dialog.relay-exchange-dialog {
   width: min(42rem, 94vw);
-}
-
-dialog.exchange-impact-dialog {
-  width: min(440px, 92vw);
-  padding: 1.25rem;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 10px 60px rgb(0 0 0 / 15%);
-  font-size: 0.87rem;
-  overflow-wrap: anywhere;
-}
-
-dialog.exchange-impact-dialog::backdrop {
-  background: var(--overlay);
 }
 
 @media (width <= 52rem) {

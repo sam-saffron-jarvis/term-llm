@@ -163,15 +163,22 @@ func TestImportRelayApprovalImpact(t *testing.T) {
 	token := caller(t, s, "bigquery")
 	changed := strings.Replace(bigQuerySnippet, "projects/example", "projects/other", 1)
 	p, req := previewImport(t, s, cookie, csrf, "replace", changed)
-	if !slices.Equal(p.GrantsLost, []string{"bigquery"}) || !slices.Equal(p.Changed, []string{"Route: bigquery"}) {
+	if len(p.GrantsLost) != 0 || !slices.Equal(p.Changed, []string{"Route: bigquery"}) || !strings.HasSuffix(p.Destinations[0], "; approvals kept") {
 		t.Fatalf("unexpected impact: %+v", p)
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("preview altered approval", err)
-	}
 	proxyResponse[map[string]int64](t, adminRequest(s, "POST", "import", req, cookie, csrf), 200)
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err == nil {
-		t.Fatal("replacement retained changed relay approval")
+	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
+		t.Fatal("replacement dropped the changed relay's approval", err)
+	}
+	// The preview names whatever will stop approved clients.
+	p, _ = previewImport(t, s, cookie, csrf, "replace", changed+"    client_values: [x-user, X-Team]\n")
+	if len(p.GrantsLost) != 0 || !strings.HasSuffix(p.Destinations[0], "; approvals kept; clients blocked until each has a value for X-Team, X-User") {
+		t.Fatalf("new per-client headers: %+v", p)
+	}
+	for _, body := range []string{"routes: []", strings.Replace(changed, "family: relay, ", "", 1)} {
+		if p, _ = previewImport(t, s, cookie, csrf, "replace", body); !slices.Equal(p.GrantsLost, []string{"bigquery"}) {
+			t.Fatalf("unexpected impact of %s: %+v", body, p)
+		}
 	}
 }
 

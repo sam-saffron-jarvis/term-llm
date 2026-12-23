@@ -807,6 +807,7 @@ func TestInputLimitForModel(t *testing.T) {
 		{"gemini-2.5-pro-latest", 983_000},  // 1M - 65K
 		{"gemini-3-pro-preview", 936_000},   // 1M - 64K
 		{"gemini-3-flash-preview", 983_000}, // 1M - 65K
+		{"gemini-3.5-flash-lite", 983_040},  // 1M - 65K
 		{"grok-4-1-fast", 1_970_000},        // 2M - 30K
 		{"grok-3-mini-fast", 123_000},       // 131K - 8K
 		{"deepseek-chat", 128_000},

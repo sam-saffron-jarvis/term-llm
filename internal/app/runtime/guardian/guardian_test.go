@@ -480,6 +480,40 @@ func TestResolveGuardianTarget(t *testing.T) {
 			want: guardianTarget{Provider: "fast", Model: "small"},
 		},
 		{
+			name: "fast provider without a fast model uses its own",
+			cfg: &config.Config{
+				DefaultProvider: "main",
+				Providers: map[string]config.ProviderConfig{
+					"main": {Model: "large", FastProvider: "fast"},
+					"fast": {Model: "other", FastModel: "small"},
+				},
+			},
+			want: guardianTarget{Provider: "fast", Model: "small"},
+		},
+		{
+			name: "fast provider without any known fast model is not used",
+			cfg: &config.Config{
+				DefaultProvider: "main",
+				Providers: map[string]config.ProviderConfig{
+					"main": {Model: "large", FastProvider: "fast"},
+					"fast": {Type: config.ProviderTypeOpenAI, BaseURL: "https://example.test/v1", Model: "other"},
+				},
+			},
+			want: guardianTarget{Provider: "main", Model: "large"},
+		},
+		{
+			name: "explicit provider is not redirected",
+			cfg: &config.Config{
+				DefaultProvider: "default",
+				Guardian:        config.GuardianConfig{Provider: "main"},
+				Providers: map[string]config.ProviderConfig{
+					"main": {Model: "large", FastProvider: "fast"},
+					"fast": {FastModel: "small"},
+				},
+			},
+			want: guardianTarget{Provider: "main", Model: "large"},
+		},
+		{
 			name: "configured normal model is compatibility fallback",
 			cfg: &config.Config{
 				DefaultProvider: "custom",

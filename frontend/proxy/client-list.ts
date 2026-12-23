@@ -118,11 +118,13 @@ function approvalLabels(caller: ProxyCaller, groups: ProviderGroup[]): ProviderL
       continue;
     }
     let covered = 0;
+    let pending = false;
     for (const route of group.routes) {
       grouped.add(route.name);
       if (granted.has(route.name)) covered++;
+      else if (caller.pending?.includes(route.name)) pending = true;
     }
-    if (!covered) continue;
+    if (!covered && !pending) continue;
     const partial = covered < group.routes.length;
     labels.push({
       name: providerName(group),

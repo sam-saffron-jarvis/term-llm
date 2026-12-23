@@ -255,17 +255,26 @@ func ownFastTarget(cfg *config.Config, name string) (string, string, bool) {
 			return target, model, true
 		}
 	}
+	model := BuiltinFastModel(cfg, target)
 	if target != name {
-		if pc, ok := cfg.Providers[target]; ok && strings.TrimSpace(pc.FastProvider) == "" {
-			if model := strings.TrimSpace(pc.FastModel); model != "" {
-				return target, model, true
-			}
-		}
+		model = FastProviderModel(cfg, target)
 	}
-	if model := BuiltinFastModel(cfg, target); model != "" {
+	if model != "" {
 		return target, model, true
 	}
 	return "", "", false
+}
+
+// FastProviderModel returns the fast model of a provider named by another's
+// fast_provider: its own fast_model, else its built-in default. Redirects are
+// not followed further.
+func FastProviderModel(cfg *config.Config, target string) string {
+	if pc, ok := cfg.Providers[target]; ok && strings.TrimSpace(pc.FastProvider) == "" {
+		if model := strings.TrimSpace(pc.FastModel); model != "" {
+			return model
+		}
+	}
+	return BuiltinFastModel(cfg, target)
 }
 
 // BuiltinFastModel returns the built-in default fast model for the named

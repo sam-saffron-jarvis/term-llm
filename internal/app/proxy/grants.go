@@ -70,18 +70,16 @@ func writeGrants(tx *sql.Tx, id string, grants []string, snap *snapshot, values 
 	return nil
 }
 
-// rebindGrants keeps approvals across an administrator's own route edits: a
-// grant follows its route name to the edited route's new authority instead of
-// being dropped as stale. Grants for deleted routes are still removed by
-// reconcileGrants, and pending native enrollments bound to the old authority
-// are cleared so they cannot complete against the edited route. Relay grants
-// are never rebound: changes in relay authority require explicit approval.
+// rebindGrants keeps approvals across an administrator's own edits: a grant
+// follows its route name to the edited route's new authority instead of being
+// dropped as stale. An approval never carries over when a relay becomes another
+// kind of route or the reverse; reconcileGrants removes it, as it does for
+// deleted routes. Pending native enrollments bound to the old authority are
+// cleared so they cannot complete against the edited route.
 func rebindGrants(tx *sql.Tx, snap *snapshot) error {
 	for _, r := range snap.routes {
-		if !r.Relay {
-			if _, err := tx.Exec("UPDATE grants SET authority=? WHERE route=? AND authority!=? AND authority NOT LIKE ?", r.authority, r.Name, r.authority, grantscope.RelayPrefix+"%"); err != nil {
-				return err
-			}
+		if _, err := tx.Exec("UPDATE grants SET authority=? WHERE route=? AND authority!=? AND (authority LIKE ?)=?", r.authority, r.Name, r.authority, grantscope.RelayPrefix+"%", r.Relay); err != nil {
+			return err
 		}
 		if _, err := tx.Exec("DELETE FROM claude_shared_enrollment WHERE route=? AND authority!=?", r.Name, r.authority); err != nil {
 			return err

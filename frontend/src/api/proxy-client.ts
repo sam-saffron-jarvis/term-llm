@@ -152,6 +152,8 @@ export interface ProxyCaller {
   last_used?: number;
   revoked: boolean;
   grants: string[];
+  /** Relays that block this client until every per-client header has a value. */
+  pending?: string[];
   client_values?: Record<string, ProxyClientValues>;
   created_by: string;
   external_id: string;

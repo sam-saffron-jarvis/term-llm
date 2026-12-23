@@ -215,10 +215,13 @@ export function providerAccess(
       const label = clientLabel(caller, suffixes);
       const name = el('span', el('strong', label));
       name.className = 'route-access-name';
-      if (providerApproval(group, caller) === 'partial') {
+      const partial = providerApproval(group, caller) === 'partial';
+      if (partial) {
         const pending = el('span', 'Needs approval');
         pending.className = 'route-access-pending';
-        pending.title = 'Approved before this provider gained a route; approve again to cover it.';
+        pending.title = relay
+          ? 'Approved before this relay gained a per-client header; approve again with its value.'
+          : 'Approved before this provider gained a route; approve again to cover it.';
         name.append(pending);
       }
       // Client-wide activity: the token's last use on any provider.
@@ -227,14 +230,16 @@ export function providerAccess(
       const item = el('li', name, seen, actions(removeAccess(caller, label)));
       item.className = 'route-access-client';
       if (relay) {
-        const hasSlots = !!relay.client_values?.length;
         const instructions = disclosure(
           'Connection instructions',
           relayHandoff(relay, location.origin, caller.client_values?.[relay.name]),
         );
         const tools = el(
           'div',
-          ...(hasSlots ? [relayClientForm(relay, caller, label, true)] : []),
+          // A client missing a value is approved above, like any partial approval.
+          ...(relay.client_values?.length && !partial
+            ? [relayClientForm(relay, caller, label, true)]
+            : []),
           instructions,
         );
         tools.className = 'relay-access-tools';
@@ -291,7 +296,10 @@ export function providerAccess(
       section.className = 'relay-pending-clients';
       for (const caller of eligible) {
         const name = clientLabel(caller, suffixes);
-        section.append(disclosure(`Approve ${name}`, relayClientForm(relay, caller, name, false)));
+        const again = providerApproval(group, caller) === 'partial' ? ' (needs approval)' : '';
+        section.append(
+          disclosure(`Approve ${name}${again}`, relayClientForm(relay, caller, name, false)),
+        );
       }
       return section;
     }

@@ -44,6 +44,10 @@ func destinationChanges(before, after map[string]providerplan.Route, lost []stri
 			if !slices.Contains(lost, name) {
 				summary += "; approvals kept"
 			}
+			added := slices.DeleteFunc(slices.Clone(next.ClientValues), func(header string) bool { return slices.Contains(old.ClientValues, header) })
+			if len(added) > 0 {
+				summary += "; clients blocked until each has a value for " + strings.Join(added, ", ")
+			}
 		}
 		details = append(details, name+": "+summary)
 	}

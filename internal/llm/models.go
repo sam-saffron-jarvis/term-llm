@@ -129,6 +129,7 @@ var ProviderModels = map[string][]ModelEntry{
 		{ID: "gemini-4-argon", InputLimit: 1_015_808, OutputLimit: 32_768},
 		{ID: "gemini-3.8-flash", InputLimit: 983_000, OutputLimit: 65_536},
 		{ID: "gemini-3.8-flash-thinking", InputLimit: 983_000, OutputLimit: 65_536},
+		{ID: "gemini-3.5-flash-lite", InputLimit: 983_040, OutputLimit: 65_536},
 		{ID: "gemini-3-pro-preview", InputLimit: 936_000, OutputLimit: 65_536},
 		{ID: "gemini-3-pro-preview-thinking", InputLimit: 936_000, OutputLimit: 65_536},
 		{ID: "gemini-3-flash-preview", InputLimit: 983_000, OutputLimit: 65_536},

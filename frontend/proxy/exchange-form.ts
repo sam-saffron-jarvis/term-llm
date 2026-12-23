@@ -8,7 +8,6 @@ import {
 import { actions, button, el, field, input, select, type UIContext } from './dom';
 import { exchangeGlyph, exchangeIcon } from './exchange-icons';
 import {
-  affectedClientsForExchange,
   DEFAULT_LIFETIME_SECONDS,
   EXCHANGE_TEMPLATES,
   exchangeConfigEqual,
@@ -29,7 +28,7 @@ import {
   type IssuerSource,
   type ValidationField,
 } from './exchange-model';
-import { confirmAffectedClients, renderExchangeTestResult } from './exchange-trace';
+import { renderExchangeTestResult } from './exchange-trace';
 import { slugPattern } from './provider-name';
 import './exchanges.css';
 
@@ -43,7 +42,7 @@ export interface ExchangeFormOptions {
   template?: ExchangeTemplate;
   lockedOrigin?: string;
   embedded?: boolean;
-  onSaved: (name: string, changed: boolean) => void | Promise<void>;
+  onSaved: (name: string) => void | Promise<void>;
   onCancel?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -503,7 +502,7 @@ export function exchangeForm(options: ExchangeFormOptions): HTMLFormElement {
   saveButton.type = 'submit';
   saveButton.className = 'primary';
 
-  async function commitSave(name: string, config: ProxyExchange, changed: boolean) {
+  async function commitSave(name: string, config: ProxyExchange) {
     await context.run(async () => {
       try {
         await api.saveExchange(state.revision, name, config);
@@ -522,7 +521,7 @@ export function exchangeForm(options: ExchangeFormOptions): HTMLFormElement {
         throw error;
       }
       options.onDirtyChange?.(false);
-      await options.onSaved(name, changed);
+      await options.onSaved(name);
     }, form);
   }
 
@@ -531,23 +530,7 @@ export function exchangeForm(options: ExchangeFormOptions): HTMLFormElement {
     if (readonly) return;
     const validated = validate();
     if (!validated) return;
-    const changed =
-      adding ||
-      !existingConfig ||
-      !exchangeConfigEqual(validated.config, {
-        ...existingConfig,
-        assertion_lifetime_seconds: validated.config.assertion_lifetime_seconds,
-      });
-    if (!adding && changed && existingName) {
-      const affected = affectedClientsForExchange(state, existingName);
-      if (affected.uniqueClients.length) {
-        confirmAffectedClients(form, affected, saveButton, () => {
-          void commitSave(validated.name, validated.config, changed);
-        });
-        return;
-      }
-    }
-    void commitSave(validated.name, validated.config, changed);
+    void commitSave(validated.name, validated.config);
   });
 
   const footerActions = actions(...(readonly ? [] : [testButton, saveButton]));
@@ -584,7 +567,7 @@ export function exchangeForm(options: ExchangeFormOptions): HTMLFormElement {
   if (attachedCount) {
     const impactNote = el(
       'p',
-      'Changing identity, scope or endpoints requires fresh client approval on attached relays.',
+      'Approved clients of attached relays keep access and use the new settings.',
     );
     impactNote.className = 'provider-note';
     form.append(impactNote);

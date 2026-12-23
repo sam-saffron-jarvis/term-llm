@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -97,12 +98,15 @@ func (v *Values) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DecodeValues validates a stored grant before treating it as approved.
+// DecodeValues reads the values a stored grant holds for the declared slots and
+// reports whether it covers them all; only then is the grant approved. Values
+// for headers an administrator has since removed are ignored.
 func DecodeValues(slots []string, raw string) (Values, bool) {
 	var values Values
 	if err := json.Unmarshal([]byte(raw), &values); err != nil || values == nil {
 		return nil, false
 	}
-	values, err := ClientValues(slots, values)
+	maps.DeleteFunc(values, func(name, _ string) bool { return !slices.Contains(slots, name) })
+	_, err := ClientValues(slots, values)
 	return values, err == nil
 }

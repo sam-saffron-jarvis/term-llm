@@ -6,7 +6,6 @@ import type {
   ProxyState,
 } from '../src/api/proxy-client';
 import {
-  affectedClientsForExchange,
   exchangeConfigEqual,
   exchangeStatusSummary,
   exchangeToYAML,
@@ -321,11 +320,8 @@ describe('status, YAML, and affected clients helpers', () => {
     expect(yaml).toContain('scope: "https://www.googleapis.com/auth/bigquery.readonly"');
   });
 
-  it('computes attached relays, affected active clients, and config equality', () => {
+  it('computes attached relays and config equality', () => {
     expect(relaysUsingExchange(baseState, 'analytics-reader')).toHaveLength(1);
-    const affected = affectedClientsForExchange(baseState, 'analytics-reader');
-    expect(affected.relays).toHaveLength(1);
-    expect(affected.uniqueClients.map((c) => c.name)).toEqual(['analytics-tool']);
 
     const a: ProxyExchange = baseState.exchanges!['analytics-reader'];
     if (a.type !== 'oauth2_jwt_bearer') throw new Error('expected JWT fixture');

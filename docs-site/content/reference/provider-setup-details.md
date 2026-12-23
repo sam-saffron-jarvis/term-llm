@@ -24,7 +24,7 @@ Defaults and setup hints below come from the provider registry; credentials, pro
 | `openai` | set `OPENAI_API_KEY` | `gpt-6.1-sol` | `gpt-6-luna` |
 | `chatgpt` | run term-llm auth login chatgpt | `gpt-6.1-sol-medium` | `gpt-6-luna` |
 | `grok` | run term-llm auth login grok | `grok-4.6` | `grok-4.6` |
-| `gemini` | set `GEMINI_API_KEY` | `gemini-3-flash-preview` | `gemini-2.5-flash-lite` |
+| `gemini` | set `GEMINI_API_KEY` | `gemini-3-flash-preview` | `gemini-3.5-flash-lite` |
 | `openrouter` | set `OPENROUTER_API_KEY` | `openrouter/free` | `openrouter/free` |
 | `xai` | set `XAI_API_KEY` | `grok-4-1-fast` | `grok-3-mini-fast` |
 | `venice` | set `VENICE_API_KEY` | `venice-uncensored` | `llama-3.2-3b` |

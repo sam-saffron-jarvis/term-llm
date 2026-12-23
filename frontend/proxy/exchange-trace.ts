@@ -1,11 +1,7 @@
 import type { ProxyExchange, ProxyExchangeStatus } from '../src/api/proxy-client';
 import { button, el } from './dom';
-import { exchangeGlyph, exchangeIcon } from './exchange-icons';
-import {
-  DEFAULT_LIFETIME_SECONDS,
-  resolvedIssuer,
-  type AffectedClientsSummary,
-} from './exchange-model';
+import { exchangeIcon } from './exchange-icons';
+import { DEFAULT_LIFETIME_SECONDS, resolvedIssuer } from './exchange-model';
 
 function traceRow(title: string, detail: string, failed = false): HTMLDivElement {
   const row = el(
@@ -112,70 +108,4 @@ export function renderLiveExchangeError(
     ),
   );
   return box;
-}
-
-export function confirmAffectedClients(
-  host: HTMLElement,
-  affected: AffectedClientsSummary,
-  trigger: HTMLElement | undefined,
-  onConfirm: () => void,
-): void {
-  const count = affected.uniqueClients.length;
-  if (!count) {
-    onConfirm();
-    return;
-  }
-
-  const dialog = el('dialog');
-  dialog.className = 'exchange-impact-dialog';
-  dialog.setAttribute('aria-label', 'Review access changes');
-
-  let confirmed = false;
-  dialog.addEventListener('close', () => {
-    dialog.remove();
-    if (!confirmed) trigger?.focus();
-  });
-
-  const rows = affected.relays.map(({ route, clients }) => {
-    const names = clients.map((client) => client.name).join(' · ');
-    const src = el(
-      'div',
-      exchangeGlyph('server'),
-      el('div', el('b', route.name), el('small', names)),
-    );
-    src.className = 'exchange-source';
-    const card = el('div', src);
-    card.className = 'exchange-box';
-    return card;
-  });
-
-  const cancel = button('Keep editing', () => dialog.close());
-  const proceed = button('Save and pause access', () => {
-    confirmed = true;
-    dialog.close();
-    onConfirm();
-  });
-  proceed.className = 'primary';
-
-  const foot = el('div', cancel, proceed);
-  foot.className = 'exchange-foot';
-  const note = el(
-    'p',
-    'Review these clients under Providers → Access before they can use the new settings.',
-  );
-  note.className = 'provider-note';
-
-  dialog.append(
-    el('h2', 'Save and require reapproval?'),
-    el(
-      'p',
-      `Saving will pause access for ${count} approved ${count === 1 ? 'client' : 'clients'}. Their proxy tokens won’t change.`,
-    ),
-    ...rows,
-    note,
-    foot,
-  );
-  host.append(dialog);
-  dialog.showModal();
-  cancel.focus();
 }

@@ -27,7 +27,7 @@ func customRefreshSecret(t *testing.T, refreshTok, tokenURL, allowedOrigin strin
 	return string(b)
 }
 
-func TestCustomRefreshExchangeLifecycleScopeAndReapproval(t *testing.T) {
+func TestCustomRefreshExchangeLifecycleKeepsApproval(t *testing.T) {
 	var idpCalls atomic.Int32
 	var lastScope, lastRefresh atomic.Value
 	idp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -135,17 +135,13 @@ func TestCustomRefreshExchangeLifecycleScopeAndReapproval(t *testing.T) {
 		}
 	}
 
-	// Changing scope must revoke existing caller approval.
+	// Changing scope keeps existing caller approval and mints with the new scope.
 	exDef.Scope = "read write"
 	if rr := adminRequest(s, "PUT", "exchanges", map[string]any{"revision": s.snap.revision, "name": "custom-ex", "exchange": exDef}, cookie, csrf); rr.Code != 200 {
 		t.Fatalf("update scope: %d %s", rr.Code, rr.Body)
 	}
-	if w := relayRequest(s, tok, "GET", "/posts.json", nil, nil); w.Code != 401 {
-		t.Fatalf("scope change did not revoke grant: code=%d", w.Code)
-	}
 
-	// Reapprove, dispatch with new scope, then replace secret with mismatched pin (rejected) and new refresh_token (revokes grant).
-	tok = caller(t, s, "relay-route")
+	// Replace secret with mismatched pin (rejected) and new refresh_token (keeps grant).
 	if w := relayRequest(s, tok, "GET", "/posts.json", nil, nil); w.Code != 200 || lastScope.Load() != "read write" {
 		t.Fatalf("scoped dispatch failed: code=%d scope=%q", w.Code, lastScope.Load())
 	}
@@ -160,10 +156,6 @@ func TestCustomRefreshExchangeLifecycleScopeAndReapproval(t *testing.T) {
 	if s.snap.exchanges["custom-ex"].Status().Cached {
 		t.Fatal("secret replacement retained stale token cache")
 	}
-	if w := relayRequest(s, tok, "GET", "/posts.json", nil, nil); w.Code != 401 {
-		t.Fatalf("refresh token change did not revoke grant: code=%d", w.Code)
-	}
-	tok = caller(t, s, "relay-route")
 	if w := relayRequest(s, tok, "GET", "/posts.json", nil, nil); w.Code != 200 || lastRefresh.Load() != "rt-2" {
 		t.Fatalf("rotated secret dispatch failed: code=%d refresh=%q", w.Code, lastRefresh.Load())
 	}
