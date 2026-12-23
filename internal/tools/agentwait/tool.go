@@ -74,6 +74,24 @@ type State struct {
 	Err    error
 }
 
+// settled reports whether a target's result is ready to collect. A local run
+// turns terminal before its final save, and it can be continued only once Done
+// closes. Stored rows have no Done.
+func (s State) settled() bool {
+	if !agentrun.Terminal(s.Record.Status) {
+		return false
+	}
+	if s.Done == nil {
+		return true
+	}
+	select {
+	case <-s.Done:
+		return true
+	default:
+		return false
+	}
+}
+
 // Host supplies tools-package child state to wait operations.
 type Host interface {
 	Snapshot(ctx context.Context, parent string, ids []string) []State
@@ -230,7 +248,7 @@ func waitAll(ctx context.Context, parent string, a WaitArgs, list []State, h Hos
 		if maxWait > 0 {
 			state = h.Snapshot(ctx, parent, []string{state.ID})[0]
 		}
-		if state.Err == nil && state.Handle != nil && !agentrun.Terminal(state.Record.Status) {
+		if state.Err == nil && state.Handle != nil && !state.settled() {
 			if remaining := time.Until(deadline); remaining > 0 {
 				attached := h.Attach(state.Handle)
 				h.Wait(ctx, state.Handle, remaining)
@@ -274,7 +292,7 @@ func awaitEarly(ctx context.Context, parent string, a WaitArgs, list []State, h 
 		cases := []reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(waitCtx.Done())}}
 		seen := make(map[<-chan struct{}]bool)
 		for _, state := range list {
-			if state.Err != nil || agentrun.Terminal(state.Record.Status) || state.Done == nil || seen[state.Done] {
+			if state.Err != nil || state.settled() || state.Done == nil || seen[state.Done] {
 				continue
 			}
 			seen[state.Done] = true
@@ -301,7 +319,7 @@ func earlyResult(a WaitArgs, list []State) int {
 	chosen := -1
 	for i, state := range list {
 		r := state.Record
-		if state.Err != nil || !agentrun.Terminal(r.Status) || !r.CollectedAt.IsZero() || (a.FailFast && r.Status == "completed") {
+		if state.Err != nil || !state.settled() || !r.CollectedAt.IsZero() || (a.FailFast && r.Status == "completed") {
 			continue
 		}
 		if chosen < 0 || r.UpdatedAt.Before(list[chosen].Record.UpdatedAt) {
@@ -317,7 +335,7 @@ func renderEarly(ctx context.Context, a WaitArgs, list []State, h Host, waited b
 		if a.ReturnWhen == "any" {
 			return i == chosen
 		}
-		return chosen < 0 || (agentrun.Terminal(state.Record.Status) && state.Record.CollectedAt.IsZero())
+		return chosen < 0 || (state.settled() && state.Record.CollectedAt.IsZero())
 	}, waited && chosen < 0)
 }
 

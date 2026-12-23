@@ -164,6 +164,53 @@ func TestWaitAgentDefaultBudgetAndExplicitZero(t *testing.T) {
 	}
 }
 
+// finishingHost has a completed run whose final save ends only once a caller
+// waits for it.
+type finishingHost struct {
+	scopedAttachHost
+	done  chan struct{}
+	early bool
+}
+
+func (h *finishingHost) Snapshot(ctx context.Context, parent string, ids []string) []State {
+	states := h.scopedAttachHost.Snapshot(ctx, parent, ids)
+	for i := range states {
+		states[i].Record.Status, states[i].Done = "completed", h.done
+	}
+	return states
+}
+
+func (h *finishingHost) Attach(handle any) any {
+	close(h.done)
+	return h.scopedAttachHost.Attach(handle)
+}
+
+func (h *finishingHost) Deliver(ctx context.Context, record session.AgentRun, handle any) core.ToolOutput {
+	select {
+	case <-h.done:
+	default:
+		h.early = true
+	}
+	return h.scopedAttachHost.Deliver(ctx, record, handle)
+}
+
+func TestWaitAgentCollectsCompletedRunOnlyAfterItsFinalSave(t *testing.T) {
+	for name, args := range map[string]WaitArgs{
+		"all":       {},
+		"any":       {ReturnWhen: "any"},
+		"fail_fast": {FailFast: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := &finishingHost{done: make(chan struct{})}
+			args.AgentIDs, args.MaxWait = []string{"child"}, new(60)
+			out, err := Wait(t.Context(), "parent", args, host)
+			if err != nil || host.early || out.Content != "[{}]" {
+				t.Fatalf("collected before the save finished=%v, out=%+v, err=%v", host.early, out, err)
+			}
+		})
+	}
+}
+
 func TestWaitAgentAnyParksCodeModePermit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := &failFastHost{done: make(chan struct{}), slow: make(chan struct{}), ready: make(chan struct{})}
