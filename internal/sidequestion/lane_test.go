@@ -88,7 +88,8 @@ func (p *forkableProvider) CleanupMCP() { p.cleanupCalls++ }
 func testTranscriptDigest(messages []core.Message) string {
 	hash := sha256.New()
 	for _, message := range messages {
-		fmt.Fprintf(hash, "%s\x01%s\x02", message.Role, core.MessageText(message))
+		parts, _ := json.Marshal(message.Parts)
+		fmt.Fprintf(hash, "%s\x01%s\x02", message.Role, parts)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }

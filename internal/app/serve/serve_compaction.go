@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm"
@@ -20,7 +19,6 @@ var (
 
 type preparedSessionCompaction struct {
 	rt           *serveRuntime
-	sessionID    string
 	history      []core.Message
 	systemPrompt string
 	model        string
@@ -41,7 +39,7 @@ func (rt *serveRuntime) prepareCompaction(ctx context.Context, sessionID string)
 		rt.compacting.Store(false)
 		return nil, errServeSessionBusy
 	}
-	prepared := &preparedSessionCompaction{rt: rt, sessionID: sessionID}
+	prepared := &preparedSessionCompaction{rt: rt}
 	if rt.provider == nil || rt.store == nil || strings.TrimSpace(sessionID) == "" {
 		prepared.release()
 		return nil, errServeCompactionUnavailable
@@ -109,7 +107,7 @@ func (rt *serveRuntime) compactSession(ctx context.Context, sessionID string) (*
 }
 
 func (p *preparedSessionCompaction) execute(ctx context.Context) (*engine.CompactionResult, error) {
-	rt, sessionID := p.rt, p.sessionID
+	rt := p.rt
 	// Providers that own their context (claude-bin) compact natively in place;
 	// term-llm's transcript is left untouched.
 	if native, ok, err := llm.NativeCompact(ctx, rt.provider, core.NativeCompactRequest{SystemPrompt: p.systemPrompt, Model: p.model}); ok {
@@ -138,11 +136,6 @@ func (p *preparedSessionCompaction) execute(ctx context.Context) (*engine.Compac
 		return nil, fmt.Errorf("compress conversation: empty result")
 	}
 	rt.recordHelperStats("compaction", result.Model, result.Usage)
-	if rt.engine != nil {
-		if err := rt.engine.PrepareCompactionContext(ctx, sessionID, rt.selectTools(nil), result); err != nil {
-			slog.Warn("plan restoration after manual serve compaction failed; continuing without it", "error", err)
-		}
-	}
 
 	updated, _, refreshed, err := session.ApplyCompaction(ctx, rt.store, rt.sessionMeta, nil, result)
 	if err != nil {

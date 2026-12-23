@@ -304,7 +304,7 @@ func (m *Model) streamCompactionCallback(streamSess *session.Session, generation
 			// persistence callbacks extend this compacted base with assistant/tool
 			// work produced after the boundary; replaying a frozen snapshot on the
 			// UI goroutine would erase those additions.
-			m.setStreamingContextMessages(result.ActiveMessages())
+			m.setStreamingContextMessages(result.NewMessages)
 			msg.model = result.Model
 			msg.usage = result.Usage
 		}

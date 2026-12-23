@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 )
 
@@ -452,7 +453,7 @@ func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload Re
 	return newEventStreamWithCancelHook(ctx, func() { _ = resp.Body.Close() }, func(ctx context.Context, send eventSender) error {
 		defer resp.Body.Close()
 
-		reader := bufio.NewReader(resp.Body)
+		reader := bufio.NewReader(stream.LimitStalls(resp.Body, "Responses API SSE"))
 
 		var lastEventType string
 		var eventData []byte
@@ -460,6 +461,7 @@ func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload Re
 		handler.diagnosticText = providerhttp.NewDiagnosticRedactor(client.directConfiguredHeaders())
 		handler.ordered = httpPayload.orderedOutput()
 		sawTerminal := false
+		var stalled *StreamIncompleteError
 
 		flushEvent := func() (bool, error) {
 			if len(eventData) == 0 {
@@ -495,6 +497,9 @@ func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload Re
 
 		for {
 			line, eof, err := readSSELineBytes(reader)
+			if errors.As(err, &stalled) {
+				break
+			}
 			if err != nil {
 				return fmt.Errorf("Responses API streaming error: %w", err)
 			}
@@ -567,10 +572,8 @@ func (c *ResponsesClient) streamHTTPPrepared(ctx context.Context, httpPayload Re
 		}
 
 		if !sawTerminal {
-			if err := handler.FinishIncomplete(send); err != nil {
-				return &StreamIncompleteError{Transport: "Responses API SSE", Terminal: "response.completed or [DONE]", Err: err}
-			}
-			return &StreamIncompleteError{Transport: "Responses API SSE", Terminal: "response.completed or [DONE]"}
+			err := errors.Join(stalled.Unwrap(), handler.FinishIncomplete(send))
+			return &StreamIncompleteError{Transport: "Responses API SSE", Terminal: "response.completed or [DONE]", Err: err}
 		}
 
 		return handler.Finish(send)

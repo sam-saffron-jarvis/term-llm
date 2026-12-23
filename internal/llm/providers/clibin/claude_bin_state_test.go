@@ -83,13 +83,13 @@ func TestClaudeResumeBoundarySurvivesSystemPromptChange(t *testing.T) {
 		"legacy":  claudeDigest(transcript, 3, true),
 	} {
 		p := &ClaudeBinProvider{sessionID: "s", messagesSent: 3, transcriptDigest: digest}
-		if !p.resumeBoundaryValid(transcript) {
+		if !p.resumeBoundaryValid(core.Request{Messages: transcript}) {
 			t.Fatalf("%s digest rejected its own transcript", name)
 		}
-		if name == "current" && !p.resumeBoundaryValid(changedPrompt) {
+		if name == "current" && !p.resumeBoundaryValid(core.Request{Messages: changedPrompt}) {
 			t.Fatal("system prompt change must not invalidate the resume boundary")
 		}
-		if p.resumeBoundaryValid(rewritten) {
+		if p.resumeBoundaryValid(core.Request{Messages: rewritten}) {
 			t.Fatalf("%s digest accepted a rewritten user turn", name)
 		}
 	}
@@ -153,5 +153,54 @@ func TestClaudePromptTooLongDiscardsNativeSession(t *testing.T) {
 	}
 	if text := h.inputText(t); !strings.Contains(text, "original task") || !strings.Contains(text, "oh hello") {
 		t.Fatalf("fresh turn did not replay the durable transcript: %s", text)
+	}
+}
+
+// Sessions saved by older versions counted request-only context too. They
+// resume, and count only saved messages from then on.
+func TestClaudeResumesSessionThatCountedContext(t *testing.T) {
+	history := []core.Message{core.SystemText("be helpful"), core.UserText("turn one"), core.AssistantText("answer one"), core.UserText("turn two")}
+	counted := []core.Message{history[0], core.RequestOnlyText(core.RoleDeveloper, "guidance"), history[1]}
+	req := core.Request{Messages: history, ProviderConversation: &core.ProviderConversation{
+		Messages: history,
+		Earlier:  func(int) [][]core.Message { return [][]core.Message{counted[:1], counted} },
+	}}
+	for digest, resumes := range map[string]bool{claudeTranscriptDigest(counted, 3): true, "of another conversation": false} {
+		h := newClaudeContinuationHarness(t, "session-1")
+		h.provider.sessionID, h.provider.messagesSent, h.provider.transcriptDigest = "session-1", len(counted), digest
+		h.request(t, req)
+		if got := h.inputText(t); h.resumed() != resumes || (got == "turn two") != resumes {
+			t.Fatalf("resumed = %v with %q, want %v", h.resumed(), got, resumes)
+		}
+		if h.provider.messagesSent != len(history) || h.provider.transcriptDigest != claudeTranscriptDigest(history, len(history)) {
+			t.Fatalf("counted %d messages, want the %d saved ones", h.provider.messagesSent, len(history))
+		}
+	}
+}
+
+// An API error means that Claude Code has the message. Trying again must not
+// send it the whole conversation on top of its own copy.
+func TestClaudeRetryAfterAPIErrorRepeatsOnlyThePrompt(t *testing.T) {
+	h := newClaudeContinuationHarness(t, "session-1")
+	history := []core.Message{core.SystemText("be helpful"), core.UserText("turn one")}
+	h.turn(t, history...)
+	history = append(history, core.AssistantText("answer one"), core.UserText("turn two"))
+	succeed := h.provider.commandRunner
+	h.provider.commandRunner = func(context.Context, []string, string, string, string, bool, eventSender, bool, bool) error {
+		return errors.New("claude API error: overloaded")
+	}
+	stream, err := h.provider.Stream(t.Context(), core.Request{Messages: history})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event, err := stream.Recv(); err != nil || event.Err == nil {
+		t.Fatalf("event = %+v, %v, want the API error", event, err)
+	}
+	stream.Close()
+
+	h.provider.commandRunner = succeed
+	h.turn(t, history...)
+	if got := h.inputText(t); !h.resumed() || got != "turn two" {
+		t.Fatalf("resumed = %v with %q, want only the failed message", h.resumed(), got)
 	}
 }

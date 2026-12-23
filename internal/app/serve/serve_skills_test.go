@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -613,6 +615,61 @@ func TestServeSkillRunResultSerializesWithRuntimeAndUpdatesHistory(t *testing.T)
 	runtime.mu.Unlock()
 	if len(history) != 2 || history[1].Role != core.RoleDeveloper || !strings.Contains(core.MessageText(history[1]), "runtime result") {
 		t.Fatalf("runtime history after skill result = %#v", history)
+	}
+}
+
+// Running an isolated skill creates the session's runtime without loading its
+// chat. The result must not pass for all of it when the next message is saved.
+func TestServeIsolatedSkillKeepsUnloadedChat(t *testing.T) {
+	setup, root := serveSkillTestSetup(t)
+	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	if err := store.Create(t.Context(), &session.Session{ID: "sess-reopened", CWD: root, Provider: "mock", Model: "mock-model"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range []core.Message{core.UserText("old question"), core.AssistantText("old answer")} {
+		if err := store.AddMessage(t.Context(), "sess-reopened", session.NewMessage("sess-reopened", message, -1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := mockprovider.NewMockProvider("mock").AddTextResponse("new answer")
+	runtime := &serveRuntime{provider: provider, providerKey: "mock", engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock-model"}
+	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) { return runtime, nil })
+	defer manager.Close()
+	putTestSession(manager, "sess-reopened", runtime)
+	srv := &serveServer{store: store, sessionMgr: manager, skillsSetup: setup}
+	srv.skillChildRunnerFactory = func(string, *serveRuntime) (runpkg.ChildRunner, error) { return &fakeServeSkillChildRunner{}, nil }
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-reopened/skills/invoke", strings.NewReader(`{"name":"forked"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("session_id", "sess-reopened")
+	rr := httptest.NewRecorder()
+	srv.handleSessionByID(rr, req)
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("invoke: %d %s", rr.Code, rr.Body)
+	}
+	srv.skillRunsWG.Wait()
+
+	if _, err := runtime.Run(t.Context(), true, false, []core.Message{core.UserText("new question")}, core.Request{SessionID: "sess-reopened"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.GetMessages(t.Context(), "sess-reopened", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chat []string
+	for _, row := range rows {
+		if row.Role == core.RoleUser || row.Role == core.RoleAssistant {
+			chat = append(chat, row.TextContent)
+		}
+	}
+	if want := []string{"old question", "old answer", "new question", "new answer"}; !slices.Equal(chat, want) {
+		t.Fatalf("chat = %q, want %q", chat, want)
+	}
+	read := ""
+	for _, message := range provider.RecordedRequests()[0].Messages {
+		read += core.MessageText(message) + "\n"
+	}
+	if !strings.Contains(read, "old answer") || !strings.Contains(read, "Web review complete") {
+		t.Fatalf("model read: %s", read)
 	}
 }
 

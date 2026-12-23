@@ -10,7 +10,6 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -91,52 +90,13 @@ func (c *Controller) pinnedGenerationLive(sessionID string, binding tools.Collab
 	return live
 }
 
-func (c *Controller) PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error) {
+// Instructions implements tools.CollaborativeShellController.
+func (c *Controller) Instructions(ctx context.Context, sessionID string) string {
 	binding, ok := tools.CollaborativeShellRunBindingFromContext(ctx)
 	if !ok || !c.pinnedGenerationLive(sessionID, binding) {
-		return messages, nil
+		return ""
 	}
-	for _, message := range messages {
-		if message.Role == core.RoleDeveloper && CollectLLMText(message) == CollaborativeShellInstruction {
-			return messages, nil
-		}
-	}
-	insert := 0
-	for insert < len(messages) {
-		message := messages[insert]
-		if message.Role == core.RoleSystem {
-			insert++
-			continue
-		}
-		if message.Role == core.RoleDeveloper && !strings.HasPrefix(strings.TrimSpace(CollectLLMText(message)), "<collaborative_shell_activity ") {
-			insert++
-			continue
-		}
-		break
-	}
-	instruction := core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: CollaborativeShellInstruction}}}
-	out := make([]core.Message, 0, len(messages)+1)
-	out = append(out, messages[:insert]...)
-	out = append(out, instruction)
-	out = append(out, messages[insert:]...)
-	return out, nil
-}
-
-func (c *Controller) PrepareCompactionContext(ctx context.Context, sessionID string, result *engine.CompactionResult) error {
-	if result == nil {
-		return nil
-	}
-	binding, ok := tools.CollaborativeShellRunBindingFromContext(ctx)
-	if !ok || !c.pinnedGenerationLive(sessionID, binding) {
-		return nil
-	}
-	for _, message := range result.EphemeralMessages {
-		if message.Role == core.RoleDeveloper && CollectLLMText(message) == CollaborativeShellInstruction {
-			return nil
-		}
-	}
-	result.EphemeralMessages = append(result.EphemeralMessages, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: CollaborativeShellInstruction}}})
-	return nil
+	return CollaborativeShellInstruction
 }
 
 // CollectLLMText concatenates the text parts of message.

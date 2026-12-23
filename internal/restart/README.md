@@ -46,7 +46,8 @@ use explicit root admission.
   remain available during drain. New user operations are rejected before effects.
 - Jobs acquires ownership before claiming a run and retains it through terminal
   persistence and notification. Queued jobs stay queued; reload never requeues an
-  already-started job.
+  already-started job. A notice for a suspended web turn is held until that turn
+  ends, and moves to the new process with it.
 - Telegram transfers its next update offset, chat history and pending engine
   continuations. Resumed replies reuse the existing message and do not insert
   another user turn; pending replies launch before polling more updates.

@@ -309,15 +309,7 @@ func TestCodeModeUpdatePlanAuthoritySharesConfiguredController(t *testing.T) {
 	}
 	// The live request-context projection observes the same state, proving the
 	// nested call did not succeed into a detached controller.
-	messages, err := livePlan.PrepareRequestContext(ctx, "plan-session", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var text strings.Builder
-	for _, message := range messages {
-		text.WriteString(core.MessageText(message))
-	}
-	if !strings.Contains(text.String(), "<current_execution_plan>") || !strings.Contains(text.String(), "Inspect binding") {
-		t.Fatalf("live plan projection missing nested update: %q", text.String())
+	if got := planContext(t, livePlan, "plan-session").Plan; !strings.Contains(got, "<current_execution_plan>") || !strings.Contains(got, "Inspect binding") {
+		t.Fatalf("live plan projection missing nested update: %q", got)
 	}
 }

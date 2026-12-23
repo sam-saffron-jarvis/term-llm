@@ -1,6 +1,8 @@
 package core
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,6 +71,44 @@ func TestSanitizeToolHistory(t *testing.T) {
 	}
 	if len(out[1].Parts) != 1 {
 		t.Fatalf("orphan result kept: %+v", out[1].Parts)
+	}
+}
+
+// Another process can save a message while a tool runs, such as when a job ends.
+// Most APIs reject a user message between a tool call and its result.
+func TestSanitizeToolHistoryPutsResultsFirst(t *testing.T) {
+	calls := func(ids ...string) Message {
+		message := Message{Role: RoleAssistant}
+		for _, id := range ids {
+			message.Parts = append(message.Parts, Part{Type: PartToolCall, ToolCall: &ToolCall{ID: id, Name: "n"}})
+		}
+		return message
+	}
+	result := func(id string) Message {
+		return Message{Role: RoleTool, Parts: []Part{{Type: PartToolResult, ToolResult: &ToolResult{ID: id}}}}
+	}
+	notice, second, done := UserText("job ended"), UserText("another job ended"), AssistantText("done")
+	note := RequestOnlyText(RoleDeveloper, "note")
+	for _, tc := range []struct {
+		name           string
+		messages, want []Message
+	}{
+		{"in order", []Message{calls("1"), result("1"), notice, done}, []Message{calls("1"), result("1"), notice, done}},
+		{"before the result", []Message{second, calls("1"), notice, result("1"), done}, []Message{second, calls("1"), result("1"), notice, done}},
+		{"between results", []Message{calls("1", "2"), notice, result("2"), second, result("1")}, []Message{calls("1", "2"), result("2"), result("1"), notice, second}},
+		{"in two calls", []Message{calls("1"), notice, result("1"), calls("2"), second, result("2")}, []Message{calls("1"), result("1"), notice, calls("2"), result("2"), second}},
+		{"developer message stays", []Message{calls("1"), note, result("1")}, []Message{calls("1"), note, result("1")}},
+		{"after a repair", []Message{result("0"), calls("1"), notice, note, result("1")}, []Message{calls("1"), note, result("1"), notice}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := slices.Clone(tc.messages)
+			if got := SanitizeToolHistory(tc.messages); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tc.want)
+			}
+			if !reflect.DeepEqual(tc.messages, before) {
+				t.Error("input changed")
+			}
+		})
 	}
 }
 

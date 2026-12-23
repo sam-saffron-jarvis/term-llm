@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func CollectTextParts(parts []Part) string {
 	var b strings.Builder
@@ -56,26 +59,16 @@ func IsDirectSkillActivation(role Role, parts []Part) bool {
 
 // InsertRequestContext restores request-only instructions before their admitting
 // user turn (one-based), preserving native delivery cursors as history grows.
-// Zero or an absent turn falls back to the leading system/developer prefix.
-func InsertRequestContext(messages []Message, contextMessage Message, userTurn int) []Message {
-	insertAt := 0
-	for insertAt < len(messages) && (messages[insertAt].Role == RoleSystem || messages[insertAt].Role == RoleDeveloper) {
-		insertAt++
-	}
-	seen := 0
+func InsertRequestContext(messages []Message, instructions string, userTurn int) []Message {
 	for i, message := range messages {
-		if message.Role == RoleUser {
-			seen++
-			if seen == userTurn {
-				insertAt = i
-				break
-			}
+		if !IsPrompt(message) {
+			continue
+		}
+		if userTurn--; userTurn == 0 {
+			return slices.Insert(slices.Clip(messages), i, RequestOnlyText(RoleDeveloper, instructions))
 		}
 	}
-	out := make([]Message, 0, len(messages)+1)
-	out = append(out, messages[:insertAt]...)
-	out = append(out, contextMessage)
-	return append(out, messages[insertAt:]...)
+	return messages
 }
 
 // StallGuardTextCap is the maximum length in runes of each classifier excerpt.

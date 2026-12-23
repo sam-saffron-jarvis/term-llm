@@ -71,6 +71,22 @@ func AddMessageWithTranscriptRev(ctx context.Context, store session.Store, sessi
 	return rev, err
 }
 
+// ChangedElsewhere reports whether another process has changed the transcript
+// since this one last did.
+func ChangedElsewhere(ctx context.Context, store session.Store, sessionID string) bool {
+	reporter, reports := store.(session.OwnTranscriptRevReporter)
+	indexer, indexes := store.(session.TranscriptIndexer)
+	if !reports || !indexes {
+		return false
+	}
+	own, wrote := reporter.OwnTranscriptRev(sessionID)
+	if !wrote {
+		return false
+	}
+	rev, err := indexer.TranscriptRev(ctx, sessionID)
+	return err == nil && rev != own
+}
+
 // WriteTranscriptWithRev writes through ReplaceMessages, or ResetMessages
 // when reset, reporting the committed transcript revision when supported.
 func WriteTranscriptWithRev(ctx context.Context, store session.Store, sessionID string, messages []session.Message, reset bool) (int64, error) {

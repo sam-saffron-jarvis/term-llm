@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/app/serve/authorship"
 	"github.com/term-llm/term-llm/internal/app/serve/compactions"
+	"github.com/term-llm/term-llm/internal/app/serve/jobnotice"
 	"github.com/term-llm/term-llm/internal/app/serve/sessioninputs"
 	"github.com/term-llm/term-llm/internal/app/serve/sideweb"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
@@ -67,8 +68,7 @@ type serveRuntime struct {
 	mcpManager             *mcp.Manager
 	mcpAuthRequiredGrants  map[string]string // observed grant revisions; guarded by mu
 	toolDiscovery          config.ToolDiscoveryConfig
-	store                  session.Store
-	goalStore              session.Store
+	store, goalStore       session.Store
 	syntheticUserCB        func(context.Context, core.Message) error
 	baseSystemPrompt       string // agent-resolved prompt before workspace skill metadata
 	systemPrompt           string
@@ -84,8 +84,7 @@ type serveRuntime struct {
 	forceExternalSearch    bool
 	maxTurns               int
 	toolMap                map[string]string
-	debug                  bool
-	debugRaw               bool
+	debug, debugRaw        bool
 	autoCompact            bool
 	borrowedEngine         bool
 	borrowedStart          []core.Message // immutable anchor retained by stateless runs sharing provider state
@@ -107,6 +106,7 @@ type serveRuntime struct {
 	turnCompletedCB        engine.TurnCompletedCallback
 	compactionCB           engine.CompactionCallback
 	pendingCompactions     compactions.Queue
+	jobNotices             jobnotice.Queue
 	pendingApprovals       map[string]*servePendingApproval
 	approvalEventFunc      func(event string, data map[string]any) error
 	approvalCtx            context.Context
@@ -891,7 +891,7 @@ func (rt *serveRuntime) ensurePersistedSession(ctx context.Context, sessionID st
 			return false
 		}
 	}
-	if rt.sessionMeta != nil && rt.sessionMeta.ID == sessionID {
+	if rt.sessionMeta != nil && rt.sessionMeta.ID == sessionID && !rt.forgetChangedHistory(ctx, sessionID) {
 		// Metadata-only setup (for example restoring a worktree BaseDir or
 		// updating reasoning settings) can populate sessionMeta before the first
 		// post-restart run. Never treat metadata as proof that the transcript is
@@ -1588,7 +1588,7 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 		defer cancel()
 		awaitStopped(waitCtx)
 	}()
-	defer rt.mu.Unlock()
+	defer func() { rt.releaseRun(runOnceErr) }()
 	defer func() {
 		if streamStopped || (!completedTurn && runOnceErr != nil && ctx.Err() != nil) {
 			awaitStopped = rt.signalStoppedChildren(ctx, req.SessionID)

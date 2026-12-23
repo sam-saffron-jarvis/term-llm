@@ -2,9 +2,11 @@ package opencompat
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 )
 
@@ -44,6 +46,26 @@ func (p *OpenAICompatProvider) Model() string { return p.model }
 
 // SetNoStreamOptions controls whether stream_options is omitted from requests.
 func (p *OpenAICompatProvider) SetNoStreamOptions(v bool) { p.noStreamOptions = v }
+
+// SetSelfHosted marks a server that may run on someone's own machine, where a
+// model can take longer than stream.StallTimeout to say anything.
+func (p *OpenAICompatProvider) SetSelfHosted(v bool) { p.selfHosted = v }
+
+// chatClient returns the client for a request with a prompt. The others don't
+// need more time on a self-hosted server.
+func (p *OpenAICompatProvider) chatClient() *http.Client {
+	if p.selfHosted && ParentHooks.SelfHostedHTTPClient != nil {
+		return ParentHooks.SelfHostedHTTPClient()
+	}
+	return httpClient()
+}
+
+func (p *OpenAICompatProvider) limitStalls(body io.ReadCloser) io.ReadCloser {
+	if p.selfHosted {
+		return body
+	}
+	return stream.LimitStalls(body, p.name+" SSE")
+}
 
 // SetVLLMThinkingParam overrides the vLLM chat_template_kwargs thinking key.
 func (p *OpenAICompatProvider) SetVLLMThinkingParam(v string) { p.vllmThinkingParam = v }

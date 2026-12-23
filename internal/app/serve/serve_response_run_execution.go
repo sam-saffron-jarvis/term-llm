@@ -139,6 +139,7 @@ func (s *serveServer) executeResponseRun(runCtx context.Context, releaseReload, 
 		inputMessages = nil
 		replaceHistory = false
 	}
+	runtime.endSuspension()
 	if options.onResult != nil {
 		options.onResult(result, err)
 	}

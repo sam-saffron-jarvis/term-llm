@@ -9,7 +9,8 @@ import (
 // MaxWebSocketTurns bounds the total callbacks from one WebSocket, including
 // turns emitted by Finish. Once full, the observer ignores new response IDs
 // without evicting previously seen IDs or abandoning already observed starts.
-const MaxWebSocketTurns = maxResponseIDs
+// A connection lasts up to an hour, so this allows a response every second.
+const MaxWebSocketTurns = 4096
 
 // WebSocketTurn is one immutable, server-observed Responses turn. It never
 // exposes the response ID. Outcome is "complete", "incomplete", or "unknown".
@@ -39,7 +40,8 @@ func (w *WebSocket) SetTurnObserver(observe func(WebSocketTurn)) {
 	}
 	w.turns, w.client = nil, nil
 	if observe != nil {
-		w.turns = &webSocketTurns{observe: observe, starts: make(map[string]webSocketStart)}
+		w.turns = &webSocketTurns{observe: observe, starts: make(map[string]webSocketStart), activity: w.activity}
+		w.activity.known.Store(true)
 	}
 }
 
@@ -52,6 +54,7 @@ type webSocketStart struct {
 type webSocketTurns struct {
 	observe      func(WebSocketTurn)
 	starts       map[string]webSocketStart
+	activity     *webSocketActivity
 	afterGap     bool
 	pendingMeta  *requestmeta.Metadata
 	pendingAt    time.Time
@@ -123,13 +126,11 @@ func (t *webSocketTurns) end(id, outcome string, u Usage, bad bool, metadata *Re
 }
 
 func (t *webSocketTurns) request(data []byte) {
-	if t.lostRequests {
-		return
-	}
 	meta, skipped, valid := requestmeta.WebSocketCreate(data)
 	if !valid {
 		t.loseRequests()
-	} else if skipped || meta != nil {
+	}
+	if meta != nil || skipped || !valid { // The server may accept what we can't read.
 		t.noteRequest(meta)
 	}
 }
@@ -137,6 +138,7 @@ func (t *webSocketTurns) request(data []byte) {
 // A skipped client message occupies the next create slot, but provides no
 // evidence for it. A server creation consumes that slot and restores matching.
 func (t *webSocketTurns) noteRequest(meta *requestmeta.Metadata) {
+	t.activity.request()
 	if t.lostRequests || !t.pendingAt.IsZero() {
 		// Without an echoed ID, overlapping creates cannot safely be paired.
 		t.loseRequests()

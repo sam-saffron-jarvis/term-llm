@@ -56,7 +56,12 @@ func newAgentWakeFixture(t *testing.T, provider *mockprovider.MockProvider) (*se
 
 func newAgentWakeFixtureWithProvider(t *testing.T, provider core.Provider) (*serveServer, *session.SQLiteStore, *serveRuntime) {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
+	return newAgentWakeFixtureAt(t, provider, filepath.Join(t.TempDir(), "session.db"))
+}
+
+func newAgentWakeFixtureAt(t *testing.T, provider core.Provider, path string) (*serveServer, *session.SQLiteStore, *serveRuntime) {
+	t.Helper()
+	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
 	if err != nil {
 		t.Fatal(err)
 	}

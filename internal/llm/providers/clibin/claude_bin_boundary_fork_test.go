@@ -286,7 +286,7 @@ func TestHandoverSuffixForkStillIgnoresTheParentBoundaryOffset(t *testing.T) {
 		t.Fatalf("suffix fork carried a parent offset: sent=%d digest=%q", clone.messagesSent, clone.transcriptDigest)
 	}
 	suffix := []core.Message{core.SystemText("system"), core.UserText("handover policy"), core.UserText("trigger")}
-	if !clone.resumeBoundaryValid(suffix) {
+	if !clone.resumeBoundaryValid(core.Request{Messages: suffix}) {
 		t.Fatal("suffix fork would reset its resumed session and lose all conversation history")
 	}
 	if clone.sessionID != "live-session" || !clone.forkSession {

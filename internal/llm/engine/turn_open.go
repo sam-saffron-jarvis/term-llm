@@ -100,8 +100,10 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 		}
 	}
 	// Prepare the final turn (follow-up turns were prepared before the planner).
-	if attempt == maxTurns-1 && attempt > 0 {
-		req.Messages = append(req.Messages, core.DeveloperText(stopSearchToolHint))
+	if attempt == maxTurns-1 && attempt > 0 && !compaction.softActive {
+		if core.MessageText(req.Messages[len(req.Messages)-1]) != stopSearchToolHint { // unless it's retried
+			req.Messages = append(req.Messages, core.RequestOnlyText(core.RoleDeveloper, stopSearchToolHint))
+		}
 		if req.LastTurnToolChoice != nil {
 			req.ToolChoice = *req.LastTurnToolChoice
 		}

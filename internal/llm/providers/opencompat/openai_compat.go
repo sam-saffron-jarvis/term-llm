@@ -68,6 +68,7 @@ type OpenAICompatProvider struct {
 	thinkingParam     string                       // Optional chat_template_kwargs key set to true when reasoning effort is requested
 	modelConfigs      []config.ProviderModelConfig // Optional per-model aliases/metadata from config
 	maxOutputTokens   int                          // Provider-level fallback, overridden by model metadata
+	selfHosted        bool                         // If true, a model may stay silent for much longer
 }
 
 func NewOpenAICompatProvider(baseURL, apiKey, model, name string) *OpenAICompatProvider {
@@ -353,7 +354,7 @@ func normalizeCompatModelPrice(price float64) float64 {
 }
 
 func (p *OpenAICompatProvider) makeRequest(ctx context.Context, method, endpoint string, body []byte) (*http.Response, error) {
-	return p.requestAt(ctx, method, p.baseURL+endpoint, body, p.baseURL, false)
+	return p.requestAt(ctx, httpClient(), method, p.baseURL+endpoint, body, p.baseURL, false)
 }
 
 // applyHeaders sets the common request headers: content type, optional bearer
@@ -385,12 +386,12 @@ func (p *OpenAICompatProvider) makeChatRequest(ctx context.Context, req oaiChatR
 	}
 	// Use chatURL directly if set, otherwise use baseURL + endpoint
 	if p.chatURL != "" {
-		return p.requestAt(ctx, "POST", p.chatURL, body, p.chatURL, true)
+		return p.requestAt(ctx, p.chatClient(), "POST", p.chatURL, body, p.chatURL, true)
 	}
-	return p.makeRequest(ctx, "POST", "/chat/completions", body)
+	return p.requestAt(ctx, p.chatClient(), "POST", p.baseURL+"/chat/completions", body, p.baseURL, false)
 }
 
-func (p *OpenAICompatProvider) requestAt(ctx context.Context, method, url string, body []byte, scope string, exact bool) (*http.Response, error) {
+func (p *OpenAICompatProvider) requestAt(ctx context.Context, client *http.Client, method, url string, body []byte, scope string, exact bool) (*http.Response, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
@@ -403,7 +404,6 @@ func (p *OpenAICompatProvider) requestAt(ctx context.Context, method, url string
 
 	p.applyHeaders(ctx, httpReq)
 
-	client := httpClient()
 	if _, bound := proxyclient.Lookup(url); !bound {
 		client = providerhttp.WithHeaders(client, scope, exact, p.configuredHeaders)
 	}
@@ -718,7 +718,7 @@ func (p *OpenAICompatProvider) Stream(ctx context.Context, req Request) (Stream,
 
 	return newEventStreamWithCancelHook(ctx, func() { _ = resp.Body.Close() }, func(ctx context.Context, send eventSender) (retErr error) {
 		defer resp.Body.Close()
-		decoder := newSSEDecoder(resp.Body, sseDecoderOptions{RequireDone: false, Transport: p.name + " SSE"})
+		decoder := newSSEDecoder(p.limitStalls(resp.Body), sseDecoderOptions{RequireDone: false, Transport: p.name + " SSE"})
 
 		toolState := newCompatToolState()
 		var lastUsage *Usage

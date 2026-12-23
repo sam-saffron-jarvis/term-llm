@@ -332,7 +332,7 @@ func buildApprovalTranscript(prefix, messages []core.Message, assistant core.Mes
 
 func appendApprovalEvidence(dst []core.Message, messages ...core.Message) []core.Message {
 	for _, msg := range messages {
-		if !core.IsStallGuardNudgeMessage(msg) {
+		if !core.IsStallGuardNudgeMessage(msg) && !IsCompactionControlPromptText(core.MessageText(msg)) {
 			dst = append(dst, withoutProviderReplayParts(msg))
 		}
 	}

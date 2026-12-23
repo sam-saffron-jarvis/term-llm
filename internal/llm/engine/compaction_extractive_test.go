@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 )
 
 func condenseToolTurn(i, resultChars int) []core.Message {
@@ -398,25 +397,4 @@ func TestOversizedReplayRetries(t *testing.T) {
 			t.Fatalf("err = %v, calls = %d, commits = %d", err, len(p.calls), commits)
 		}
 	})
-}
-
-// Plans and shell state return to the context after the compaction itself.
-func TestCompactionSizeIncludesRestoredContext(t *testing.T) {
-	result := env.CondenseHistory(condenseHistoryFixture(10, 5, 20_000), 100_000)
-	before := result.Info.AfterTokens
-	result.EphemeralMessages = []core.Message{core.UserText(strings.Repeat("plan ", 1_000))}
-	if err := NewEngine(mockprovider.NewMockProvider("mock"), nil).PrepareCompactionContext(context.Background(), "s1", nil, result); err != nil {
-		t.Fatal(err)
-	}
-	var saved *core.CompactionInfo
-	for _, message := range result.NewMessages {
-		for _, part := range message.Parts {
-			if part.Compaction != nil {
-				saved = part.Compaction
-			}
-		}
-	}
-	if want := core.EstimateReplayTokens(result.ActiveMessages()); saved == nil || saved.AfterTokens != want || want <= before {
-		t.Fatalf("saved facts = %+v, want %d tokens, more than %d", saved, want, before)
-	}
 }

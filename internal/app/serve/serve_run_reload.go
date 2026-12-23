@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/jobnotice"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/process"
@@ -37,6 +38,8 @@ type webRunContinuation struct {
 	AgentEvents     []session.AgentRun
 	AgentWatches    []session.AgentWatchClaim
 	AwaitedEvents   []session.AgentRun
+	JobNotices      []jobnotice.Notice // read from runtime last, as jobs still end while a run is suspended
+	runtime         *serveRuntime
 	View            webRunView
 	Boundary        runboundary.Snapshot
 	Stream          webStreamView
@@ -273,7 +276,9 @@ func (s *serveServer) installWebReload() error {
 					if cancelled {
 						return nil, errors.New("suspended response was cancelled before handoff")
 					}
-					state.Runs = append(state.Runs, *saved)
+					handoff := *saved
+					handoff.JobNotices = saved.runtime.jobNotices.Held()
+					state.Runs = append(state.Runs, handoff)
 				}
 			}
 		}
@@ -328,6 +333,9 @@ func (s *serveServer) resumeWebRun(saved *webRunContinuation, owner string) erro
 		return fmt.Errorf("restore suspended response runtime: %w", err)
 	}
 	rt.cumulativeUsage = saved.CumulativeUsage
+	rt.jobNotices.Suspended.Store(true)
+	_ = rt.saveJobNotices(saved.JobNotices...) // Held until the run ends.
+	saved.JobNotices = nil
 	request := saved.Engine.Request
 	request.Resume = saved.Engine
 	options := startResponseRunOptions{agentCompletion: saved.AgentCompletion, agentBarrier: saved.AgentBarrier, agentEvents: saved.AgentEvents, agentWatches: saved.AgentWatches, resume: saved, uiSession: saved.UI, previousResponseID: saved.View.PreviousResponseID}
@@ -337,13 +345,19 @@ func (s *serveServer) resumeWebRun(saved *webRunContinuation, owner string) erro
 		}
 	}
 	_, err = s.startResponseRun(rt, saved.Stateful, false, nil, request, saved.View.SessionID, options)
-	if err != nil && !saved.Stateful {
-		rt.Close()
+	if err != nil {
+		rt.endSuspension()
+		if !saved.Stateful {
+			rt.Close()
+		}
 	}
 	return err
 }
 
 func (s *serveServer) failWebRunRestore(saved *webRunContinuation) {
+	for _, notice := range saved.JobNotices {
+		_ = notice.Save(context.Background(), s.store)
+	}
 	run := restoreWebRun(saved, nil)
 	mgr := s.ensureResponseRuns()
 	if err := mgr.restore(run); err != nil {
@@ -379,6 +393,7 @@ func (s *serveServer) pauseResponseRun(run *responseRun, runtime *serveRuntime, 
 		return runCtx, err
 	}
 	saved.CumulativeUsage = runtime.cumulativeUsage
+	saved.runtime = runtime
 	run.mu.Lock()
 	run.reloadContinuation = saved
 	run.mu.Unlock()

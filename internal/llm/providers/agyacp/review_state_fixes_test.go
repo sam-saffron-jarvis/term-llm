@@ -136,6 +136,38 @@ func TestRetriedForkRejectsChangedTranscript(t *testing.T) {
 	}
 }
 
+// Sessions saved by older versions counted request-only context too. They and
+// their branches resume, and count only saved messages from then on.
+func TestSessionThatCountedContextResumes(t *testing.T) {
+	for _, owner := range []string{"owner", "branch"} {
+		t.Run(owner, func(t *testing.T) {
+			p := fixtureProvider(t)
+			req := request("turn one")
+			if _, err := drain(t, p, req, ""); err != nil {
+				t.Fatal(err)
+			}
+			counted := []core.Message{req.Messages[0], core.RequestOnlyText(core.RoleDeveloper, "guidance"), req.Messages[1]}
+			p.state.MessagesSent, p.state.TranscriptID = len(counted), transcriptID(counted)
+			if err := p.saveManifest("owner"); err != nil {
+				t.Fatal(err)
+			}
+			req.SessionID = owner
+			req.Messages = append(req.Messages, core.AssistantText("answer one"), user("turn two"))
+			req.ProviderConversation = &core.ProviderConversation{Messages: req.Messages, Earlier: func(int) [][]core.Message { return [][]core.Message{counted} }}
+			if _, err := drain(t, p, req, ""); err != nil {
+				t.Fatal(err)
+			}
+			prompts := loggedMethodParams(t, "session/prompt")
+			if last := prompts[len(prompts)-1]; strings.Contains(last, "turn one") || !strings.Contains(last, "turn two") {
+				t.Fatalf("sent %s, want only the new message", last)
+			}
+			if p.state.MessagesSent != len(req.Messages) || p.state.TranscriptID != transcriptID(req.Messages) {
+				t.Fatalf("counted %d messages, want the %d saved ones", p.state.MessagesSent, len(req.Messages))
+			}
+		})
+	}
+}
+
 func TestForkOpensSessionWithoutListOrResume(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")

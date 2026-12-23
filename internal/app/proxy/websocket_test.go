@@ -19,7 +19,7 @@ import (
 )
 
 func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
-	for _, action := range []string{"client", "upstream", "tap", "usage", "revoke", "grants", "disable", "delete", "authority", "deadline", "shutdown"} {
+	for _, action := range []string{"client", "upstream", "tap", "usage", "revoke", "grants", "disable", "delete", "authority", "shutdown"} {
 		t.Run(action, func(t *testing.T) {
 			wire := []byte{0x82, 0x83, 1, 2, 3, 4, 0, 255, 19, 0x89, 0x80, 5, 6, 7, 8, 0x88, 0x80, 9, 10, 11, 12}
 			replyWire := wire
@@ -113,9 +113,6 @@ func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
 			}
 			defer conn.Close()
 			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-			if action == "deadline" {
-				s.opts.RequestTimeout = 150 * time.Millisecond
-			}
 			fmt.Fprintf(conn, "GET /local/responses HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: responses, binary\r\nSec-WebSocket-Extensions: permessage-deflate\r\nX-Local: Local %s\r\nAuthorization: untrusted\r\n\r\n", token)
 			reader := bufio.NewReader(conn)
 			resp, err := http.ReadResponse(reader, nil)
@@ -149,7 +146,6 @@ func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
 			case "client", "tap", "usage":
 				conn.Close()
 			case "upstream":
-			case "deadline": // The established stream must close at its request bound.
 			case "shutdown":
 				s.closeSockets()
 			default:
@@ -214,9 +210,6 @@ func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
 			}
 			if action == "tap" && (taps.Load() != 1 || tapCloses.Load() != 1 || rec.UpstreamID != "tap-finalized") {
 				t.Fatalf("tap not finalized exactly once before ledger: %d %d %+v", taps.Load(), tapCloses.Load(), rec)
-			}
-			if action == "deadline" {
-				want = "lifetime_exceeded"
 			}
 			if action == "shutdown" {
 				want = "closed_by_shutdown"

@@ -77,5 +77,5 @@ func rejectedFinishFollowup(messages []core.Message, inlineToolLoop bool, finish
 	if !inlineToolLoop || finish != finishRejected {
 		return messages
 	}
-	return append(messages, core.UserText(rejectedFinishContinuationPrompt))
+	return append(messages, core.RequestOnlyText(core.RoleUser, rejectedFinishContinuationPrompt))
 }

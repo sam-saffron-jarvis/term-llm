@@ -302,7 +302,10 @@ type Request struct {
 	// ToolDiscoveryNotice tells the model which deferred tools it can search for.
 	// The planner sets it for every provider turn and the engine places it.
 	ToolDiscoveryNotice string `json:"-"`
-	ParallelToolCalls   bool
+	// TurnContext is what the tools want the model to know. RequestContextTool
+	// fills it in and the engine places it.
+	TurnContext       TurnContext `json:"-"`
+	ParallelToolCalls bool
 	// AllowedToolsPresent applies an internal, request-scoped execution filter.
 	// It is consumed by runtimes before calling Engine.Stream and is not provider metadata.
 	// A present empty AllowedTools slice intentionally blocks every callable tool.
@@ -383,6 +386,7 @@ type Message struct {
 	AssistantSegmentOrdinal int    `json:",omitempty"` // Response-scoped assistant segment identity; -1 when not applicable.
 	SegmentStartSequence    int64  `json:",omitempty"` // First response event sequence for this assistant segment, when known.
 	SegmentEndSequence      int64  `json:",omitempty"` // Last response event sequence covered by this persisted segment, when known.
+	RequestOnly             bool   `json:",omitempty"` // Sent to the model but never saved, so nothing that outlives the request may count on it.
 }
 
 // ReasoningKind classifies provider reasoning/thinking payloads for safe display.

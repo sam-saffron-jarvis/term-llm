@@ -111,7 +111,7 @@ func StallGuardPrompt(msg core.Message) (string, bool) {
 		prompt.WriteString(text)
 	}
 	text := prompt.String()
-	if isCompactionControlPromptText(text) || IsInternalCompactionSummaryText(text) ||
+	if IsCompactionControlPromptText(text) || IsInternalCompactionSummaryText(text) ||
 		(msg.ClientMessageID == "" && core.IsLegacyGoalSteeringText(text)) {
 		return "", false
 	}

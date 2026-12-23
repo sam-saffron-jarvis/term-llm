@@ -521,18 +521,29 @@ func sideFrameHistory(part core.ToolContentPart) []core.Message {
 	}
 }
 
-func TestForkToolImagePrefixMatchesMainConversation(t *testing.T) {
+// planTool stands in for tools that tell the model things nobody saves.
+type planTool struct{ core.Tool }
+
+func (planTool) Spec() core.ToolSpec { return core.ToolSpec{Name: "update_plan"} }
+func (planTool) PrepareRequestContext(_ context.Context, req *core.Request) error {
+	req.TurnContext.Plan = "The active plan."
+	return nil
+}
+
+func TestForkPrefixMatchesMainConversation(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	for _, tc := range []struct {
 		name                             string
 		strip, indirect, view, customRef bool
+		plan                             bool
 	}{
-		{"inline", false, false, false, false},
-		{"stored", true, false, false, false},
-		{"indirect inline", false, true, true, false},
-		{"indirect stored", true, true, true, false},
-		{"indirect stored custom upload path", true, true, true, true},
-		{"indirect without view_image", true, true, false, false},
+		{name: "inline"},
+		{name: "stored", strip: true},
+		{name: "indirect inline", indirect: true, view: true},
+		{name: "indirect stored", strip: true, indirect: true, view: true},
+		{name: "indirect stored custom upload path", strip: true, indirect: true, view: true, customRef: true},
+		{name: "indirect without view_image", strip: true, indirect: true},
+		{name: "unsaved plan", plan: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			image := &core.ToolImageData{MediaType: "image/png", Base64: strings.Repeat("YWJj", 8192)}
@@ -559,6 +570,10 @@ func TestForkToolImagePrefixMatchesMainConversation(t *testing.T) {
 			if tc.view {
 				req.Tools = []core.ToolSpec{{Name: "view_image"}}
 			}
+			if tc.plan {
+				main.RegisterTool(planTool{})
+				req.Tools = []core.ToolSpec{planTool{}.Spec()}
+			}
 			stream, err := main.Stream(t.Context(), req)
 			if err != nil {
 				t.Fatal(err)
@@ -572,6 +587,9 @@ func TestForkToolImagePrefixMatchesMainConversation(t *testing.T) {
 			}
 			if provider.Requests[0].ProviderConversation == nil {
 				t.Fatal("no stable provider conversation")
+			}
+			if got := len(provider.Requests[0].Messages) - len(history); (got == 0) == (tc.view || tc.plan) {
+				t.Fatalf("main request has %d unsaved messages", got)
 			}
 			prefix := provider.Requests[0].ProviderConversation.Messages
 			want, err := json.Marshal(prefix)

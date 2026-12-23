@@ -32,7 +32,7 @@ func (s *serveServer) claimUIFollowUp(ctx context.Context, rFirstParty, recoverU
 	history := copyLLMMessageSlice(rt.history)
 	rt.mu.Unlock()
 	trailing := len(history)
-	for trailing > 0 && history[trailing-1].Role == core.RoleUser {
+	for trailing > 0 && history[trailing-1].Role == core.RoleUser && !core.HasPartType(history[trailing-1].Parts, core.PartJobNotification) {
 		trailing--
 	}
 	found := make(map[string]bool, len(ids))

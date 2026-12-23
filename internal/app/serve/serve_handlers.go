@@ -28,6 +28,7 @@ import (
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/app/serve/authorship"
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
+	"github.com/term-llm/term-llm/internal/app/serve/jobnotice"
 	"github.com/term-llm/term-llm/internal/app/serve/modelcatalog"
 	"github.com/term-llm/term-llm/internal/app/serve/servepath"
 	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
@@ -1482,7 +1483,7 @@ func (s *serveServer) sessionMessageEntryForMessage(msg *session.Message, index 
 	if isPathNote {
 		entryRole = "path-note"
 	}
-	jobNotice, isJobNotice := jobNoticeProvenance(msg)
+	jobNotice, isJobNotice := jobnotice.Provenance(msg)
 	if isJobNotice {
 		entryRole = "job-notice"
 	}

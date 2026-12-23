@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 )
 
 type shellCollaborationTestController struct {
@@ -29,12 +28,7 @@ func (c *shellCollaborationTestController) Execute(ctx context.Context, _ string
 	c.contextErr = ctx.Err()
 	return c.result, c.err
 }
-func (c *shellCollaborationTestController) PrepareRequestContext(_ context.Context, _ string, messages []core.Message) ([]core.Message, error) {
-	return messages, nil
-}
-func (c *shellCollaborationTestController) PrepareCompactionContext(context.Context, string, *engine.CompactionResult) error {
-	return nil
-}
+func (c *shellCollaborationTestController) Instructions(context.Context, string) string { return "" }
 
 func TestSharedShellGuardianScopeDoesNotAuthorizeLocalShell(t *testing.T) {
 	manager := NewApprovalManager(NewToolPermissions())

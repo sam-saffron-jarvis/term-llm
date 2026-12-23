@@ -481,9 +481,6 @@ func (s *Service) redactPath(path, token string, snap *snapshot) string {
 func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRoute, path string, values grantscope.Values, rec *Record, snap *snapshot, started time.Time) {
 	timeout := s.opts.RequestTimeout
 	upgrade := validWebsocketRequest(r) && ar.WebSocket
-	if upgrade && timeout > websocketLifetime {
-		timeout = websocketLifetime
-	}
 	parent := r.Context()
 	var streamCancel context.CancelCauseFunc
 	trackedStream := false
@@ -497,7 +494,7 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRout
 			}
 		}()
 	}
-	ctx, cancel := context.WithDeadline(parent, started.Add(timeout))
+	ctx, cancel, lifetime := forwardhttp.RequestContext(parent, started, timeout)
 	defer cancel()
 	// SigV4 must buffer before dispatch. Bound the server-side body read too;
 	// canceling a context alone does not interrupt a blocked incoming Body.Read.
@@ -529,7 +526,7 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRout
 		r.Body = requestObserver
 	}
 	r.GetBody = nil
-	stats := &forwardhttp.ResponseStats{ResponseWriter: w, WrapConn: func(c net.Conn) net.Conn { return &upgradedConn{Conn: c} }}
+	stats := &forwardhttp.ResponseStats{ResponseWriter: w, WriteTimeout: timeout, WrapConn: func(c net.Conn) net.Conn { return &upgradedConn{Conn: c} }}
 	outcome := "complete"
 	var socket *countingSocket
 	var finishTurns func() bool
@@ -560,7 +557,7 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRout
 		if upgrade || streamCancel != nil {
 			if cause := context.Cause(ctx); cause == errSocketRevoked || cause == errSocketShutdown {
 				outcome = cause.Error()
-			} else if upgrade && ctx.Err() == context.DeadlineExceeded {
+			} else if upgrade && cause == context.DeadlineExceeded {
 				outcome = "lifetime_exceeded"
 			}
 		}
@@ -651,10 +648,10 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRout
 				if !upgrade || !ok {
 					return fmt.Errorf("unsupported upstream upgrade")
 				}
-				finishTurns = s.logWebSocketTurns(resp, *rec, ar.Route, snap, custody)
+				finishTurns, lifetime.Activity = s.logWebSocketTurns(resp, *rec, ar.Route, snap, custody)
 				capture.wrapResponse(resp)
 				duplex = resp.Body.(io.ReadWriteCloser)
-				socket = &countingSocket{ReadWriteCloser: duplex}
+				socket = &countingSocket{ReadWriteCloser: lifetime.Connected(duplex)}
 				socket.stop = context.AfterFunc(ctx, func() { _ = socket.closeBody() })
 				resp.Body = socket
 			} else {
@@ -665,7 +662,7 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRout
 				} else {
 					capture.wrapResponse(resp)
 				}
-				resp.Body = &forwardhttp.CookieFreeBody{ReadCloser: resp.Body, Response: resp, Relay: ar.Relay}
+				resp.Body = &forwardhttp.CookieFreeBody{ReadCloser: lifetime.Responding(resp.Body), Response: resp, Relay: ar.Relay}
 			}
 			resp.Header.Set("X-Term-LLM-Proxy-Request-ID", rec.ID)
 			if resp.StatusCode >= 400 {

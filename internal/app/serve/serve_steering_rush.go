@@ -195,6 +195,7 @@ func (s *serveServer) releaseInterruption(sid string, t *serveSteeringTransition
 				t.runtime.engine.ReleaseSteeringFreeze(t.owner, true)
 			} else {
 				t.runtime.engine.ParkSteeringFreeze(t.owner)
+				_ = t.runtime.saveJobNotices()
 			}
 		}
 		s.responseRuns.steeringTransitions.CompareAndDelete(sid, t)

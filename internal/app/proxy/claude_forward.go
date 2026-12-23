@@ -21,7 +21,7 @@ import (
 
 const (
 	claudeForwardDiscovery        = ".well-known/term-llm/claude-proxy"
-	claudeForwardLifetime         = time.Hour
+	claudeForwardLifetime         = time.Hour // A tunnel this old ends after its next response.
 	claudeForwardHandshakeTimeout = 15 * time.Second
 	claudeForwardIdleTimeout      = 90 * time.Second
 )
@@ -242,13 +242,12 @@ func (s *Service) claudeForwardAdmit(w http.ResponseWriter, r *http.Request) *cl
 		http.Error(w, "proxy authentication required", 407)
 		return nil
 	}
-	ctx, lifetimeCancel := context.WithTimeout(r.Context(), claudeForwardLifetime)
-	ctx, cancel := context.WithCancelCause(ctx)
+	ctx, cancel := context.WithCancelCause(r.Context())
 	id := randomToken("native_")
 	s.sockets.Store(id, &activeSocket{caller: caller.ID, route: ar.Name, authority: ar.authority, account: ar.Account, cancel: cancel})
 	s.socketWG.Add(1)
 	s.mu.Unlock()
-	return &claudeNativeTunnel{forwarder: f, route: name, token: token, id: id, host: strings.TrimSuffix(r.Host, ":443"), ctx: ctx, cancel: func(cause error) { cancel(cause); lifetimeCancel() }}
+	return &claudeNativeTunnel{forwarder: f, route: name, token: token, id: id, host: strings.TrimSuffix(r.Host, ":443"), ctx: ctx, cancel: cancel}
 }
 
 func (s *Service) claudeForwardConnect(w http.ResponseWriter, r *http.Request) {
@@ -302,10 +301,18 @@ func (s *Service) claudeForwardConnect(w http.ResponseWriter, r *http.Request) {
 func (s *Service) claudeForwardServe(conn *tls.Conn, done <-chan struct{}, tunnel *claudeNativeTunnel) {
 	listener := &claudeForwardListener{conn: conn, done: done}
 	closed := make(chan struct{})
+	retire := time.Now().Add(claudeForwardLifetime)
 	server := &http.Server{
-		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.claudeForwardNative(w, r, tunnel) }),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if time.Now().After(retire) {
+				w.Header().Set("Connection", "close") // The client opens another tunnel.
+			}
+			s.claudeForwardNative(w, r, tunnel)
+		}),
 		BaseContext:       func(net.Listener) context.Context { return tunnel.ctx },
 		ReadHeaderTimeout: claudeForwardHandshakeTimeout, IdleTimeout: claudeForwardIdleTimeout,
+		// dispatch starts WriteTimeout again with every write, so it isn't a limit on
+		// the whole response.
 		ReadTimeout: s.opts.RequestTimeout, WriteTimeout: s.opts.RequestTimeout, MaxHeaderBytes: 64 << 10,
 		ErrorLog: log.New(io.Discard, "", 0),
 		ConnState: func(_ net.Conn, state http.ConnState) {

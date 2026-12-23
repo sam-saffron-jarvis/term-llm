@@ -658,9 +658,10 @@ fixed token endpoint, and the public startup probes stay credentialless and
 restricted to their fixed paths. There is no credentialless API pass-through or expansion to other
 providers. Loopback and safe existing `NO_PROXY` entries stay direct so local tools
 and MCP servers keep working; other HTTPS destinations sent through the proxy are
-refused. Each connection lasts at most one hour. An intervening reverse proxy must
-support HTTP/1.1 CONNECT; otherwise point the launcher at the credential proxy
-listener directly. Revoking a client or grant closes its open tunnels. The worker
+refused. After an hour, a connection closes once its next response is complete.
+An intervening reverse proxy must support HTTP/1.1 CONNECT; otherwise point the
+launcher at the credential proxy listener directly. Revoking a client or grant
+closes its open tunnels. The worker
 loses access, but the shared subscription and other workers stay connected. A
 compromised worker can still use its granted route and isolated profile; this
 is not an OS sandbox.
@@ -844,7 +845,11 @@ paths have fixture evidence; Cursor and Vibe remain gated. Version/session heade
 from clients. In a route's edit form, set **Usage measurement** to **Automatic**
 (`usage: auto`), beside **Billing**. **Advanced** has WebSocket forwarding
 (`websocket: true`).
-WebSockets require HTTP/1.1 and have a one-hour cap; revocation closes live use.
+WebSockets require HTTP/1.1; revocation closes live use. `--request-timeout`
+limits their handshake, not the whole connection. With automatic usage measurement,
+the proxy closes a Responses WebSocket after that long without a message, or between
+responses once it is 45 minutes old. It never cuts off a response that is still
+sending; OpenAI does, 60 minutes after connecting. Other WebSockets close after an hour.
 For Responses WebSockets, **Requests** gets one row per observed response turn,
 usually as soon as the upstream terminal event arrives. A reused connection
 can therefore show several rows before it closes. The first saved turn replaces
@@ -1969,9 +1974,13 @@ term-llm serve proxy health --host 127.0.0.1 --port 8082
 
 Health checks local readiness, not vendors. General `--debug-raw` and profiling
 are refused; payload capture has a separate explicit opt-in below.
-Defaults: 64 concurrent requests, 64 MiB body, 15-minute request deadline, 30-day request
+Defaults: 64 concurrent requests, 64 MiB body, 15-minute request timeout, 30-day request
 history. CLI flags override these. Retention is batched; monitor disk. Shutdown
 stops admission, drains for 20 seconds, then cancels remaining work.
+
+A response has to start within the request timeout. After that it can take as long
+as it likes, but is cut off if it sends nothing for that long. A client that stops
+reading is dropped after the same time. MCP requests have to finish within it.
 
 ### Structured signing secrets (schema v14)
 

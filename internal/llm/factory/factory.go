@@ -316,6 +316,7 @@ func buildConstructors() map[config.ProviderType]Constructor {
 			return p, nil
 		}
 		p := opencompat.NewOpenAICompatProviderFull(baseURL, chatURL, cfg.ResolvedAPIKey, cfg.Model, displayName, nil)
+		p.SetSelfHosted(true)
 		p.SetNoStreamOptions(cfg.NoStreamOptions)
 		parseReasoning, includeReasoning, thinkingParam := OpenAICompatReasoningParserOptions(cfg)
 		p.SetReasoningParser(parseReasoning, includeReasoning, thinkingParam)

@@ -229,6 +229,9 @@ func terminalResponseType(typ string) bool {
 func (p *Parser) response(o object, turns *webSocketTurns) {
 	typ := textValue(o["type"])
 	terminal := terminalResponseType(typ)
+	if turns != nil {
+		turns.activity.event(typ, o)
+	}
 	if p.wsStarts != nil && !terminal {
 		switch typ {
 		case "response.created", "response.in_progress":

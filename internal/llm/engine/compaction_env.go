@@ -2,8 +2,8 @@ package engine
 
 import "github.com/term-llm/term-llm/internal/llm/core"
 
-// ContextContinuationPrompt is the control prompt appended after compaction.
-// The engine appends it and compaction recognises and filters it from history.
+// ContextContinuationPrompt ends the compacted history when the model wrote a
+// brief instead of its next reply. The next compaction filters it out.
 const ContextContinuationPrompt = "Continue the task from the compacted context. Follow the pending next step; do not ask the user unless blocked."
 
 // CompactionEnv injects the root-package behaviour compaction depends on.

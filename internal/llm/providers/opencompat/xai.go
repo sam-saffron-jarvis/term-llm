@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
@@ -121,7 +122,7 @@ func (p *XAIProvider) streamStandard(ctx context.Context, req Request) (Stream, 
 	return newEventStreamWithCancelHook(ctx, func() { _ = resp.Body.Close() }, func(ctx context.Context, send eventSender) (retErr error) {
 		defer resp.Body.Close()
 
-		decoder := newSSEDecoder(resp.Body, sseDecoderOptions{RequireDone: false, Transport: "xAI SSE"})
+		decoder := newSSEDecoder(stream.LimitStalls(resp.Body, "xAI SSE"), sseDecoderOptions{RequireDone: false, Transport: "xAI SSE"})
 
 		toolState := newCompatToolState()
 		tagStripper := newXAITagStripper()
@@ -298,7 +299,7 @@ func (p *XAIProvider) streamWithSearch(ctx context.Context, req Request) (Stream
 	return newEventStreamWithCancelHook(ctx, func() { _ = resp.Body.Close() }, func(ctx context.Context, send eventSender) error {
 		defer resp.Body.Close()
 
-		decoder := newSSEDecoder(resp.Body, sseDecoderOptions{RequireDone: false, Transport: "xAI Responses SSE"})
+		decoder := newSSEDecoder(stream.LimitStalls(resp.Body, "xAI Responses SSE"), sseDecoderOptions{RequireDone: false, Transport: "xAI Responses SSE"})
 
 		var lastUsage *Usage
 		var searchStarted bool

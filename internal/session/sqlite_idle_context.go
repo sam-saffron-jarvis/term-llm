@@ -60,7 +60,7 @@ func (s *SQLiteStore) startIdleContextWrite(ctx context.Context, conn *sql.Conn,
 // user turns or publishing them as response output. Opening receives its IDs.
 func (s *SQLiteStore) ApplyIdleContextCompaction(ctx context.Context, sess *Session, anchor compactiondb.IdleAnchor, rev int64, result *engine.CompactionResult, opening []*Message) ([]Message, *Session, int64, error) {
 	var finalRev int64
-	rows, _, refreshed, err := applyCompaction(ctx, s, sess, nil, result, false, func(ctx context.Context, refreshed *Session, messages []Message, routing string) error {
+	rows, _, refreshed, err := applyCompaction(ctx, s, sess, nil, nil, result, false, func(ctx context.Context, refreshed *Session, messages []Message, routing string) error {
 		parts, err := prepareReplacementMessageParts(messages, s.cfg.StripImageBase64)
 		if err != nil {
 			return err

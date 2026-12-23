@@ -211,7 +211,7 @@ func streamGeminiResponses(ctx context.Context, client *http.Client, baseURL, ap
 	}
 	defer resp.Body.Close()
 
-	return readGeminiSSE(resp.Body, handle)
+	return readGeminiSSE(stream.LimitStalls(resp.Body, "Gemini SSE"), handle)
 }
 
 func readGeminiSSE(r io.Reader, handle func(*geminiGenerateContentResponse) error) error {

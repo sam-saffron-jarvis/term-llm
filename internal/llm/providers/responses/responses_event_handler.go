@@ -47,6 +47,7 @@ type responsesStreamEventHandler struct {
 }
 
 func newResponsesStreamEventHandler(client *ResponsesClient, responseStateGeneration uint64, debugRaw bool, debugPrefix string, allowResponseState bool, stateSessionID string, suppressReasoningSummaryDeltas bool) *responsesStreamEventHandler {
+	client.beginReply(responseStateGeneration, stateSessionID)
 	return &responsesStreamEventHandler{
 		client:                         client,
 		responseStateGeneration:        responseStateGeneration,

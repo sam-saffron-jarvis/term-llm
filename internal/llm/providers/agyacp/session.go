@@ -145,7 +145,7 @@ func (p *Provider) clearNativeState() {
 	defer p.mu.Unlock()
 	p.state.SessionID = ""
 	p.state.ForkFrom = ""
-	p.state.MessagesSent = 0
+	p.state.MessagesSent, p.state.ContextSent = 0, nil
 	p.state.TranscriptID = ""
 	p.forkParentDir = ""
 	p.forkParentState = providerState{}

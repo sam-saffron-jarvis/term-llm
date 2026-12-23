@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -220,103 +221,37 @@ func (c *PlanController) clearTransientState(sessionID string) {
 	c.mu.Unlock()
 }
 
-func (c *PlanController) prepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error) {
-	historySnapshot, historyRepresented := planpkg.LatestSuccessfulSnapshot(messages)
-	if strings.TrimSpace(sessionID) == "" && !historyRepresented && !containsPlanContextMarker(messages) {
+func (c *PlanController) prepareRequestContext(ctx context.Context, req *core.Request) error {
+	req.TurnContext.PlanGuidance = c.promptGuidanceText()
+	snapshot, inTranscript := planpkg.LatestSuccessfulSnapshot(req.Messages)
+	if strings.TrimSpace(req.SessionID) == "" && !inTranscript && latestCompaction(req.Messages) == "" {
 		// Blank session IDs identify one-shot runs rather than resumable sessions.
 		// A fresh transcript must not inherit state from an earlier run that reused
 		// the same engine and tool registry.
-		c.clearTransientState(sessionID)
+		c.clearTransientState(req.SessionID)
 	}
-	state, err := c.load(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if historyRepresented {
-		if err := c.adoptHistory(ctx, sessionID, historySnapshot); err != nil {
-			return nil, err
-		}
-	}
-
-	var contextParts []string
-	if !historyRepresented && state.present && state.snapshot.IsActive() {
-		if text := state.snapshot.ContextMessage(); text != "" && !containsPlanContext(messages, text) {
-			contextParts = append(contextParts, text)
-		}
-	}
-	if guidance := c.promptGuidanceText(); guidance != "" && !containsPromptGuidance(messages) {
-		contextParts = append(contextParts, guidance)
-	}
-	if len(contextParts) == 0 {
-		return messages, nil
-	}
-	return core.InsertRequestContext(messages, planContextMessage(strings.Join(contextParts, "\n\n")), 0), nil
-}
-
-func (c *PlanController) prepareCompactionContext(ctx context.Context, sessionID string, result *engine.CompactionResult) error {
-	if result == nil {
-		return nil
-	}
-	state, err := c.load(ctx, sessionID)
+	state, err := c.load(ctx, req.SessionID)
 	if err != nil {
 		return err
 	}
-	historyRepresented := false
-	if historySnapshot, ok := planpkg.LatestSuccessfulSnapshot(result.NewMessages); ok {
-		if err := c.adoptHistory(ctx, sessionID, historySnapshot); err != nil {
-			return err
-		}
-		historyRepresented = true
+	if inTranscript {
+		return c.adoptHistory(ctx, req.SessionID, snapshot)
 	}
-
-	var contextParts []string
-	activeMessages := result.ActiveMessages()
-	if !historyRepresented && state.present && state.snapshot.IsActive() {
-		if text := state.snapshot.ContextMessage(); text != "" && !containsPlanContext(activeMessages, text) {
-			contextParts = append(contextParts, text)
-		}
-	}
-	if guidance := c.promptGuidanceText(); guidance != "" && !containsPromptGuidance(activeMessages) {
-		contextParts = append(contextParts, guidance)
-	}
-	if len(contextParts) > 0 {
-		result.EphemeralMessages = append(result.EphemeralMessages, planContextMessage(strings.Join(contextParts, "\n\n")))
+	if state.present && state.snapshot.IsActive() {
+		req.TurnContext.Plan = state.snapshot.ContextMessage()
 	}
 	return nil
 }
 
-func containsPlanContextMarker(messages []core.Message) bool {
-	for _, message := range messages {
-		if message.Role == core.RoleDeveloper && strings.Contains(core.MessageText(message), "<current_execution_plan>") {
-			return true
+// latestCompaction returns the core.PromptID of the latest compaction summary,
+// or "" when messages have none.
+func latestCompaction(messages []core.Message) string {
+	for _, message := range slices.Backward(messages) {
+		if core.IsPrompt(message) && engine.IsInternalCompactionSummaryText(core.MessageText(message)) {
+			return core.PromptID(message)
 		}
 	}
-	return false
-}
-
-func containsPlanContext(messages []core.Message, text string) bool {
-	for _, message := range messages {
-		if message.Role != core.RoleDeveloper {
-			continue
-		}
-		if strings.Contains(strings.TrimSpace(core.MessageText(message)), strings.TrimSpace(text)) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsPromptGuidance(messages []core.Message) bool {
-	for _, message := range messages {
-		if message.Role == core.RoleDeveloper && strings.Contains(core.MessageText(message), "<update_plan_guidance>") {
-			return true
-		}
-	}
-	return false
-}
-
-func planContextMessage(text string) core.Message {
-	return core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: text}}}
+	return ""
 }
 
 // UpdatePlanTool atomically replaces a session's current execution-plan snapshot.
@@ -410,12 +345,7 @@ func (t *UpdatePlanTool) Preview(args json.RawMessage) string {
 	return fmt.Sprintf("(update plan: %d %s)", len(snapshot.Plan), label)
 }
 
-// PrepareRequestContext implements llm.RequestContextTool.
-func (t *UpdatePlanTool) PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error) {
-	return t.controller.prepareRequestContext(ctx, sessionID, messages)
-}
-
-// PrepareCompactionContext implements llm.RequestContextTool.
-func (t *UpdatePlanTool) PrepareCompactionContext(ctx context.Context, sessionID string, result *engine.CompactionResult) error {
-	return t.controller.prepareCompactionContext(ctx, sessionID, result)
+// PrepareRequestContext implements engine.RequestContextTool.
+func (t *UpdatePlanTool) PrepareRequestContext(ctx context.Context, req *core.Request) error {
+	return t.controller.prepareRequestContext(ctx, req)
 }

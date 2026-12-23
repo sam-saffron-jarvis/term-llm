@@ -121,8 +121,9 @@ func isNilDebugLogger(l DebugLogger) bool {
 // tool calls.
 type RequestContextTool interface {
 	core.Tool
-	PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error)
-	PrepareCompactionContext(ctx context.Context, sessionID string, result *CompactionResult) error
+	// PrepareRequestContext adds to req what the model should know and the host
+	// doesn't save: parts of req.TurnContext, or request-only messages.
+	PrepareRequestContext(ctx context.Context, req *core.Request) error
 }
 
 // SessionStateResetter clears a tool's cached projection for one durable

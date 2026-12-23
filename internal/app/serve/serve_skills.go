@@ -668,8 +668,7 @@ func (s *serveServer) persistServeSkillRunResultAtBoundary(ctx context.Context, 
 				retryDelay = min(retryDelay*2, time.Second)
 			}
 			defer runtime.mu.Unlock()
-			if contextMessage := s.persistServeSkillRunResult(run, runErr); contextMessage != nil {
-				runtime.history = append(runtime.history, *contextMessage)
+			if contextMessage := s.persistServeSkillRunResult(run, runErr); contextMessage != nil && runtime.appendStoredHistory(*contextMessage) {
 				runtime.refreshSideQuestionSnapshot(runtime.sideQuestionBoundary(runtime.history, 0, false))
 			}
 			return

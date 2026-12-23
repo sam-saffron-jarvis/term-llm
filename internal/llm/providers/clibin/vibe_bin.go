@@ -62,7 +62,8 @@ var vibeForcedEnv = map[string]string{
 type VibeBinProvider struct {
 	model                  string
 	sessionID              string
-	messagesSent           int
+	messagesSent           int      // saved messages the session has had
+	contextSent            []string // core.PromptIDs of the request-only messages it had after those
 	extraEnv               map[string]string
 	toolExecutorConfigured bool
 
@@ -83,8 +84,9 @@ type VibeBinProvider struct {
 }
 
 type vibeBinProviderState struct {
-	SessionID    string `json:"session_id"`
-	MessagesSent int    `json:"messages_sent"`
+	SessionID    string   `json:"session_id"`
+	MessagesSent int      `json:"messages_sent"`
+	ContextSent  []string `json:"sent_context"`
 }
 
 // ValidateVibeBinModel rejects values that are clearly not Vibe model aliases.
@@ -150,14 +152,14 @@ func (p *VibeBinProvider) ResetConversation() {
 	p.acpPromptActive.Store(false)
 	p.expectedCancel.Store(false)
 	p.sessionID = ""
-	p.messagesSent = 0
+	p.messagesSent, p.contextSent = 0, nil
 }
 
 func (p *VibeBinProvider) ExportProviderState() ([]byte, bool) {
 	if strings.TrimSpace(p.sessionID) == "" {
 		return nil, false
 	}
-	data, err := json.Marshal(vibeBinProviderState{SessionID: p.sessionID, MessagesSent: p.messagesSent})
+	data, err := json.Marshal(vibeBinProviderState{SessionID: p.sessionID, MessagesSent: p.messagesSent, ContextSent: p.contextSent})
 	if err != nil {
 		return nil, false
 	}
@@ -177,7 +179,7 @@ func (p *VibeBinProvider) ImportProviderState(data []byte) error {
 		return fmt.Errorf("decode vibe-bin provider state: negative messages_sent")
 	}
 	p.sessionID = state.SessionID
-	p.messagesSent = state.MessagesSent
+	p.messagesSent, p.contextSent = state.MessagesSent, state.ContextSent
 	return nil
 }
 
@@ -233,34 +235,27 @@ func (p *VibeBinProvider) Stream(ctx context.Context, req core.Request) (core.St
 		}
 		if !req.Ephemeral && result.sessionID != "" {
 			p.sessionID = result.sessionID
-			p.messagesSent = len(req.Messages)
+			p.messagesSent, p.contextSent = core.SentMessages(req.Messages)
 		}
 		return send.Send(core.Event{Type: core.EventDone})
 	}), nil
 }
 
 func (p *VibeBinProvider) messagesForRequest(req core.Request) ([]core.Message, error) {
-	if req.Ephemeral || p.sessionID == "" {
+	if req.Ephemeral || p.sessionID == "" || p.messagesSent <= 0 {
 		return req.Messages, nil
 	}
-	switch {
-	case p.messagesSent > len(req.Messages):
+	messages, ok := unsentMessages(req.Messages, p.messagesSent, p.contextSent)
+	if !ok {
 		runtimeoutput.Warn("vibe-bin resume message boundary exceeded request transcript; resetting conversation state",
 			"messages_sent", p.messagesSent, "request_messages", len(req.Messages))
 		p.ResetConversation()
 		return req.Messages, nil
-	case p.messagesSent == len(req.Messages):
-		return nil, fmt.Errorf("vibe-bin resumed session has no new messages to send")
-	case p.messagesSent > 0:
-		// Vibe's session already holds the generated assistant and tool output.
-		messages := grokResumeMessages(req.Messages[p.messagesSent:])
-		if len(messages) == 0 {
-			return nil, fmt.Errorf("vibe-bin resumed session has no new messages to send")
-		}
-		return messages, nil
-	default:
-		return req.Messages, nil
 	}
+	if len(messages) == 0 {
+		return nil, fmt.Errorf("vibe-bin resumed session has no new messages to send")
+	}
+	return messages, nil
 }
 
 // vibeToolPolicy steers the model away from Vibe's built-in tools. Vibe's

@@ -214,8 +214,8 @@ func TestJobsV2NotifyWhenDoneAppendsWebNotificationToIdleSession(t *testing.T) {
 	if len(msgs) != 1 {
 		t.Fatalf("messages = %d, want 1: %#v", len(msgs), msgs)
 	}
-	if msgs[0].Role != core.RoleAssistant {
-		t.Fatalf("notification role = %s, want assistant", msgs[0].Role)
+	if info, ok := core.JobNotificationOf(msgs[0].Parts); msgs[0].Role != core.RoleUser || !ok || info.JobID != job.ID {
+		t.Fatalf("notification = %#v, want a user message for job %s", msgs[0], job.ID)
 	}
 	text := msgs[0].TextContent
 	if !strings.Contains(text, job.ID) || !strings.Contains(text, "developer") || !strings.Contains(text, "succeeded") || !strings.Contains(text, "Implemented the feature") {
@@ -235,6 +235,7 @@ func TestJobsV2NotifyHeadlessHostPreservesNoticeWithoutContinuation(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			store := newServeRuntimeTestStore()
+			store.sessions["sess-origin"] = &session.Session{ID: "sess-origin"}
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("must not run")
 			rt := &serveRuntime{provider: provider, providerKey: "mock", engine: engine.NewEngine(provider, nil), defaultModel: "mock-model", store: store, platform: "web"}
 			mgr := newServeSessionManager(time.Minute, 10, nil)
@@ -245,7 +246,7 @@ func TestJobsV2NotifyHeadlessHostPreservesNoticeWithoutContinuation(t *testing.T
 
 			message := "Queued job job_123 (developer) succeeded: hello world"
 			info := core.JobNotificationProvenance{JobID: "job_123", RunID: "run_123", Agent: "developer", Status: "succeeded"}
-			if srv.startQueuedAgentNotificationContinuation(ctx, rt, "sess-origin", message, info) {
+			if srv.startQueuedAgentNotificationContinuation(ctx, rt, "sess-origin", core.JobNotificationText(message, info)) {
 				t.Fatal("headless host started an automatic web continuation")
 			}
 			if err := srv.notifyQueuedAgentWebNotice(ctx, "run_123", "sess-origin", message, info); err != nil {
@@ -257,11 +258,8 @@ func TestJobsV2NotifyHeadlessHostPreservesNoticeWithoutContinuation(t *testing.T
 			store.mu.Lock()
 			msgs := append([]session.Message(nil), store.messages["sess-origin"]...)
 			store.mu.Unlock()
-			if len(msgs) != 1 || msgs[0].Role != core.RoleAssistant || msgs[0].TextContent != message {
+			if len(msgs) != 1 || msgs[0].Role != core.RoleUser || msgs[0].TextContent != message {
 				t.Fatalf("fallback notification = %#v, want one persisted notice", msgs)
-			}
-			if len(rt.history) != 1 || core.MessageText(rt.history[0]) != message {
-				t.Fatalf("runtime lost fallback notification: %#v", rt.history)
 			}
 			if len(rt.pendingAskUserPrompts()) != 0 {
 				t.Fatal("headless notification created an input gate")
@@ -462,11 +460,8 @@ func TestNotifyQueuedAgentWeb_RunFinishedTeardownFallsBackWithoutPhantom(t *test
 	store.mu.Lock()
 	persisted := append([]session.Message(nil), store.messages["sess-teardown"]...)
 	store.mu.Unlock()
-	if len(persisted) != 1 || persisted[0].Role != core.RoleAssistant || persisted[0].TextContent != message {
-		t.Fatalf("fallback notifications = %#v, want exactly one assistant notice", persisted)
-	}
-	if len(rt.history) != 1 || rt.history[0].Role != core.RoleAssistant || core.MessageText(rt.history[0]) != message {
-		t.Fatalf("runtime history = %#v, want one assistant notice", rt.history)
+	if len(persisted) != 1 || persisted[0].Role != core.RoleUser || persisted[0].TextContent != message {
+		t.Fatalf("fallback notifications = %#v, want exactly one notice", persisted)
 	}
 }
 

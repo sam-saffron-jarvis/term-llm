@@ -103,6 +103,7 @@ func (p *Provider) ForkConversationAtBoundary(raw []byte, requestMessages []core
 		Format:       "acp",
 		ForkFrom:     state.SessionID,
 		MessagesSent: state.MessagesSent,
+		ContextSent:  state.ContextSent,
 		TranscriptID: state.TranscriptID,
 	}
 	clone.forkParentDir = filepath.Clean(state.SessionDir)

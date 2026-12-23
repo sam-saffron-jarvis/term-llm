@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
 // SkillActivationOrigin identifies who requested a skill activation. Invocation
@@ -237,25 +235,16 @@ func ExpandInvocationArguments(body, raw string) (string, error) {
 	return expanded, nil
 }
 
-// InlineSkillContext returns slash references in the latest user message and
-// visible transcript text, so hosts can preload without duplicating instructions.
-func InlineSkillContext(messages []core.Message) (names []string, present string) {
-	var latest string
-	var transcript strings.Builder
-	for _, message := range messages {
-		transcript.WriteString(core.MessageText(message))
-		transcript.WriteString(core.CollectToolResultText(message.Parts))
-		transcript.WriteByte('\n')
-		if message.Role == core.RoleUser {
-			latest = core.MessageText(message)
+// inlineReferences returns the skills that a user message mentions as /name,
+// unless it starts with a command.
+func inlineReferences(request string) (names []string) {
+	if strings.HasPrefix(strings.TrimSpace(request), "/") {
+		return nil
+	}
+	for _, word := range strings.Fields(request) {
+		if name, reference := strings.CutPrefix(strings.TrimRight(word, ".,!?;:)]}"), "/"); reference {
+			names = append(names, name)
 		}
 	}
-	if !strings.HasPrefix(strings.TrimSpace(latest), "/") {
-		for _, word := range strings.Fields(latest) {
-			if name, reference := strings.CutPrefix(strings.TrimRight(word, ".,!?;:)]}"), "/"); reference {
-				names = append(names, name)
-			}
-		}
-	}
-	return names, transcript.String()
+	return names
 }

@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
 )
 
@@ -30,21 +27,6 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	if msg.result == nil {
 		return m.showFooterError("Compaction failed: no result returned.")
 	}
-	if m.engine != nil {
-		sessionID := sessionIDOf(m.sess)
-		var toolSpecs []core.ToolSpec
-		for _, specName := range m.localTools {
-			if tool, ok := m.engine.Tools().Get(specName); ok {
-				toolSpecs = append(toolSpecs, tool.Spec())
-			}
-		}
-		restoreCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-		err := m.engine.PrepareCompactionContext(restoreCtx, sessionID, toolSpecs, msg.result)
-		cancel()
-		if err != nil {
-			runtimeoutput.Warn("plan restoration after manual compaction failed; continuing without it", "error", err)
-		}
-	}
 	m.messagesMu.Lock()
 	full := append([]session.Message(nil), m.messages...)
 	m.messagesMu.Unlock()
@@ -52,7 +34,7 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	if err != nil {
 		return m.showFooterError(fmt.Sprintf("Compaction finished, but saving failed: %v", err))
 	}
-	m.setStreamingContextMessages(msg.result.ActiveMessages())
+	m.setStreamingContextMessages(msg.result.NewMessages)
 	m.applyCompactionToUI(compactionAppliedMsg{
 		sessionID:   sessionIDOf(m.sess),
 		messages:    updated,

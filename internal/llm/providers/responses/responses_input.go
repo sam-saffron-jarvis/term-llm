@@ -151,42 +151,35 @@ func buildResponsesContinuationInputWithFilePolicy(messages []Message, policy Fi
 	return buildResponsesContinuationInput(messages, responsesInputOptions{policy: policy}, includeDeveloper)
 }
 
+// beginReply forgets the server's copy of the conversation until the reply that
+// starts now completes. The transcript may keep part of one that never does, and
+// buildResponsesContinuationInput would take it for the server's last reply.
+func (c *ResponsesClient) beginReply(generation uint64, sessionID string) {
+	if c != nil {
+		c.clearLastResponseIDIfGeneration(generation, sessionID, "")
+	}
+}
+
+// buildResponsesContinuationInput converts everything after the last reply, which
+// is what the server doesn't have. Without that, it repeats the latest user
+// message, and includeDeveloper adds the developer messages right before it.
 func buildResponsesContinuationInput(messages []Message, options responsesInputOptions, includeDeveloper bool) []ResponsesInputItem {
 	messages = core.FilterConversationMessages(messages)
-	if len(messages) == 0 {
-		return nil
+	start, latestUser := 0, 0
+	for i, msg := range messages {
+		switch msg.Role {
+		case RoleAssistant:
+			start = i + 1
+		case RoleUser:
+			latestUser = i
+		}
 	}
-
-	start := len(messages)
-	sawToolResult := false
-	for start > 0 {
-		msg := messages[start-1]
-		if (msg.Role == RoleUser || msg.Role == RoleDeveloper) && !sawToolResult {
+	if start == 0 || start == len(messages) {
+		start = latestUser
+		for includeDeveloper && start > 0 && messages[start-1].Role == RoleDeveloper {
 			start--
-			continue
-		}
-		if msg.Role == RoleTool {
-			sawToolResult = true
-			start--
-			continue
-		}
-		break
-	}
-	if !sawToolResult {
-		start = 0
-		for i := len(messages) - 1; i >= 0; i-- {
-			if messages[i].Role == RoleUser {
-				start = i
-				if includeDeveloper {
-					for start > 0 && messages[start-1].Role == RoleDeveloper {
-						start--
-					}
-				}
-				break
-			}
 		}
 	}
-
 	return buildResponsesInputItems(messages[start:], options)
 }
 

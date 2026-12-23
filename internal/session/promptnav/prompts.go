@@ -244,7 +244,7 @@ func projectFromParts(parts []partSummary, textContent, clientMessageID string) 
 	if c.hasDisplayText && c.displayText != "" {
 		visibleText = llm.StripEmbeddedFileText(c.displayText)
 	}
-	if engine.IsInternalCompactionSummaryText(visibleText) {
+	if engine.IsInternalCompactionSummaryText(visibleText) || engine.IsCompactionControlPromptText(visibleText) {
 		return "", false
 	}
 	if snippet := normalizeSnippet(visibleText, SnippetMaxRunes); snippet != "" {

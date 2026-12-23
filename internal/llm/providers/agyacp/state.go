@@ -20,19 +20,20 @@ import (
 )
 
 type providerState struct {
-	RetryableNotice     bool   `json:"retryableNotice,omitempty"`
-	Format              string `json:"format"`
-	SessionID           string `json:"sessionID"`
-	SessionDir          string `json:"sessionDir"`
-	SystemPromptHash    string `json:"systemPromptHash"`
-	ToolFingerprint     string `json:"toolFingerprint"`
-	AgyVersion          string `json:"agyVersion"`
-	TranscriptID        string `json:"transcriptID"`
-	MessagesSent        int    `json:"messagesSent"`
-	InFlight            bool   `json:"inFlight"`
-	PendingTranscriptID string `json:"pendingTranscriptID,omitempty"`
-	Owner               string `json:"owner,omitempty"`
-	ForkFrom            string `json:"forkFrom,omitempty"`
+	RetryableNotice     bool     `json:"retryableNotice,omitempty"`
+	Format              string   `json:"format"`
+	SessionID           string   `json:"sessionID"`
+	SessionDir          string   `json:"sessionDir"`
+	SystemPromptHash    string   `json:"systemPromptHash"`
+	ToolFingerprint     string   `json:"toolFingerprint"`
+	AgyVersion          string   `json:"agyVersion"`
+	TranscriptID        string   `json:"transcriptID"`
+	MessagesSent        int      `json:"messagesSent"`
+	ContextSent         []string `json:"sentContext,omitempty"` // core.PromptIDs of the request-only messages after those
+	InFlight            bool     `json:"inFlight"`
+	PendingTranscriptID string   `json:"pendingTranscriptID,omitempty"`
+	Owner               string   `json:"owner,omitempty"`
+	ForkFrom            string   `json:"forkFrom,omitempty"`
 }
 
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
@@ -82,7 +83,28 @@ func stableMessages(req core.Request) []core.Message {
 	if req.ProviderConversation != nil {
 		return req.ProviderConversation.Messages
 	}
-	return req.Messages
+	return core.SavedMessages(req.Messages)
+}
+
+// boundaryValid reports whether the native session still lines up with the
+// transcript prefix it was sent. It updates a boundary from before 2026-12-23
+// that counted request-only context.
+func (s *providerState) boundaryValid(req core.Request, stable []core.Message) bool {
+	unused := (s.SessionID == "" && s.ForkFrom == "") || (s.MessagesSent == 0 && s.TranscriptID == "")
+	if s.MessagesSent <= len(stable) && (unused || transcriptIDMatches(stable, s.MessagesSent, s.TranscriptID)) {
+		return true
+	}
+	if req.ProviderConversation == nil || req.ProviderConversation.Earlier == nil {
+		return false
+	}
+	for _, prefix := range req.ProviderConversation.Earlier(s.MessagesSent) {
+		if transcriptIDMatches(prefix, len(prefix), s.TranscriptID) {
+			s.MessagesSent, s.ContextSent = core.SentMessages(prefix)
+			s.TranscriptID = transcriptID(stable[:s.MessagesSent])
+			return true
+		}
+	}
+	return false
 }
 func (p *Provider) ExportProviderState() ([]byte, bool) {
 	p.mu.Lock()
@@ -163,10 +185,8 @@ func (p *Provider) prepareState(req core.Request) error {
 	if state.InFlight && state.PendingTranscriptID != "" && transcriptIDMatches(stable, len(stable), state.PendingTranscriptID) {
 		return fmt.Errorf("agy ACP previous turn was interrupted; refusing to retry the same prompt automatically; add a new user turn to continue")
 	}
-	reset := state.InFlight || state.MessagesSent > len(stable)
-	if !reset && (state.SessionID != "" || state.ForkFrom != "") && (state.MessagesSent > 0 || state.TranscriptID != "") && !transcriptIDMatches(stable, state.MessagesSent, state.TranscriptID) {
-		reset = true
-	}
+	saved := state // as its manifest has it
+	reset := state.InFlight || !state.boundaryValid(req, stable)
 	if !reset && state.ForkFrom != "" && parentDir != "" && !p.parentMatchesManifest(parentDir, parentState) {
 		reset = true
 	}
@@ -174,7 +194,7 @@ func (p *Provider) prepareState(req core.Request) error {
 		return fmt.Errorf("%w: agy ACP fork parent boundary changed before fork could open", core.ErrHelperForkUnavailable)
 	}
 	branch := state.SessionID != "" && state.Owner != "" && state.Owner != req.SessionID
-	if branch && !reset && !p.parentMatchesManifest(state.SessionDir, state) {
+	if branch && !reset && !p.parentMatchesManifest(state.SessionDir, saved) {
 		reset = true
 	}
 	owner := req.SessionID
@@ -189,15 +209,16 @@ func (p *Provider) prepareState(req core.Request) error {
 		}
 		p.state = providerState{Format: "acp", Owner: owner, ForkFrom: fork}
 		if fork != "" {
-			p.state.MessagesSent = state.MessagesSent
+			p.state.MessagesSent, p.state.ContextSent = state.MessagesSent, state.ContextSent
 			p.state.TranscriptID = state.TranscriptID
 			p.forkParentDir = state.SessionDir
-			p.forkParentState = state
+			p.forkParentState = saved
 		} else {
 			p.forkParentDir = ""
 			p.forkParentState = providerState{}
 		}
 	} else {
+		p.state.MessagesSent, p.state.ContextSent, p.state.TranscriptID = state.MessagesSent, state.ContextSent, state.TranscriptID
 		p.state.Format = "acp"
 		p.state.Owner = owner
 	}
@@ -217,7 +238,7 @@ func (p *Provider) finishState(req core.Request, t *turn, stop string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.state.RetryableNotice = false
-	p.state.MessagesSent = len(stable)
+	p.state.MessagesSent, p.state.ContextSent = core.SentMessages(req.Messages)
 	p.state.TranscriptID = transcriptID(stable)
 	// User cancellation or unexpected cancellation may drop partial native text.
 	// Only a completed inline flush has a known, durable native boundary.
@@ -380,18 +401,12 @@ func (p *Provider) cleanConversations(ctx context.Context, ids []string) error {
 }
 
 func (p *Provider) logicalMessages(req core.Request) []core.Message {
-	stable := stableMessages(req)
 	if p.state.MessagesSent == 0 {
 		return req.Messages
 	}
-	remaining := stable[p.state.MessagesSent:]
+	remaining := core.Unsent(req.Messages, p.state.MessagesSent, p.state.ContextSent)
 	if len(remaining) == 0 && p.state.RetryableNotice {
-		for i := len(stable) - 1; i >= 0; i-- {
-			if stable[i].Role == core.RoleUser {
-				remaining = stable[i:]
-				break
-			}
-		}
+		remaining = core.LatestPrompt(req.Messages)
 	}
 	for len(remaining) > 0 && (remaining[0].Role == core.RoleAssistant || remaining[0].Role == core.RoleTool || remaining[0].Role == core.RoleEvent) {
 		remaining = remaining[1:]

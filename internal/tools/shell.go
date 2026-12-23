@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/procutil"
 	"github.com/term-llm/term-llm/internal/shellcmd"
 )
@@ -64,22 +63,12 @@ func (t *ShellTool) collaborativeShell() (CollaborativeShellController, ShellRou
 	return t.controller, t.routingMode
 }
 
-// PrepareRequestContext implements llm.RequestContextTool.
-func (t *ShellTool) PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error) {
-	controller, _ := t.collaborativeShell()
-	if controller == nil {
-		return messages, nil
+// PrepareRequestContext implements engine.RequestContextTool.
+func (t *ShellTool) PrepareRequestContext(ctx context.Context, req *core.Request) error {
+	if controller, _ := t.collaborativeShell(); controller != nil {
+		req.TurnContext.Terminal = controller.Instructions(ctx, req.SessionID)
 	}
-	return controller.PrepareRequestContext(ctx, sessionID, messages)
-}
-
-// PrepareCompactionContext implements llm.RequestContextTool.
-func (t *ShellTool) PrepareCompactionContext(ctx context.Context, sessionID string, result *engine.CompactionResult) error {
-	controller, _ := t.collaborativeShell()
-	if controller == nil {
-		return nil
-	}
-	return controller.PrepareCompactionContext(ctx, sessionID, result)
+	return nil
 }
 
 func approvalTranscriptFromContext(ctx context.Context) []TranscriptEntry {

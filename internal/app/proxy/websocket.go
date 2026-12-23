@@ -9,12 +9,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/forwardhttp"
 )
-
-const websocketLifetime = time.Hour
 
 type activeSocket struct {
 	caller, route, authority, account string

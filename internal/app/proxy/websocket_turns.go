@@ -11,18 +11,18 @@ import (
 )
 
 // A connection keeps its admission row until its first observed turn commits.
-// Frame observation only enqueues small metadata; it never waits on SQLite.
-// The channel fits the entire bounded set of turns observed on one socket.
-func (s *Service) logWebSocketTurns(resp *http.Response, connection Record, route Route, snap *snapshot, custody *accountTransport) func() bool {
+// Frame observation only enqueues small metadata. It would wait on SQLite only
+// if that fell a whole channel of turns behind on one socket.
+func (s *Service) logWebSocketTurns(resp *http.Response, connection Record, route Route, snap *snapshot, custody *accountTransport) (finish func() bool, activity func() (time.Time, bool, bool)) {
 	duplex, ok := resp.Body.(*usageObserverDuplex)
 	if !ok || duplex.disabled || duplex.protocol != usagetap.Responses {
-		return nil
+		return nil, nil
 	}
 	tap, ok := duplex.tap.(*usagetap.WebSocket)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	turns := make(chan usagetap.WebSocketTurn, usagetap.MaxWebSocketTurns)
+	turns := make(chan usagetap.WebSocketTurn, 128)
 	tap.SetTurnObserver(func(turn usagetap.WebSocketTurn) { turns <- turn })
 	done := make(chan bool, 1)
 	go func() {
@@ -42,7 +42,7 @@ func (s *Service) logWebSocketTurns(resp *http.Response, connection Record, rout
 	return func() bool {
 		close(turns)
 		return <-done
-	}
+	}, tap.Activity
 }
 
 func webSocketTurnRecord(connection Record, turn usagetap.WebSocketTurn) Record {

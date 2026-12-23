@@ -81,19 +81,22 @@ func (e *Engine) prepareProviderRequest(req core.Request) core.Request {
 // isn't part of the conversation, so it doesn't affect later requests.
 func (e *Engine) prepareProviderRequestWithContext(req core.Request, recall, preview bool) core.Request {
 	prepared := req
-	prepared.Messages = ProjectProviderMessages(req.Messages, e.IndirectVision(), canCallToolNamed(req, "view_image"))
-	turnContext := core.TurnContext{Discovery: req.ToolDiscoveryNotice, Scripts: core.CodeModeRoster(e.CodeModeCells(req.SessionID))}
+	p := imageProjection{indirect: e.IndirectVision(), canViewImage: canCallToolNamed(req, "view_image")}
+	messages := p.projectConversation(req.Messages)
+	turnContext := req.TurnContext
+	turnContext.Discovery, turnContext.Scripts = req.ToolDiscoveryNotice, core.CodeModeRoster(e.CodeModeCells(req.SessionID))
 	if recall {
 		turnContext.Recall = recallCue
 	}
+	if p.references {
+		turnContext.Images = indirectVisionInstruction
+	}
 	prepared.ProviderConversation = &core.ProviderConversation{
-		Messages:    prepared.Messages,
-		TurnContext: turnContext.Messages(),
+		Messages:    core.SavedMessages(messages),
+		TurnContext: turnContext.Repeated(),
+		Earlier:     func(n int) [][]core.Message { return earlierPrefixes(messages, turnContext, n) },
 	}
-	if len(prepared.ProviderConversation.TurnContext) > 0 {
-		prepared.IncludeDeveloperInContinuation = true
-	}
-	prepared.Messages = e.sentTurnContext.Insert(req.SessionID, prepared.Messages, turnContext, preview)
+	prepared.Messages = e.sentTurnContext.Insert(req.SessionID, messages, turnContext, preview)
 	return prepared
 }
 
@@ -148,12 +151,13 @@ func providerSafeRequestMessages(messages []core.Message) []core.Message {
 // ProjectProviderMessages builds the stable prefix shared by main requests and
 // boundary forks. The latter must match the provider's digest before branching.
 func ProjectProviderMessages(messages []core.Message, indirect, canViewImage bool) []core.Message {
-	p := imageProjection{indirect: indirect, canViewImage: canViewImage, remainingBytes: math.MaxInt, remainingImages: math.MaxInt}
-	messages = p.projectImages(providerSafeRequestMessages(core.WithoutMessageAuthors(messages)))
-	if p.references {
-		return prependIndirectVisionInstruction(messages)
-	}
-	return messages
+	p := imageProjection{indirect: indirect, canViewImage: canViewImage}
+	return core.SavedMessages(p.projectConversation(messages))
+}
+
+func (p *imageProjection) projectConversation(messages []core.Message) []core.Message {
+	p.remainingBytes, p.remainingImages = math.MaxInt, math.MaxInt
+	return p.projectImages(providerSafeRequestMessages(core.WithoutMessageAuthors(messages)))
 }
 
 type imageProjection struct {
@@ -305,20 +309,6 @@ func unavailableImageText(path string) string {
 	return fmt.Sprintf("[image unavailable: saved file could not be read at %s]", path)
 }
 
-func prependIndirectVisionInstruction(messages []core.Message) []core.Message {
-	for _, msg := range messages {
-		if msg.Role == core.RoleDeveloper && strings.Contains(core.CollectTextParts(msg.Parts), "Uploaded images are represented as local file-path references") {
-			return messages
-		}
-	}
-	instruction := core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: indirectVisionInstruction}}}
-	insertAt := 0
-	for insertAt < len(messages) && messages[insertAt].Role == core.RoleSystem {
-		insertAt++
-	}
-	return slices.Insert(slices.Clip(messages), insertAt, instruction)
-}
-
 func imageReferenceText(part core.Part) string {
 	path := strings.TrimSpace(part.ImagePath)
 	media := ""
@@ -331,34 +321,11 @@ func imageReferenceText(part core.Part) string {
 	return fmt.Sprintf("[User uploaded image: %s%s — use view_image with this file_path to inspect it.]", path, media)
 }
 
-// PrepareCompactionContext lets available request-context tools attach
-// request-only restoration state after durable compaction is generated. Callers
-// use this for manual compaction paths; automatic engine compaction calls it
-// with the already-filtered request specs.
-func (e *Engine) PrepareCompactionContext(ctx context.Context, sessionID string, specs []core.ToolSpec, result *CompactionResult) error {
-	defer result.measure()
-	if e == nil || e.provider == nil || result == nil || !e.provider.Capabilities().ToolCalls {
-		return nil
-	}
-	specs = e.FilterAllowedToolSpecs(specs)
-	for _, spec := range specs {
-		tool, ok := e.tools.Get(spec.Name)
-		if !ok {
-			continue
-		}
-		contextTool, ok := tool.(RequestContextTool)
-		if !ok {
-			continue
-		}
-		if err := contextTool.PrepareCompactionContext(ctx, sessionID, result); err != nil {
-			return fmt.Errorf("restore %s context after compaction: %w", spec.Name, err)
-		}
-	}
-	return nil
-}
-
+// prepareRequestContext asks the request's tools what else the model should
+// know. It runs when a run starts and again when its history was compacted.
 func (e *Engine) prepareRequestContext(ctx context.Context, req *core.Request) {
-	if e == nil || req == nil {
+	req.TurnContext = core.TurnContext{}
+	if !e.provider.Capabilities().ToolCalls {
 		return
 	}
 	for _, spec := range req.Tools {
@@ -371,14 +338,12 @@ func (e *Engine) prepareRequestContext(ctx context.Context, req *core.Request) {
 			continue
 		}
 		before := e.tools.AllSpecs()
-		messages, err := contextTool.PrepareRequestContext(ctx, req.SessionID, req.Messages)
-		if err != nil {
+		if err := contextTool.PrepareRequestContext(ctx, req); err != nil {
 			// Restored tool state is an optional context enhancement. A stale or
 			// temporarily unavailable state store must not prevent the request.
 			runtimeoutput.Warn("request context restoration failed; continuing without it", "tool", spec.Name, "error", err)
 			continue
 		}
-		req.Messages = messages
 		// Context preparation may register skill capabilities before the run starts.
 		for _, added := range e.tools.AllSpecs() {
 			if e.canAppendContextTool(before, req.Tools, added.Name) {

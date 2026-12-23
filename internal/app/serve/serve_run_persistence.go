@@ -317,9 +317,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 			return err
 		}
 		p.rt.refreshPlatformCompactionMeta(cbCtx, result.EnsureCacheRoutingID())
-		// Platform callbacks persist only durable replacement history. Keep the
-		// runtime snapshot durable too; Engine keeps ActiveMessages in its
-		// in-flight request and restores ephemeral plan context on later streams.
+		// Platform callbacks persist the replacement history as it is.
 		compacted = append(compacted, result.NewMessages...)
 	} else {
 		if p.pendingAssistantIdx >= 0 {

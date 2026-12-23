@@ -111,6 +111,9 @@ func (rt *serveRuntime) finishCompactionActivity(err error) {
 }
 
 func (rt *serveRuntime) finishCompactionActivityWithRelease(err error, release func()) {
+	if release != nil {
+		defer func() { _ = rt.saveJobNotices() }() // Once the runtime is free.
+	}
 	rt.activity.mu.Lock()
 	current := rt.activity.snapshot
 	running := current != nil && current.Status == "running"

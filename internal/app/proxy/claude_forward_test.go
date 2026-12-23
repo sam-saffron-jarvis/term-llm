@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +21,7 @@ import (
 type claudeForwardFixture struct {
 	service     *Service
 	server      *httptest.Server
+	dial        testDial
 	token       string
 	access      string
 	refresh     string
@@ -45,6 +45,11 @@ func newClaudeForwardFixtureWithConcurrency(t *testing.T, concurrency int) *clau
 }
 
 func newClaudeForwardFixtureWithPolicy(t *testing.T, concurrency int, allow []string) *claudeForwardFixture {
+	t.Helper()
+	return newClaudeForwardFixtureOn(t, overTCP, concurrency, allow)
+}
+
+func newClaudeForwardFixtureOn(t *testing.T, network testNetwork, concurrency int, allow []string) *claudeForwardFixture {
 	t.Helper()
 	f := &claudeForwardFixture{service: testService(t)}
 	f.service.opts.MaxConcurrent = concurrency
@@ -124,6 +129,7 @@ func newClaudeForwardFixtureWithPolicy(t *testing.T, concurrency int, allow []st
 		io.WriteString(w, `{"usage":"fixture"}`)
 	}))
 	up.TLS = &tls.Config{Certificates: []tls.Certificate{vendorCA.leaf}, MinVersion: tls.VersionTLS12}
+	dialVendor := network(up)
 	up.StartTLS()
 	t.Cleanup(up.Close)
 	roots := x509.NewCertPool()
@@ -133,7 +139,7 @@ func newClaudeForwardFixtureWithPolicy(t *testing.T, concurrency int, allow []st
 		if !claudeForwardAuthority(addr) {
 			return nil, fmt.Errorf("unexpected vendor target")
 		}
-		return (&net.Dialer{}).DialContext(ctx, network, up.Listener.Addr().String())
+		return dialVendor(ctx, network, addr)
 	}
 	a, key := seedReadyClaudeShared(t, f.service, "claude", "synthetic-vendor-access", "synthetic-vendor-refresh")
 	configure(t, f.service, Config{Routes: []Route{{Name: "claude", LocalPrefix: "/claude/", Upstream: "https://" + claudeAPIHost, Enabled: true, Account: "claude", Usage: "auto", Billing: "plan", CallerAuth: Auth{Header: "X-Scoped-Key", Prefix: "Local "}, Allow: allow}}}, nil)
@@ -144,11 +150,14 @@ func newClaudeForwardFixtureWithPolicy(t *testing.T, concurrency int, allow []st
 
 	// Exercise the integration API without requiring the owning parent to edit
 	// server.go while this isolated backend is under construction.
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !f.service.claudeForward(w, r) {
 			f.service.ServeHTTP(w, r)
 		}
 	}))
+	f.dial = network(f.server)
+	f.server.Start()
+	f.server.Client().Transport.(*http.Transport).DialContext = f.dial
 	t.Cleanup(f.server.Close)
 	bootstrap := f.bootstrap(t, f.token)
 	if bootstrap.AccessPlaceholder != f.access {
@@ -206,11 +215,7 @@ func (c *claudeForwardTestReaderConn) Read(p []byte) (int, error) { return c.rea
 
 func (f *claudeForwardFixture) connect(t *testing.T, target, auth string) (net.Conn, *bufio.Reader, int) {
 	t.Helper()
-	u, err := url.Parse(f.server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := net.DialTimeout("tcp", u.Host, 3*time.Second)
+	conn, err := f.dial(t.Context(), "tcp", "")
 	if err != nil {
 		t.Fatal(err)
 	}

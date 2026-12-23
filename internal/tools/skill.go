@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	codemodetool "github.com/term-llm/term-llm/internal/codemode/tool"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -166,26 +167,37 @@ func (t *ActivateSkillTool) formatError(errType ToolErrorType, message string) s
 }
 
 // PrepareRequestContext preloads inline references, not leading slash invocations.
-func (t *ActivateSkillTool) PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error) {
-	return t.context.Insert(sessionID, messages, func(name string) (string, error) {
+func (t *ActivateSkillTool) PrepareRequestContext(ctx context.Context, req *core.Request) error {
+	req.Messages = t.context.Insert(req.SessionID, req.Messages, latestRequest(req.Messages), latestCompaction(req.Messages), func(name string) (string, error) {
 		activation, err := skills.NewActivator(t.registry).Preload(name)
 		if err != nil {
 			return "", err
 		}
-		output, err := t.finishActivation(core.ContextWithSessionID(ctx, sessionID), activation, "", false)
+		output, err := t.finishActivation(core.ContextWithSessionID(ctx, req.SessionID), activation, "", false)
 		return output.Content, err
-	}), nil
+	})
+	return nil
+}
+
+// latestRequest returns what the user said last, or "" when a compaction left
+// only its summary of that. The engine adds user messages of its own.
+func latestRequest(messages []core.Message) string {
+	for _, message := range slices.Backward(messages) {
+		text := core.MessageText(message)
+		if !core.IsPrompt(message) || core.IsStallGuardNudgeMessage(message) || engine.IsCompactionControlPromptText(text) {
+			continue
+		}
+		if engine.IsInternalCompactionSummaryText(text) {
+			break
+		}
+		return text
+	}
+	return ""
 }
 
 // SetSessionRecords lets preloaded instructions survive a restart.
 func (t *ActivateSkillTool) SetSessionRecords(records func() core.SessionRecords) {
 	t.context.SetRecords(records)
-}
-
-// PrepareCompactionContext forgets auto-load dedup at a known context boundary.
-func (t *ActivateSkillTool) PrepareCompactionContext(_ context.Context, sessionID string, _ *engine.CompactionResult) error {
-	t.ResetSessionState(sessionID)
-	return nil
 }
 
 // ResetSessionState also handles out-of-band transcript changes such as undo.

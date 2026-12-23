@@ -28,7 +28,7 @@ func newServeProxyCommand() *cobra.Command {
 	c.Flags().IntVar(&opts.Port, "port", 8082, "Listen port")
 	c.Flags().IntVar(&opts.MaxConcurrent, "max-concurrent", 64, "Maximum active forwarding requests (no queue)")
 	c.Flags().Int64Var(&opts.MaxBody, "max-body-bytes", 64<<20, "Maximum streamed request body bytes")
-	c.Flags().DurationVar(&opts.RequestTimeout, "request-timeout", 15*time.Minute, "Total request deadline (including streaming)")
+	c.Flags().DurationVar(&opts.RequestTimeout, "request-timeout", 15*time.Minute, "How long a response may take to start, and then go without sending anything (MCP requests: total time)")
 	c.Flags().IntVar(&opts.RetentionDays, "retention-days", 30, "Request metadata retention in days (batched deletion)")
 	var host string
 	var port int

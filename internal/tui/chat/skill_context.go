@@ -30,7 +30,7 @@ func (m *Model) buildSkillMessages(ctx context.Context) []core.Message {
 	messages := m.buildMessagesForStream()
 	if len(m.skillMCP) > 0 {
 		if note := mcp.LoadSkillMCP(ctx, m.mcpManager, m.skillMCP); note != "" {
-			messages = append(messages, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: note}}})
+			messages = append(messages, core.RequestOnlyText(core.RoleDeveloper, note))
 		}
 	}
 	return messages

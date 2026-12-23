@@ -6,7 +6,6 @@ import (
 
 	serveshell "github.com/term-llm/term-llm/internal/app/serve/shell"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -48,12 +47,8 @@ func (c *serveCollaborativeShellController) Mode(ctx context.Context, sessionID 
 	return c.inner().Mode(ctx, sessionID)
 }
 
-func (c *serveCollaborativeShellController) PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error) {
-	return c.inner().PrepareRequestContext(ctx, sessionID, messages)
-}
-
-func (c *serveCollaborativeShellController) PrepareCompactionContext(ctx context.Context, sessionID string, result *engine.CompactionResult) error {
-	return c.inner().PrepareCompactionContext(ctx, sessionID, result)
+func (c *serveCollaborativeShellController) Instructions(ctx context.Context, sessionID string) string {
+	return c.inner().Instructions(ctx, sessionID)
 }
 
 func (c *serveCollaborativeShellController) Execute(ctx context.Context, sessionID string, args tools.SharedShellArgs) (tools.ShellResult, error) {

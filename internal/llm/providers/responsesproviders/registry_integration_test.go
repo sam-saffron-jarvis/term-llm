@@ -746,7 +746,11 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 			t.Run(transport+"/"+tc.name, func(t *testing.T) {
 				requests := make(chan responses.ResponsesRequest, 2)
 				upgrader := websocket.Upgrader{}
-				completed := map[string]any{"type": "response.completed", "response": map[string]any{"id": "resp_saved", "output": []any{}}}
+				answer := map[string]any{"type": "message", "id": "msg_1", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "answer"}}}
+				reply := []map[string]any{
+					{"type": "response.output_item.done", "output_index": 0, "item": answer},
+					{"type": "response.completed", "response": map[string]any{"id": "resp_saved", "output": []any{answer}}},
+				}
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if useWebSocket {
 						conn, err := upgrader.Upgrade(w, r, nil)
@@ -762,9 +766,11 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 								return
 							}
 							requests <- payload
-							if err := conn.WriteJSON(completed); err != nil {
-								t.Errorf("write WebSocket response: %v", err)
-								return
+							for _, event := range reply {
+								if err := conn.WriteJSON(event); err != nil {
+									t.Errorf("write WebSocket response: %v", err)
+									return
+								}
 							}
 						}
 						return
@@ -777,8 +783,10 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 					}
 					requests <- payload
 					w.Header().Set("Content-Type", "text/event-stream")
-					body, _ := json.Marshal(completed)
-					_, _ = w.Write(append(append([]byte("data: "), body...), '\n', '\n'))
+					for _, event := range reply {
+						body, _ := json.Marshal(event)
+						_, _ = w.Write(append(append([]byte("data: "), body...), '\n', '\n'))
+					}
 				}))
 				defer server.Close()
 				created, err := createProviderFromConfig("muse_wonder", &config.ProviderConfig{
@@ -800,7 +808,7 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 					}
 					drainStreamToDone(t, stream)
 					stream.Close()
-					messages = append(messages, core.UserText("follow up"))
+					messages = append(messages, core.AssistantText("answer"), core.UserText("follow up"))
 				}
 				first, second := <-requests, <-requests
 				if first.PreviousResponseID != "" {
@@ -811,7 +819,7 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 						t.Fatalf("expected response-ID continuation, got id=%q input=%v", second.PreviousResponseID, second.Input)
 					}
 				} else {
-					if second.PreviousResponseID != "" || len(second.Input) != len(first.Input)+1 {
+					if second.PreviousResponseID != "" || len(second.Input) != len(first.Input)+2 {
 						t.Fatalf("expected full-history replay, got id=%q input=%v", second.PreviousResponseID, second.Input)
 					}
 					if second.Input[1].Type != "reasoning" || second.Input[1].EncryptedContent != "enc_saved" {

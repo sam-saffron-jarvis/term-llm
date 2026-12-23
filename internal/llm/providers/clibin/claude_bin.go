@@ -57,12 +57,13 @@ var claudeCommandWaitDelay = time.Second
 // Create separate instances for concurrent streams.
 type ClaudeBinProvider struct {
 	model            string
-	effort           string // reasoning effort for opus: "low", "medium", "high", "max", or ""
-	sessionID        string // For session continuity with --resume
-	owner            string // Owning term-llm session ID for safe tip-fork handoff
-	messagesSent     int    // Length of the transcript prefix Claude Code's session already holds
-	transcriptDigest string // Fingerprint of that prefix; a mismatch means the transcript diverged
-	forkSession      bool   // Add --fork-session when resuming an isolated branch.
+	effort           string   // reasoning effort for opus: "low", "medium", "high", "max", or ""
+	sessionID        string   // For session continuity with --resume
+	owner            string   // Owning term-llm session ID for safe tip-fork handoff
+	messagesSent     int      // Length of the transcript prefix Claude Code's session already holds
+	contextSent      []string // core.PromptIDs of the request-only messages it was sent after that prefix
+	transcriptDigest string   // Fingerprint of that prefix; a mismatch means the transcript diverged
+	forkSession      bool     // Add --fork-session when resuming an isolated branch.
 	toolExecutor     mcphttp.ToolExecutor
 	preferOAuth      bool              // If true, clear ANTHROPIC_API_KEY to force OAuth auth
 	extraEnv         map[string]string // Extra subprocess env vars from provider config
@@ -179,7 +180,7 @@ func (p *ClaudeBinProvider) SetToolExecutor(executor func(ctx context.Context, n
 func (p *ClaudeBinProvider) ResetConversation() {
 	p.sessionID = ""
 	p.owner = ""
-	p.messagesSent = 0
+	p.messagesSent, p.contextSent = 0, nil
 	p.transcriptDigest = ""
 	p.rememberWindow()
 	p.contextReport = claudeContextReport{}
@@ -398,7 +399,7 @@ func (p *ClaudeBinProvider) Stream(ctx context.Context, req core.Request) (core.
 			defer p.activeStream.Store(false)
 		}
 
-		if !req.Ephemeral && p.sessionID != "" && !p.resumeBoundaryValid(claudeStableMessages(req)) {
+		if !req.Ephemeral && p.sessionID != "" && !p.resumeBoundaryValid(req) {
 			runtimeoutput.Warn("claude-bin resume boundary no longer matches the request transcript; resetting conversation state",
 				"messages_sent", p.messagesSent, "request_messages", len(claudeStableMessages(req)))
 			p.ResetConversation()
@@ -1081,23 +1082,6 @@ func claudeMaxTurns(req core.Request) int {
 		return req.MaxTurns
 	}
 	return defaultClaudeBinMaxTurns
-}
-
-// resumeBoundaryValid reports whether Claude Code's resumed session still lines
-// up with the transcript prefix term-llm recorded as delivered. State persisted
-// before transcript fingerprinting has no digest; treat it as unverifiable
-// rather than diverged so in-flight conversations keep resuming.
-func (p *ClaudeBinProvider) resumeBoundaryValid(messages []core.Message) bool {
-	if p.messagesSent <= 0 {
-		return true
-	}
-	if p.messagesSent > len(messages) {
-		return false
-	}
-	if p.transcriptDigest == "" {
-		return true
-	}
-	return claudeDigestMatches(messages, p.messagesSent, p.transcriptDigest)
 }
 
 // claudeResumeDelivery drops the messages a resumed Claude Code session already

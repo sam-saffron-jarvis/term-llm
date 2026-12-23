@@ -5,17 +5,30 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
 )
 
-// reconcilePersistedRunError runs under rt.mu, after the fenced error write.
-func (rt *serveRuntime) reconcilePersistedRunError(msg core.Message) {
+// appendStoredHistory adds a message that was just stored to the loaded history,
+// and reports whether there is one. It runs under rt.mu.
+func (rt *serveRuntime) appendStoredHistory(msg core.Message) bool {
 	if rt.historyPersisted {
 		rt.history = append(rt.history, msg)
-		return
+		return true
 	}
 	// An unhydrated or divergent snapshot cannot become authoritative just by
-	// appending the marker. Force the next turn to reload the durable transcript.
+	// appending the message. Force the next turn to reload the durable transcript.
 	rt.history = nil
+	return false
+}
+
+// forgetChangedHistory drops the loaded history if another process has changed
+// the chat since, such as a terminal or a separate jobs server.
+func (rt *serveRuntime) forgetChangedHistory(ctx context.Context, sessionID string) bool {
+	if !rt.historyPersisted || !transcriptstore.ChangedElsewhere(ctx, rt.store, sessionID) {
+		return false
+	}
+	rt.history, rt.historyPersisted = nil, false
+	return true
 }
 
 func (p *serveRunPersistence) reconcileFailure(ctx, runCtx context.Context, runErr error, resultText string, restoreReplaceHistory func()) {

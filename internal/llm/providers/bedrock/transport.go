@@ -20,6 +20,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/awsauth"
 	"github.com/term-llm/term-llm/internal/buildinfo"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
 )
 
@@ -68,7 +69,8 @@ func (t *bedrockTransport) StreamMessages(ctx context.Context, tr anthropic.Tran
 	}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && mediaType == "application/vnd.amazon.eventstream" {
-		return &bedrockEventSource{body: resp.Body, decoder: awsauth.NewEventStreamDecoder(resp.Body)}, nil
+		limited := stream.LimitStalls(resp.Body, "Bedrock event stream")
+		return &bedrockEventSource{body: limited, decoder: awsauth.NewEventStreamDecoder(limited)}, nil
 	}
 	return anthropic.SSEResponse(anthropic.WithHeaderErrorDiagnostics(resp, tr.ClientHeaders), "bedrock")
 }

@@ -44,7 +44,8 @@ type CursorBinProvider struct {
 
 	cursorHome   string
 	sessionID    string
-	messagesSent int
+	messagesSent int      // saved messages the session has had
+	contextSent  []string // core.PromptIDs of the request-only messages it had after those
 
 	toolExecutorConfigured bool
 	mcpBridge              cliMCPBridge
@@ -55,9 +56,10 @@ type CursorBinProvider struct {
 }
 
 type cursorBinProviderState struct {
-	CursorHome   string `json:"cursor_home"`
-	SessionID    string `json:"session_id"`
-	MessagesSent int    `json:"messages_sent"`
+	CursorHome   string   `json:"cursor_home"`
+	SessionID    string   `json:"session_id"`
+	MessagesSent int      `json:"messages_sent"`
+	ContextSent  []string `json:"sent_context"`
 }
 
 type cursorStreamState struct {
@@ -224,14 +226,14 @@ func (p *CursorBinProvider) SetToolExecutor(executor func(context.Context, strin
 
 func (p *CursorBinProvider) ResetConversation() {
 	p.sessionID = ""
-	p.messagesSent = 0
+	p.messagesSent, p.contextSent = 0, nil
 }
 
 func (p *CursorBinProvider) ExportProviderState() ([]byte, bool) {
 	if p.cursorHome == "" || p.sessionID == "" {
 		return nil, false
 	}
-	data, err := json.Marshal(cursorBinProviderState{CursorHome: p.cursorHome, SessionID: p.sessionID, MessagesSent: p.messagesSent})
+	data, err := json.Marshal(cursorBinProviderState{CursorHome: p.cursorHome, SessionID: p.sessionID, MessagesSent: p.messagesSent, ContextSent: p.contextSent})
 	return data, err == nil
 }
 
@@ -257,7 +259,8 @@ func (p *CursorBinProvider) ImportProviderState(data []byte) error {
 	if !existed || !hadData {
 		state.SessionID, state.MessagesSent = "", 0
 	}
-	p.cursorHome, p.sessionID, p.messagesSent = home, state.SessionID, state.MessagesSent
+	p.cursorHome, p.sessionID = home, state.SessionID
+	p.messagesSent, p.contextSent = state.MessagesSent, state.ContextSent
 	p.touchCursorHome()
 	return nil
 }
@@ -312,7 +315,7 @@ func (p *CursorBinProvider) Stream(ctx context.Context, req core.Request) (core.
 			if state.sessionID != "" {
 				p.sessionID = state.sessionID
 			}
-			p.messagesSent = len(req.Messages)
+			p.messagesSent, p.contextSent = core.SentMessages(req.Messages)
 			p.touchCursorHome()
 		}
 		return send.Send(core.Event{Type: core.EventDone})
@@ -321,24 +324,18 @@ func (p *CursorBinProvider) Stream(ctx context.Context, req core.Request) (core.
 }
 
 func (p *CursorBinProvider) messagesForRequest(req core.Request) ([]core.Message, error) {
-	if req.Ephemeral || p.sessionID == "" {
+	if req.Ephemeral || p.sessionID == "" || p.messagesSent <= 0 {
 		return req.Messages, nil
 	}
-	if p.messagesSent > len(req.Messages) {
+	messages, ok := unsentMessages(req.Messages, p.messagesSent, p.contextSent)
+	if !ok {
 		p.ResetConversation()
 		return req.Messages, nil
 	}
-	if p.messagesSent == len(req.Messages) {
+	if len(messages) == 0 {
 		return nil, fmt.Errorf("cursor-bin resumed session has no new messages to send")
 	}
-	if p.messagesSent > 0 {
-		messages := grokResumeMessages(req.Messages[p.messagesSent:])
-		if len(messages) == 0 {
-			return nil, fmt.Errorf("cursor-bin resumed session has no new messages to send")
-		}
-		return messages, nil
-	}
-	return req.Messages, nil
+	return messages, nil
 }
 
 func buildCursorPrompt(messages []core.Message) string {

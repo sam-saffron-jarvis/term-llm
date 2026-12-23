@@ -12,47 +12,28 @@ import (
 
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 )
 
 // newStreamingHTTPClient mirrors the root llm package's streaming client:
 // transport-level timeouts only, no http.Client.Timeout, so active streams are
-// never killed.
-func newStreamingHTTPClient() *http.Client {
+// never killed. A response has to start within startTimeout.
+func newStreamingHTTPClient(startTimeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{
 		Timeout: 30 * time.Second,
 	}).DialContext
 	transport.TLSHandshakeTimeout = 15 * time.Second
-	transport.ResponseHeaderTimeout = 2 * time.Minute
+	transport.ResponseHeaderTimeout = startTimeout
 	transport.IdleConnTimeout = 90 * time.Second
 	transport.MaxIdleConnsPerHost = 100
 	return &http.Client{Transport: transport}
 }
 
 var (
-	httpClientMu sync.RWMutex
-	httpClient   = newStreamingHTTPClient()
+	httpClient     = newStreamingHTTPClient(2 * time.Minute)
+	chatHTTPClient = newStreamingHTTPClient(stream.SelfHostedStartTimeout)
 )
-
-// SetHTTPClient replaces the package HTTP client (nil restores a fresh
-// streaming client) and returns the previous one. It lets the root llm package
-// or tests inject a transport.
-func SetHTTPClient(c *http.Client) *http.Client {
-	httpClientMu.Lock()
-	defer httpClientMu.Unlock()
-	prev := httpClient
-	if c == nil {
-		c = newStreamingHTTPClient()
-	}
-	httpClient = c
-	return prev
-}
-
-func currentHTTPClient() *http.Client {
-	httpClientMu.RLock()
-	defer httpClientMu.RUnlock()
-	return httpClient
-}
 
 // toolCallPart is the minimal tool call shape extracted from message parts.
 type toolCallPart struct {

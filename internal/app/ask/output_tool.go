@@ -41,7 +41,7 @@ func (c *outputToolContext) appendMessages(messages ...core.Message) {
 func (c *outputToolContext) applyCompaction(result *engine.CompactionResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.req.Messages = append([]core.Message(nil), result.ActiveMessages()...)
+	c.req.Messages = append([]core.Message(nil), result.NewMessages...)
 	c.req.CacheRoutingID = result.EnsureCacheRoutingID()
 }
 

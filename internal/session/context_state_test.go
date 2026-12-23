@@ -3,12 +3,14 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/session/promptnav"
 )
 
 func TestCompactionMessagePredicates(t *testing.T) {
@@ -35,36 +37,6 @@ func TestCompactionMessagePredicates(t *testing.T) {
 	}
 	if !IsInternalCompactionSummaryMessage(Message{Parts: []core.Part{{Type: core.PartText, Text: summary}}}) {
 		t.Fatal("internal summary part was not recognized")
-	}
-}
-
-func TestApplyCompactionDoesNotPersistEphemeralMessages(t *testing.T) {
-	ctx := context.Background()
-	store := newContextStateTestStore(t)
-	sess := seedContextStateSession(t, ctx, store)
-	full, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := &engine.CompactionResult{
-		NewMessages:       []core.Message{core.UserText("durable summary"), core.AssistantText("ack")},
-		EphemeralMessages: []core.Message{{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "restored plan"}}}},
-	}
-	if _, _, _, err := ApplyCompaction(ctx, store, sess, full, result); err != nil {
-		t.Fatal(err)
-	}
-	refreshed, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	persisted, err := LoadActiveMessages(ctx, store, refreshed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, message := range persisted {
-		if strings.Contains(message.TextContent, "restored plan") {
-			t.Fatalf("ephemeral context persisted: %#v", persisted)
-		}
 	}
 }
 
@@ -524,20 +496,119 @@ func TestLLMActiveMessagesExcludesPreBoundary(t *testing.T) {
 	}
 }
 
-func TestLLMActiveMessagesRetainsPathNotesAcrossCompactionBoundary(t *testing.T) {
-	provenance := core.PathNoteProvenance{SourceSessionID: "source", AnchorMessageID: 7}
-	messages := []Message{
-		*NewPathNoteMessage("child", "- Useful parser finding.", provenance, 0),
-		*NewMessage("child", core.UserText("old child prompt"), 1),
-		*NewMessage("child", core.UserText("[Context Compaction]\nsummary"), 2),
-		*NewMessage("child", core.AssistantText("ack"), 3),
+// After a soft compaction the saved history ends with a prompt of the engine.
+// The model must get it again with the next message, and nobody else see it.
+func TestContinuationPromptPersistsHidden(t *testing.T) {
+	ctx := t.Context()
+	store := newContextStateTestStore(t)
+	sess := seedContextStateSession(t, ctx, store)
+	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("[Context Compaction]\nsummary"), core.UserText(engine.ContextContinuationPrompt)}}
+	_, _, sess, err := ApplyCompaction(ctx, store, sess, nil, result)
+	if err != nil {
+		t.Fatal(err)
 	}
-	active := LLMActiveMessages(messages, 2, "system")
-	joined := ""
-	for _, message := range active {
-		joined += "\n" + core.MessageText(message)
+	active, err := LoadActiveMessages(ctx, store, sess)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(joined, "Useful parser finding") || strings.Contains(joined, "old child prompt") {
-		t.Fatalf("active context = %q", joined)
+	last := active[len(active)-1]
+	if core.MessageText(last.ToLLMMessage()) != engine.ContextContinuationPrompt {
+		t.Fatalf("saved history ends with %+v", last)
+	}
+	if _, visible := promptnav.PromptSnippet(last.Parts, last.TextContent, last.ClientMessageID); visible || !last.IsHiddenHarnessPrompt() || last.TextContent != "" {
+		t.Fatalf("the prompt is visible: %+v", last)
+	}
+	_, index, err := store.(TranscriptIndexer).GetTranscriptIndex(ctx, sess.ID)
+	if err != nil || slices.ContainsFunc(index, func(item TranscriptIndexItem) bool { return item.ID == last.ID }) {
+		t.Fatalf("the transcript shows the prompt: %+v, %v", index, err)
+	}
+	if results, err := store.Search(ctx, SearchOptions{Query: "pending next step", Limit: 10}); err != nil || len(results) != 0 {
+		t.Fatalf("search found the prompt: %v, %v", results, err)
+	}
+}
+
+// Summaries leave out path notes and skill instructions. Each request after a
+// compaction must have them, and at the same place: in the same turn, in the
+// next one and after a restart. Only the terminal chat has a scrollback.
+func TestApplyCompactionKeepsDeveloperContextInPlace(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		scrollback func(context.Context, Store, *Session) ([]Message, int, error)
+	}{
+		{"with scrollback", LoadScrollbackWithBoundary},
+		{"without", func(context.Context, Store, *Session) ([]Message, int, error) { return nil, 0, nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testCompactionKeepsDeveloperContext(t, tc.scrollback) })
+	}
+}
+
+func testCompactionKeepsDeveloperContext(t *testing.T, scrollback func(context.Context, Store, *Session) ([]Message, int, error)) {
+	ctx := t.Context()
+	store := newContextStateTestStore(t)
+	sess := seedContextStateSession(t, ctx, store)
+	add := func(rows ...*Message) {
+		t.Helper()
+		for _, row := range rows {
+			if err := store.AddMessage(ctx, sess.ID, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	skill := func(name, text string) *Message {
+		return NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{
+			{Type: core.PartSkillActivation, SkillActivation: &core.SkillActivationProvenance{Name: name, Origin: "user", Execution: "main"}},
+			{Type: core.PartText, Text: text},
+		}}, -1)
+	}
+	texts := func(messages []core.Message) (out []string) {
+		for _, message := range messages {
+			out = append(out, string(message.Role)+": "+core.MessageText(message))
+		}
+		return out
+	}
+	note := NewPathNoteMessage(sess.ID, "- Useful parser finding.", core.PathNoteProvenance{SourceSessionID: "source", AnchorMessageID: 7}, -1)
+	add(note, skill("review", "Old review instructions"), NewMessage(sess.ID, core.UserText("/review"), -1), NewMessage(sess.ID, core.AssistantText("reviewed"), -1),
+		skill("review", "Review instructions"), skill("explain", "Explain instructions"), NewMessage(sess.ID, core.UserText("question"), -1))
+
+	for compaction := range 2 {
+		full, _, err := scrollback(ctx, store, sess)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := &engine.CompactionResult{NewMessages: []core.Message{
+			core.SystemText("system"), core.UserText("[Context Compaction]\nsummary"), core.AssistantText(engine.CompactionAckText), core.UserText("question"),
+		}}
+		result.Info = core.AttachCompactionInfo(result.NewMessages, engine.IsInternalCompactionSummaryText, core.CompactionInfo{AfterTokens: engine.EstimateMessageTokens(result.NewMessages)})
+		if _, _, sess, err = ApplyCompaction(ctx, store, sess, full, result); err != nil {
+			t.Fatal(err)
+		}
+		if size := engine.EstimateMessageTokens(result.NewMessages); result.Info.AfterTokens != size {
+			t.Errorf("compaction %d: recorded size = %d, want %d", compaction, result.Info.AfterTokens, size)
+		}
+		sent := texts(result.NewMessages)
+		want := []string{
+			"system: system", "user: [Context Compaction]\nsummary", "assistant: " + engine.CompactionAckText,
+			"developer: " + note.TextContent, "developer: Review instructions", "developer: Explain instructions", "user: question",
+		}
+		if !slices.Equal(sent, want) {
+			t.Fatalf("compaction %d: turn goes on with\n%q, want\n%q", compaction, sent, want)
+		}
+		add(NewMessage(sess.ID, core.AssistantText("answer"), -1), NewMessage(sess.ID, core.UserText("question"), -1))
+		for name, load := range map[string]func(context.Context, Store, *Session) ([]Message, int, error){
+			"next turn": LoadScrollbackWithBoundary, "after a restart": LoadInitialScrollbackWithBoundary,
+		} {
+			rows, start, err := load(ctx, store, sess)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := texts(LLMActiveMessages(rows, start, "system")); !slices.Equal(got[:len(sent)], sent) {
+				t.Errorf("compaction %d, %s: changed what was sent:\n before %q\n after  %q", compaction, name, sent, got)
+			}
+			for _, row := range rows[start+1 : start+6] {
+				if !row.CompactionTail {
+					t.Errorf("copy of %q is shown again", row.TextContent)
+				}
+			}
+		}
 	}
 }

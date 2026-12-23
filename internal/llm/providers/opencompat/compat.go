@@ -159,6 +159,9 @@ type Hooks struct {
 	// HTTPClient returns the parent package's shared streaming client so its
 	// tests and callers can inject transports. Nil uses the package client.
 	HTTPClient func() *http.Client
+	// SelfHostedHTTPClient returns the one that sends prompts to self-hosted
+	// models. Nil uses HTTPClient.
+	SelfHostedHTTPClient func() *http.Client
 }
 
 // ParentHooks is installed by the parent llm package (typically in init).

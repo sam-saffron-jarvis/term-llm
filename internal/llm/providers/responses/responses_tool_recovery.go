@@ -21,9 +21,6 @@ func (h *responsesStreamEventHandler) tryRecoverIncompleteToolCall(reason string
 	// turn from structured parts (including sanitized unfinished calls).
 	h.replayItems = nil
 	h.outputItems = nil
-	if h.client != nil {
-		h.client.clearLastResponseIDIfGeneration(h.responseStateGeneration, h.stateSessionID, "")
-	}
 	return true
 }
 

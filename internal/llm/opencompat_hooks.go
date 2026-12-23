@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 )
 
@@ -18,6 +19,7 @@ func init() {
 		PricingForProviderModel:    PricingForProviderModel,
 		ClampOutputTokens:          ClampOutputTokens,
 		HTTPClient:                 func() *http.Client { return defaultHTTPClient },
+		SelfHostedHTTPClient:       func() *http.Client { return selfHostedHTTPClient },
 	}
 }
 
@@ -36,6 +38,15 @@ func newStreamingHTTPClient() *http.Client {
 // defaultHTTPClient is the shared streaming client. http.Client.Timeout is
 // intentionally unset: it would abort legitimately long-running streams.
 var defaultHTTPClient = newStreamingHTTPClient()
+
+// selfHostedHTTPClient sends prompts to self-hosted models.
+var selfHostedHTTPClient = newSelfHostedHTTPClient()
+
+func newSelfHostedHTTPClient() *http.Client {
+	client := newStreamingHTTPClient()
+	client.Transport.(*http.Transport).ResponseHeaderTimeout = corestream.SelfHostedStartTimeout
+	return client
+}
 
 func boolPtr(v bool) *bool { return &v }
 

@@ -198,7 +198,7 @@ func TestRecallChangesImmediatelyAfterCommittedCompaction(t *testing.T) {
 				if tt.fail {
 					return errors.New("synthetic commit failure")
 				}
-				if recallCueCount(result.ActiveMessages()) != 0 {
+				if recallCueCount(result.NewMessages) != 0 {
 					t.Error("cue leaked into compacted messages")
 				}
 				commits++

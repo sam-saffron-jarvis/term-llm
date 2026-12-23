@@ -37,11 +37,11 @@ func inlineSkillTool(t *testing.T) *ActivateSkillTool {
 
 func inlineContext(t *testing.T, tool *ActivateSkillTool, sessionID string, messages []core.Message) []core.Message {
 	t.Helper()
-	got, err := tool.PrepareRequestContext(context.Background(), sessionID, messages)
-	if err != nil {
+	req := core.Request{SessionID: sessionID, Messages: messages}
+	if err := tool.PrepareRequestContext(context.Background(), &req); err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return req.Messages
 }
 
 func inlineBodyCount(messages []core.Message) int {
@@ -174,13 +174,15 @@ func TestInlineSkillCompactionAndSessionReset(t *testing.T) {
 	if err := eng.Tools().Register(tool); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.PrepareCompactionContext(context.Background(), "one", eng.Tools().AllSpecs(), &engine.CompactionResult{}); err != nil {
-		t.Fatal(err)
+	compacted := append([]core.Message{compactionSummary("One.")}, original...)
+	if got := inlineContext(t, tool, "one", compacted); inlineBodyCount(got) != 1 || admissions != 3 {
+		t.Fatalf("the skill the user asked for before the compaction: admissions=%d messages=%q", admissions, testutil.MessageTexts(got))
 	}
-	if got := inlineContext(t, tool, "one", []core.Message{core.UserText("Continue.")}); inlineBodyCount(got) != 0 {
+	compacted = []core.Message{compactionSummary("Two."), core.UserText("Continue.")}
+	if got := inlineContext(t, tool, "one", compacted); inlineBodyCount(got) != 0 {
 		t.Fatal("compaction retained pre-boundary context")
 	}
-	inlineContext(t, tool, "one", original)
+	inlineContext(t, tool, "one", append(compacted, core.AssistantText("Done."), original[0]))
 	inlineContext(t, tool, "two", original)
 	if admissions != 4 {
 		t.Fatalf("compaction reset wrong session: admissions=%d", admissions)
@@ -286,12 +288,34 @@ func TestInlineSkillLaterAlphabeticalSkillPreservesDeliveredPrefix(t *testing.T)
 	}
 }
 
-func contextTexts(messages []core.Message) []string {
-	var texts []string
-	for _, message := range messages {
-		texts = append(texts, string(message.Role)+": "+core.MessageText(message)+core.CollectToolResultText(message.Parts))
+// A compaction must not lose the skill that the user just asked for.
+func TestInlineSkillSurvivesCompaction(t *testing.T) {
+	for _, soft := range []bool{false, true} {
+		t.Run(fmt.Sprintf("soft=%t", soft), func(t *testing.T) {
+			tool := inlineSkillTool(t)
+			tool.SetOnCodeModuleActivated(func(*skills.Activation) error { return nil })
+			c := testutil.NewConversation(t, core.Capabilities{ToolCalls: true, ManagesOwnContext: !soft}, tool)
+			c.Request.Messages = append(c.Request.Messages, core.UserText(strings.Repeat("old words ", 6700)), core.AssistantText("noted"))
+			if soft {
+				config := engine.DefaultCompactionConfig()
+				config.SoftThresholdRatio, config.HardThresholdRatio = .7, .95
+				c.SetCompaction(20_000, config)
+				c.Provider.AddTextResponse("The brief.")
+			} else {
+				c.Provider.AddError(&core.HistoryTooLargeError{Budget: 6000})
+			}
+			c.Provider.AddTextResponse("ok").AddTextResponse("ok")
+			requests := c.Send(core.UserText("Use /computer-use to take a screenshot."))
+			if len(requests) != 2 || requests[0].CacheRoutingID == requests[1].CacheRoutingID {
+				t.Fatalf("got %d requests, want a compaction between two", len(requests))
+			}
+			for i, request := range append(requests, c.Send(core.UserText("Continue."))...) {
+				if got := inlineBodyCount(request.Messages); got != 1 {
+					t.Errorf("request %d has the instructions %d times: %q", i, got, testutil.MessageTexts(request.Messages))
+				}
+			}
+		})
 	}
-	return texts
 }
 
 func TestInlineSkillSurvivesRestart(t *testing.T) {
@@ -311,7 +335,7 @@ func TestInlineSkillSurvivesRestart(t *testing.T) {
 		history = append(history, core.AssistantText("Done."), core.UserText(text))
 		got := inlineContext(t, tool, "one", history)
 		if inlineBodyCount(got) != 1 || len(got) != len(sent)+2 || !reflect.DeepEqual(got[:len(sent)], sent) {
-			t.Fatalf("%q changed messages already sent:\n before %q\n after  %q", text, contextTexts(sent), contextTexts(got))
+			t.Fatalf("%q changed messages already sent:\n before %q\n after  %q", text, testutil.MessageTexts(sent), testutil.MessageTexts(got))
 		}
 		if admissions != wantAdmissions {
 			t.Fatalf("%q: activated %d times, want %d", text, admissions, wantAdmissions)
@@ -328,10 +352,41 @@ func TestInlineSkillSurvivesRestart(t *testing.T) {
 	restart()
 	compacted := []core.Message{core.SystemText("system"), core.UserText("Summary."), core.UserText("Continue.")}
 	if got := inlineContext(t, tool, "one", compacted); !reflect.DeepEqual(got, compacted) {
-		t.Fatalf("restored instructions the compacted conversation doesn't have: %q", contextTexts(got))
+		t.Fatalf("restored instructions the compacted conversation doesn't have: %q", testutil.MessageTexts(got))
 	}
 	if got := inlineContext(t, tool, "two", history[:4]); inlineBodyCount(got) != 1 || admissions != 3 {
 		t.Fatalf("another session used this one's instructions: activated %d times", admissions)
+	}
+}
+
+// Once another message has taken its place, sending an undone message again must
+// not bring back the skill that it had.
+func TestUndoneSkillStaysGone(t *testing.T) {
+	registry := toolTestSkillRegistry(t, map[string]string{"computer-use": inlineSkillManifest})
+	records := &testutil.SessionRecords{}
+	start := func() *ActivateSkillTool {
+		tool := NewActivateSkillTool(registry, nil)
+		tool.SetSessionRecords(func() core.SessionRecords { return core.SessionRecords{Store: records} })
+		tool.SetOnCodeModuleActivated(func(*skills.Activation) error { return nil })
+		return tool
+	}
+	bodies := func(tool *ActivateSkillTool, text string) int {
+		t.Helper()
+		return inlineBodyCount(inlineContext(t, tool, "one", []core.Message{core.SystemText("system"), core.UserText("Hello."), core.AssistantText("Hi."), core.UserText(text)}))
+	}
+	tool := start()
+	if _, err := tool.Execute(core.ContextWithSessionID(context.Background(), "one"), json.RawMessage(`{"name":"computer-use"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := bodies(tool, "Continue."); got != 1 {
+		t.Fatalf("the instructions were sent %d times", got)
+	}
+	tool.ResetSessionState("one")
+	if got := bodies(tool, "Something else."); got != 0 {
+		t.Fatalf("another message got the instructions %d times", got)
+	}
+	if got := bodies(start(), "Continue."); got != 0 {
+		t.Errorf("the undone message brought the instructions back %d times", got)
 	}
 }
 
@@ -364,7 +419,7 @@ func TestSkillActivationKeepsSentMessages(t *testing.T) {
 				history = append(history, core.UserText(text))
 				got := inlineContext(t, tool, "one", history)
 				if !reflect.DeepEqual(got[:len(sent)], sent) || inlineBodyCount(got) != tc.want {
-					t.Fatalf("%q: want %d copies of the instructions and the messages already sent:\n before %q\n after  %q", text, tc.want, contextTexts(sent), contextTexts(got))
+					t.Fatalf("%q: want %d copies of the instructions and the messages already sent:\n before %q\n after  %q", text, tc.want, testutil.MessageTexts(sent), testutil.MessageTexts(got))
 				}
 				sent = got
 			}

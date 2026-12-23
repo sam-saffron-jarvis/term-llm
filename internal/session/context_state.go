@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -130,14 +131,24 @@ func LoadScrollbackWithBoundary(ctx context.Context, store Store, sess *Session)
 // refresh fails), and best-effort clears any persisted context
 // estimate baseline so future turns don't seed context management with
 // pre-compaction token counts. The full argument is the caller's scrollback
-// snapshot and may be nil for non-UI owners that only need persistence.
+// snapshot and may be nil for non-UI owners that only need persistence. Its
+// path notes and skill instructions, or else those of the saved active
+// messages, are added to the result.
 func ApplyCompaction(ctx context.Context, store Store, sess *Session, full []Message, result *engine.CompactionResult) ([]Message, int, *Session, error) {
-	return applyCompaction(ctx, store, sess, full, result, true, func(ctx context.Context, target *Session, rows []Message, routing string) error {
+	replaced := full
+	if full == nil && result != nil {
+		var err error
+		if replaced, err = LoadActiveMessages(ctx, store, sess); err != nil {
+			return nil, 0, sess, fmt.Errorf("load messages to compact: %w", err)
+		}
+	}
+	return applyCompaction(ctx, store, sess, full, replaced, result, true, func(ctx context.Context, target *Session, rows []Message, routing string) error {
 		return compactMessagesWithCacheRoutingID(ctx, store, target.ID, rows, routing)
 	})
 }
 
-func applyCompaction(ctx context.Context, store Store, sess *Session, full []Message, result *engine.CompactionResult, resetEstimate bool, write func(context.Context, *Session, []Message, string) error) ([]Message, int, *Session, error) {
+// applyCompaction keeps the path notes and skill instructions in replaced.
+func applyCompaction(ctx context.Context, store Store, sess *Session, full, replaced []Message, result *engine.CompactionResult, resetEstimate bool, write func(context.Context, *Session, []Message, string) error) ([]Message, int, *Session, error) {
 	activeStart := len(full)
 	if result == nil {
 		return full, activeStart, sess, nil
@@ -151,6 +162,7 @@ func applyCompaction(ctx context.Context, store Store, sess *Session, full []Mes
 	for _, msg := range compactiondb.DropLeadingSystem(result.NewMessages) {
 		newSessionMsgs = append(newSessionMsgs, *NewMessage(sessionID, msg, -1))
 	}
+	newSessionMsgs = retainDeveloperContext(sessionID, replaced, newSessionMsgs, result)
 	markNewCompactionTailRows(newSessionMsgs)
 
 	routingID := result.EnsureCacheRoutingID()
@@ -183,6 +195,36 @@ func applyCompaction(ctx context.Context, store Store, sess *Session, full []Mes
 	}
 	updated := append(append([]Message(nil), full...), newSessionMsgs...)
 	return updated, activeStart, refreshed, nil
+}
+
+// retainDeveloperContext copies the latest of each path note and skill
+// instructions in replaced, which summaries leave out, to right after the
+// summary: into the rows that are saved and the result for the running turn.
+func retainDeveloperContext(sessionID string, replaced, compacted []Message, result *engine.CompactionResult) []Message {
+	seen := map[string]bool{"": true}
+	for i := range compacted {
+		seen[retainedDeveloperContextKey(compacted[i])] = true
+	}
+	var rows []Message
+	var messages []core.Message
+	for _, message := range slices.Backward(replaced) {
+		if key := retainedDeveloperContextKey(message); !seen[key] {
+			seen[key] = true
+			row := NewMessage(sessionID, core.Message{Role: message.Role, Parts: message.Parts}, -1)
+			rows, messages = slices.Insert(rows, 0, *row), slices.Insert(messages, 0, row.ToLLMMessage())
+		}
+	}
+
+	at := 1 + slices.IndexFunc(compacted, IsInternalCompactionSummaryMessage)
+	if at < len(compacted) && IsSyntheticCompactionAckMessage(compacted[at]) {
+		at++
+	}
+	system := len(result.NewMessages) - len(compacted)
+	result.NewMessages = slices.Insert(slices.Clip(result.NewMessages), system+at, messages...)
+	if result.Info != nil {
+		result.Info.AfterTokens += engine.EstimateMessageTokens(messages)
+	}
+	return slices.Insert(compacted, at, rows...)
 }
 
 func markNewCompactionTailRows(messages []Message) {
@@ -344,45 +386,13 @@ func LLMActiveMessages(messages []Message, activeStart int, systemPrompt string)
 	if activeStart < 0 || activeStart > len(messages) {
 		activeStart = 0
 	}
+	messages = messages[activeStart:]
 
-	var retained []Message
-	if activeStart > 0 {
-		activeKeys := make(map[string]bool)
-		for i := activeStart; i < len(messages); i++ {
-			if key := retainedDeveloperContextKey(messages[i]); key != "" {
-				activeKeys[key] = true
-			}
-		}
-		// Retain only the latest pre-boundary activation/note for each durable
-		// context key. The transcript keeps every invocation; this protects provider
-		// context from growing without bound after repeated compactions.
-		for i := activeStart - 1; i >= 0; i-- {
-			key := retainedDeveloperContextKey(messages[i])
-			if key == "" || activeKeys[key] {
-				continue
-			}
-			activeKeys[key] = true
-			retained = append(retained, messages[i])
-		}
-		for left, right := 0, len(retained)-1; left < right; left, right = left+1, right-1 {
-			retained[left], retained[right] = retained[right], retained[left]
-		}
-		messages = messages[activeStart:]
-	}
-
-	out := make([]core.Message, 0, len(retained)+len(messages)+1)
-	hasSystem := len(messages) > 0 && messages[0].Role == core.RoleSystem
-	messageStart := 0
-	if hasSystem {
-		out = append(out, messages[0].ToLLMMessage())
-		messageStart = 1
-	} else if strings.TrimSpace(systemPrompt) != "" {
+	out := make([]core.Message, 0, len(messages)+1)
+	if (len(messages) == 0 || messages[0].Role != core.RoleSystem) && strings.TrimSpace(systemPrompt) != "" {
 		out = append(out, core.SystemText(systemPrompt))
 	}
-	for i := range retained {
-		out = append(out, retained[i].ToLLMMessage())
-	}
-	for i := messageStart; i < len(messages); i++ {
+	for i := range messages {
 		out = append(out, messages[i].ToLLMMessage())
 	}
 	return core.FilterConversationMessages(out)

@@ -1477,7 +1477,7 @@ Run a standalone configuration-driven credential proxy
 | `--passkey-recovery-token-file` | string | Private one-use passkey recovery secret file (existing enrollment only) |
 | `--port` | int | Listen port |
 | `--public-url` | string | Browser HTTPS origin for remote access (default: http://localhost:&lt;port&gt; for loopback listeners) |
-| `--request-timeout` | duration | Total request deadline (including streaming) |
+| `--request-timeout` | duration | How long a response may take to start, and then go without sending anything (MCP requests: total time) |
 | `--retention-days` | int | Request metadata retention in days (batched deletion) |
 | `--state-dir` | string | Private proxy state directory (default: user config directory/term-llm/proxy; separate from agent state) |
 

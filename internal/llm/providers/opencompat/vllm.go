@@ -16,6 +16,7 @@ func NewVLLMProviderFull(baseURL, chatURL, apiKey, model, name string, headers m
 	p := NewOpenAICompatProviderFull(baseURL, chatURL, apiKey, actualModel, name, headers)
 	p.effort = effort
 	p.vllmThinking = true
+	p.selfHosted = true
 	return &VLLMProvider{OpenAICompatProvider: p}
 }
 

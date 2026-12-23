@@ -60,9 +60,9 @@ func TestSentTurnContextPlacesNewsOnce(t *testing.T) {
 	step("result it followed is gone", both, nil,
 		"system", "jira", first, "call one", "result one", "done", "jira, browser", next)
 	step("servers removed", TurnContext{}, toolExchange("four"),
-		"system", "jira", first, "call one", "result one", "done", "jira, browser", next, "call four", "result four", noToolDiscovery)
+		"system", "jira", first, "call one", "result one", "done", "jira, browser", next, "call four", "result four", withdrawn.Discovery)
 	step("still removed", TurnContext{}, toolExchange("five"),
-		"system", "jira", first, "call one", "result one", "done", "jira, browser", next, "call four", "result four", noToolDiscovery, "call five", "result five")
+		"system", "jira", first, "call one", "result one", "done", "jira, browser", next, "call four", "result four", withdrawn.Discovery, "call five", "result five")
 }
 
 func TestSentTurnContextWithoutUserMessage(t *testing.T) {
@@ -70,5 +70,23 @@ func TestSentTurnContextWithoutUserMessage(t *testing.T) {
 	got := outline(sent.Insert("session", []Message{SystemText("system"), AssistantText("answer")}, TurnContext{Scripts: "scripts"}, false))
 	if want := []string{"scripts", "system", "answer"}; !slices.Equal(got, want) {
 		t.Fatalf("messages = %q, want %q", got, want)
+	}
+}
+
+// The model must learn that something it was told no longer applies. A plan
+// that ended needs no notice: the model ended it.
+func TestSentTurnContextWithdrawsWhatEnded(t *testing.T) {
+	var sent SentTurnContext
+	history := []Message{UserText("first")}
+	first := outline(sent.Insert("session", history, TurnContext{Terminal: "terminal", Plan: "plan", PlanGuidance: "guidance"}, false))
+	if want := []string{"terminal", "plan", "guidance", "first"}; !slices.Equal(first, want) {
+		t.Fatalf("messages = %q, want %q", first, want)
+	}
+	for i, news := range [][]string{{withdrawn.Terminal, withdrawn.PlanGuidance}, nil} {
+		history = append(history, AssistantText("ok"), UserText("next"))
+		want := append(append(append(slices.Clone(first), "ok"), news...), "next")
+		if first = outline(sent.Insert("session", history, TurnContext{}, false)); !slices.Equal(first, want) {
+			t.Fatalf("message %d:\n got  %q\n want %q", i+2, first, want)
+		}
 	}
 }

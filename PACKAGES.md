@@ -89,6 +89,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/hub` — provides shared Hub configuration, authentication, protocol and dashboard helpers.
 - `internal/app/serve/hubhost` — hosts the Hub HTTP control plane, proxy, and reverse-node transport.
 - `internal/app/serve/hubnode` — registers a reverse Web node with its Hub and diagnoses node-to-Hub connectivity failures.
+- `internal/app/serve/jobnotice` — adds a message to a chat when a background job that it started ends.
 - `internal/app/serve/jobs` — owns the serve jobs-v2 scheduler, runners, HTTP API, and completion notification policy.
 - `internal/app/serve/liveclient` — implements device-owned voice delegation and validates client tool declarations and results without depending on response-run internals.
 - `internal/app/serve/livecontrol` — routes realtime voice requests through ephemeral control turns and a fail-open intent classifier without depending on serve runtimes.

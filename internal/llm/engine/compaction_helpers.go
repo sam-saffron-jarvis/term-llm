@@ -89,14 +89,14 @@ func filterStaticInfoMessages(messages []core.Message, skipBrief string) []core.
 	}
 	filtered := make([]core.Message, 0, len(messages))
 	for i, msg := range messages {
-		if msg.Role == core.RoleSystem || msg.Role == core.RoleDeveloper || msg.Role == core.RoleEvent {
+		if msg.Role == core.RoleSystem || msg.Role == core.RoleDeveloper || msg.Role == core.RoleEvent || msg.RequestOnly {
 			continue
 		}
 		text := strings.TrimSpace(messageStaticText(msg))
 		if text == "" && !messageHasToolMetadata(msg) {
 			continue
 		}
-		if isCompactionControlPromptText(core.MessageText(msg)) {
+		if IsCompactionControlPromptText(core.MessageText(msg)) {
 			continue
 		}
 		if i == skipBriefIndex {

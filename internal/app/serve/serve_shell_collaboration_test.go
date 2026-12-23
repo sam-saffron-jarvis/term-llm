@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -262,8 +264,55 @@ func TestServeRuntimePersistsCollaborativeActivityAsAtomicBoundary(t *testing.T)
 		t.Fatalf("provider requests=%d", len(provider.Requests))
 	}
 	requestMessages := provider.Requests[0].Messages
-	if len(requestMessages) < 3 || collectLLMText(requestMessages[0]) != serveshell.CollaborativeShellInstruction || collaborativeShellActivityID(collectLLMText(requestMessages[1])) == "" {
+	if len(requestMessages) < 3 || collaborativeShellActivityID(collectLLMText(requestMessages[0])) == "" || collectLLMText(requestMessages[1]) != serveshell.CollaborativeShellInstruction || requestMessages[2].Role != core.RoleUser {
 		t.Fatalf("provider order = %#v", requestMessages)
+	}
+}
+
+// The model is told about the shared terminal when the user opens or closes it,
+// without changing what it was sent before.
+func TestCollaborativeShellInstructionsKeepHistory(t *testing.T) {
+	store := newServeRuntimeTestStore()
+	store.sessions["session"] = &session.Session{ID: "session", Provider: "mock", Model: "mock-model", Mode: session.ModeChat}
+	provider := mockprovider.NewMockProvider("mock")
+	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, tools.NewApprovalManager(tools.NewToolPermissions()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := serveshell.NewManager(time.Minute, func(string) bool { return true })
+	defer manager.Close()
+	registry.SetCollaborativeShellController(&serveCollaborativeShellController{manager: func() (*serveShellManager, error) { return manager, nil }}, tools.ShellRoutingControllerRequired)
+	engine := engine.NewEngine(provider, nil)
+	registry.RegisterWithEngine(engine)
+	meta := *store.sessions["session"]
+	rt := &serveRuntime{
+		store: store, provider: provider, engine: engine,
+		toolMgr: &tools.ToolManager{Registry: registry}, defaultModel: "mock-model",
+		platform: "web", historyPersisted: true, sessionMeta: &meta,
+	}
+	say := func(text string) {
+		t.Helper()
+		provider.AddTextResponse("ok")
+		if _, err := rt.Run(context.Background(), true, false, []core.Message{core.UserText(text)}, core.Request{SessionID: "session", Model: "mock-model", Tools: registry.GetSpecs()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say("first")
+	shell := serveshell.NewShell("sh_shared", "session", "/")
+	shell.ForceCollaboration(serveshell.CollaborationReady, true)
+	manager.Adopt("session", shell)
+	say("second")
+	say("third")
+	shell.DisableCollaborationWithReason("closed")
+	say("fourth")
+	say("fifth")
+
+	requests := provider.RecordedRequests()
+	testutil.CheckRequestHistory(t, requests)
+	texts := testutil.MessageTexts(requests[len(requests)-1].Messages)
+	want := []string{"user: first", "assistant: ok", "developer: <collaborative_shell>", "user: second", "assistant: ok", "user: third", "assistant: ok", "developer: The shared terminal is closed.", "user: fourth", "assistant: ok", "user: fifth"}
+	if !slices.EqualFunc(texts, want, strings.HasPrefix) {
+		t.Fatalf("messages = %q, want %q", texts, want)
 	}
 }
 

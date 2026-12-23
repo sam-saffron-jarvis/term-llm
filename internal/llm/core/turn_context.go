@@ -7,29 +7,54 @@ import (
 )
 
 // TurnContext is request-only context: what the model should know when a user
-// message arrives, but the durable transcript must not store.
+// message arrives, but the durable transcript must not store. Empty parts don't
+// apply.
 type TurnContext struct {
-	Discovery string `json:"discovery,omitempty"` // the MCP servers tool_search can load tools from, or empty without any
-	Scripts   string `json:"scripts,omitempty"`   // CodeModeRoster of the session's scripts, or empty without any
-	Recall    string `json:"recall,omitempty"`    // how to search earlier messages, or empty when it can't
+	Discovery    string `json:"discovery,omitempty"`     // the MCP servers tool_search can load tools from
+	Scripts      string `json:"scripts,omitempty"`       // CodeModeRoster of the session's scripts
+	Recall       string `json:"recall,omitempty"`        // how to search earlier messages
+	Images       string `json:"images,omitempty"`        // how a text-only model can look at the images
+	Terminal     string `json:"terminal,omitempty"`      // how to use the terminal shared with the user
+	Plan         string `json:"plan,omitempty"`          // the active plan, unless the transcript has it
+	PlanGuidance string `json:"plan_guidance,omitempty"` // when to use update_plan
 }
 
-// noToolDiscovery replaces an earlier TurnContext.Discovery.
-const noToolDiscovery = "tool_search is no longer available. Ignore earlier lists of the MCP servers it covered."
+// withdrawn replaces what the model was told before and no longer applies. An
+// old plan needs no notice: only the model changes it.
+var withdrawn = TurnContext{
+	Discovery:    "tool_search is no longer available. Ignore earlier lists of the MCP servers it covered.",
+	Scripts:      emptyCodeModeRoster,
+	Terminal:     "The shared terminal is closed. Ignore the earlier <collaborative_shell> instructions: the shell tool runs commands in the session's working directory again and accepts all of its arguments.",
+	PlanGuidance: "Ignore the earlier <update_plan_guidance>. It no longer applies.",
+}
+
+// parts lists the fields in the order the model gets them.
+func (c *TurnContext) parts() []*string {
+	return []*string{&c.Discovery, &c.Scripts, &c.Recall, &c.Images, &c.Terminal, &c.Plan, &c.PlanGuidance}
+}
 
 // Messages returns the context as developer messages.
 func (c TurnContext) Messages() []Message {
 	var out []Message
-	for _, text := range []string{c.Discovery, c.Scripts, c.Recall} {
-		if text != "" {
-			out = append(out, DeveloperText(text))
+	for _, text := range c.parts() {
+		if *text != "" {
+			out = append(out, RequestOnlyText(RoleDeveloper, *text))
 		}
 	}
 	return out
 }
 
+// Repeated returns the part of the context that ProviderConversation repeats.
+func (c TurnContext) Repeated() []Message {
+	return TurnContext{Discovery: c.Discovery, Scripts: c.Scripts, Recall: c.Recall}.Messages()
+}
+
 func (c TurnContext) updated(news TurnContext) TurnContext {
-	return TurnContext{cmp.Or(news.Discovery, c.Discovery), cmp.Or(news.Scripts, c.Scripts), cmp.Or(news.Recall, c.Recall)}
+	parts := c.parts()
+	for i, text := range news.parts() {
+		*parts[i] = cmp.Or(*text, *parts[i])
+	}
+	return c
 }
 
 // SentTurnContext keeps each session's turn context where it was first sent.
@@ -56,7 +81,7 @@ func (s *SentTurnContext) Insert(sessionID string, messages []Message, current T
 	defer s.mu.Unlock()
 	var prompts []string
 	for _, message := range messages {
-		if message.Role == RoleUser {
+		if IsPrompt(message) {
 			prompts = append(prompts, PromptID(message))
 		}
 	}
@@ -140,7 +165,8 @@ func (l turnContextLog) next(messages []Message, prompts []string, current TurnC
 	}
 	results := make(map[string]bool)
 	latestResult := "" // the tool call answered since the latest prompt or reply
-	for _, message := range messages {
+	saved := SavedMessages(messages)
+	for _, message := range saved {
 		switch message.Role {
 		case RoleUser, RoleAssistant:
 			latestResult = ""
@@ -154,7 +180,7 @@ func (l turnContextLog) next(messages []Message, prompts []string, current TurnC
 		}
 	}
 	seen := l.seen(prompts)
-	if !preview && seen > 0 && seen == len(prompts) && messages[len(messages)-1].Role == RoleUser {
+	if !preview && seen > 0 && seen == len(prompts) && saved[len(saved)-1].Role == RoleUser {
 		seen-- // The turn starts over: the script results it had are gone.
 	}
 	out := slices.Clone(l[:seen])
@@ -176,27 +202,23 @@ func (l turnContextLog) next(messages []Message, prompts []string, current TurnC
 
 // since returns the parts of c that a model told something else must know.
 func (c TurnContext) since(told TurnContext) TurnContext {
-	news := func(current, told, withdrawn string) string {
-		if current == "" && told != "" {
-			current = withdrawn
+	before, replacement := told.parts(), withdrawn.parts()
+	for i, text := range c.parts() {
+		if *text == "" && *before[i] != "" {
+			*text = *replacement[i]
 		}
-		if current == told {
-			return ""
+		if *text == *before[i] {
+			*text = ""
 		}
-		return current
 	}
-	return TurnContext{
-		Discovery: news(c.Discovery, told.Discovery, noToolDiscovery),
-		Scripts:   news(c.Scripts, told.Scripts, emptyCodeModeRoster),
-		Recall:    news(c.Recall, told.Recall, ""),
-	}
+	return c
 }
 
 func (l turnContextLog) insert(messages []Message) []Message {
 	out := make([]Message, 0, len(messages)+2)
 	turn := -1
 	for _, message := range messages {
-		if message.Role == RoleUser {
+		if IsPrompt(message) {
 			turn++
 			out = append(out, l[turn].Context.Messages()...)
 		}

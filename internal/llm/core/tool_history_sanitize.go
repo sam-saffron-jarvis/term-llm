@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -28,7 +29,8 @@ func FilterConversationMessages(messages []Message) []Message {
 	return filtered
 }
 
-// SanitizeToolHistory removes dangling tool calls and orphan tool results.
+// SanitizeToolHistory removes dangling tool calls and orphan tool results, and
+// moves user messages out from between a call and its result.
 // It preserves non-tool content while enforcing call/result pair integrity.
 func SanitizeToolHistory(messages []Message) []Message {
 	if len(messages) == 0 {
@@ -48,10 +50,45 @@ func SanitizeToolHistory(messages []Message) []Message {
 	}
 
 	if toolHistoryAlreadyValid(filtered) {
-		return filtered[:len(filtered):len(filtered)]
+		return resultsFirst(filtered[:len(filtered):len(filtered)])
 	}
 
-	return sanitizeToolHistorySlow(filtered)
+	return resultsFirst(sanitizeToolHistorySlow(filtered))
+}
+
+// resultsFirst moves user messages between a tool call and its result behind
+// the result, because most APIs reject them there. Another process may save one
+// during the call. Developer messages stay: providers place those themselves.
+func resultsFirst(messages []Message) []Message {
+	var ordered, held []Message // nil unless something has to move
+	waiting := 0                // calls without a result so far
+	for i, message := range messages {
+		if message.Role == RoleUser && waiting > 0 {
+			if ordered == nil {
+				ordered = slices.Clone(messages[:i])
+			}
+			held = append(held, message)
+			continue
+		}
+		for _, part := range message.Parts {
+			switch part.Type {
+			case PartToolCall:
+				waiting++
+			case PartToolResult:
+				waiting--
+			}
+		}
+		if ordered != nil {
+			ordered = append(ordered, message)
+			if waiting == 0 {
+				ordered, held = append(ordered, held...), nil
+			}
+		}
+	}
+	if ordered == nil {
+		return messages
+	}
+	return append(ordered, held...)
 }
 
 func toolHistoryAlreadyValid(messages []Message) bool {
@@ -214,6 +251,7 @@ func sanitizeToolHistorySlow(messages []Message) []Message {
 				Role:        msg.Role,
 				Parts:       CloneParts(msg.Parts),
 				CacheAnchor: msg.CacheAnchor,
+				RequestOnly: msg.RequestOnly,
 			})
 		}
 	}

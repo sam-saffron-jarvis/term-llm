@@ -40,7 +40,7 @@ feeding bytes to receive one immutable snapshot per server-observed response.
 Callbacks run synchronously during `Feed` or `Finish` and must not call back
 into the tap. Response IDs are used only in memory, never exposed in the
 callback. Missing or oversized IDs are ineligible for callbacks but keep the
-legacy aggregate behavior. At most `MaxWebSocketTurns` (128) distinct IDs can
+legacy aggregate behavior. At most `MaxWebSocketTurns` (4,096) distinct IDs can
 emit per socket, including pending starts emitted by `Finish`. Once full, new
 IDs are ignored so replayed terminal events cannot become new rows.
 
@@ -51,6 +51,12 @@ incomplete. An oversized text message leaves aggregate usage unknown and pending
 incomplete, without stopping forwarding. Only a fresh `response.created` can establish a
 subsequent measurable turn; a terminal or progress event alone cannot. Without a pending turn
 to record the gap, turn observation stops. Invalid framing still disables observation.
+
+`Activity` tells the proxy when it can close a connection without cutting off a
+response: it returns when a message last passed and whether a response is running
+or about to start. It follows OpenAI's lanes (`stream_id`) and steering, and keeps
+counting requests that can no longer be matched to their responses. It is the only
+method that is safe for concurrent use.
 
 `FeedClient` accepts masked client frames and shares the same serialized owner
 as `Feed` and `Finish`. It captures only the allowlisted `response.create`

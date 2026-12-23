@@ -269,7 +269,8 @@ func anthropicSSEResponse(resp *http.Response, provider string) (anthropicEventS
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newHTTPStatusError(provider, resp, readAnthropicErrorBody(resp))
 	}
-	return &anthropicSSESource{body: resp.Body, decoder: stream.NewDecoder(resp.Body, stream.DecoderOptions{})}, nil
+	body := stream.LimitStalls(resp.Body, "Anthropic SSE")
+	return &anthropicSSESource{body: body, decoder: stream.NewDecoder(body, stream.DecoderOptions{})}, nil
 }
 
 func readAnthropicErrorBody(resp *http.Response) []byte {

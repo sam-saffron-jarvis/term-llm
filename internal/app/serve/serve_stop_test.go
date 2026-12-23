@@ -115,6 +115,9 @@ func TestStopWinsOnEitherSideOfSteeringAdmission(t *testing.T) {
 			if _, _, err := rt.InterruptMessage(t.Context(), core.UserText("unsent text"), "unsent text", "guide", nil, interruptDeliverySteer); err != nil {
 				t.Fatal(err)
 			}
+			if err := srv.notifyQueuedAgentWebNotice(t.Context(), "run_1", sid, "job ended", core.JobNotificationProvenance{JobID: "job_1"}); err != nil {
+				t.Fatal(err)
+			}
 			rush := func(want int) {
 				t.Helper()
 				w := httptest.NewRecorder()
@@ -162,10 +165,17 @@ func TestStopWinsOnEitherSideOfSteeringAdmission(t *testing.T) {
 			if len(reqs) != 2 {
 				t.Fatalf("provider called %d times", len(reqs))
 			}
+			notices := 0
 			for _, msg := range reqs[1].Messages {
 				if strings.Contains(core.MessageText(msg), "unsent text") {
 					t.Fatal("old steering leaked into unrelated request")
 				}
+				if core.MessageText(msg) == "job ended" {
+					notices++
+				}
+			}
+			if notices != 1 {
+				t.Fatalf("model read the job notice %d times", notices)
 			}
 		})
 	}

@@ -9,14 +9,17 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil"
 )
 
 type serveCompactionContextTool struct{}
@@ -28,11 +31,8 @@ func (*serveCompactionContextTool) Execute(context.Context, json.RawMessage) (co
 	return core.TextOutput("ok"), nil
 }
 func (*serveCompactionContextTool) Preview(json.RawMessage) string { return "" }
-func (*serveCompactionContextTool) PrepareRequestContext(_ context.Context, _ string, messages []core.Message) ([]core.Message, error) {
-	return messages, nil
-}
-func (*serveCompactionContextTool) PrepareCompactionContext(_ context.Context, _ string, result *engine.CompactionResult) error {
-	result.EphemeralMessages = append(result.EphemeralMessages, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "ephemeral plan"}}})
+func (*serveCompactionContextTool) PrepareRequestContext(_ context.Context, req *core.Request) error {
+	req.TurnContext.Plan = "request-only plan"
 	return nil
 }
 
@@ -89,11 +89,8 @@ func TestServeRuntimeCompactSessionPersistsAndReplacesActiveHistory(t *testing.T
 	if result == nil || result.OriginalCount != len(history) {
 		t.Fatalf("result = %+v, want original count %d", result, len(history))
 	}
-	if len(result.EphemeralMessages) != 1 {
-		t.Fatalf("ephemeral messages = %#v", result.EphemeralMessages)
-	}
 	for _, message := range rt.history {
-		if message.Role == core.RoleDeveloper || strings.Contains(core.MessageText(message), "ephemeral plan") {
+		if message.Role == core.RoleDeveloper || strings.Contains(core.MessageText(message), "request-only plan") {
 			t.Fatalf("request-only compaction context leaked into runtime history: %#v", rt.history)
 		}
 	}
@@ -446,6 +443,74 @@ func TestServeRunAfterCompactionPreservesArchivedTranscript(t *testing.T) {
 	}
 	if !sawNext || !sawAnswer {
 		t.Fatalf("new turn missing from active tail: %+v", stored[compacted.CompactionSeq:])
+	}
+}
+
+// Only the saved messages of a web session still have its path notes and skill
+// instructions in full. After a compaction the model must get them anyway, and
+// in the same place for as long as the session lives.
+func TestServeCompactionKeepsInstructions(t *testing.T) {
+	llm.RegisterConfigLimits([]llm.ConfigModelLimit{{Provider: "mock", Model: "mock-model", InputLimit: 10_000}})
+	defer llm.RegisterConfigLimits(nil)
+	for _, automatic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("automatic=%v", automatic), func(t *testing.T) {
+			ctx := context.Background()
+			provider := mockprovider.NewMockProvider("mock").AddTextResponse("The brief.").AddTextResponse("answer").AddTextResponse("answer")
+			rt, _ := newServeCompactionTestRuntime(t, provider)
+			id, filler := rt.sessionMeta.ID, strings.Repeat("filler ", 6000)
+			note := session.NewPathNoteMessage(id, "- Useful finding.", core.PathNoteProvenance{SourceSessionID: "source", AnchorMessageID: 7}, -1)
+			skill := session.NewMessage(id, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{
+				{Type: core.PartSkillActivation, SkillActivation: &core.SkillActivationProvenance{Name: "review"}}, {Type: core.PartText, Text: "Review instructions"},
+			}}, -1)
+			rows := []session.Message{*note, *skill}
+			for _, message := range []core.Message{core.UserText("/review"), core.AssistantText(filler), core.UserText("question"), core.AssistantText("answer")} {
+				rows = append(rows, *session.NewMessage(id, message, -1))
+			}
+			if err := rt.store.ReplaceMessages(ctx, id, rows); err != nil {
+				t.Fatal(err)
+			}
+			restart := func() {
+				t.Helper()
+				sess, err := rt.store.Get(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rt = &serveRuntime{provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: engine.NewEngine(provider, nil), store: rt.store, sessionMeta: sess, autoCompact: automatic}
+				rt.engine.RegisterTool(&serveCompactionContextTool{})
+				rt.engine.SetSessionRecords(session.EngineRecords(rt.store))
+				if !rt.restorePersistedHistory(ctx, sess) {
+					t.Fatal("restore failed")
+				}
+			}
+			run := func(text string) []string {
+				t.Helper()
+				req := core.Request{SessionID: id, Tools: []core.ToolSpec{(&serveCompactionContextTool{}).Spec()}}
+				if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText(text)}, req); err != nil {
+					t.Fatal(err)
+				}
+				requests := provider.RecordedRequests()
+				return testutil.MessageTexts(requests[len(requests)-1].Messages)
+			}
+
+			restart()
+			if !automatic {
+				if _, err := rt.compactSession(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sent := run("next question")
+			if count := rt.sessionMeta.CompactionCount; count != 1 {
+				t.Fatalf("compactions = %d", count)
+			}
+			at := slices.Index(sent, "developer: Review instructions")
+			if at < 1 || !strings.Contains(core.MessageText(provider.RecordedRequests()[1].Messages[at-1]), "Useful finding.") {
+				t.Fatalf("the model lost its instructions: %q", sent)
+			}
+			restart()
+			if again := run("another question"); !slices.Equal(again[:len(sent)], sent) {
+				t.Errorf("a restart changed what was sent:\n before %q\n after  %q", sent, again)
+			}
+		})
 	}
 }
 

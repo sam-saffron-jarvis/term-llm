@@ -320,7 +320,7 @@ func NewMessage(sessionID string, msg core.Message, sequence int) *Message {
 		m.TextContent = msg.DisplayText
 		m.Parts = append(append([]core.Part(nil), m.Parts...), core.Part{Type: core.PartDisplayText, Text: msg.DisplayText})
 	}
-	if core.IsGoalSteeringMessage(msg) || core.IsStallGuardNudgeMessage(msg) {
+	if core.IsGoalSteeringMessage(msg) || core.IsStallGuardNudgeMessage(msg) || m.isCompactionControlPrompt() {
 		// Keep provider-facing text in Parts while excluding internal steering from
 		// FTS, titles, summaries, and legacy display surfaces keyed by TextContent.
 		m.TextContent = ""
@@ -384,7 +384,11 @@ func (m *Message) IsStallGuardNudge() bool {
 
 // IsHiddenHarnessPrompt reports whether a user-role row is provider-only.
 func (m *Message) IsHiddenHarnessPrompt() bool {
-	return m.IsStallGuardNudge() || m.IsGoalSteering()
+	return m.IsStallGuardNudge() || m.IsGoalSteering() || m.isCompactionControlPrompt()
+}
+
+func (m *Message) isCompactionControlPrompt() bool {
+	return m != nil && m.Role == core.RoleUser && engine.IsCompactionControlPromptText(core.CollectTextParts(m.Parts))
 }
 
 // IsGoalSteering reports whether this row is an internal active-goal prompt.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1762,22 +1763,32 @@ func TestBuildResponsesContinuationInput_ReturnsLatestUserTurn(t *testing.T) {
 	}
 }
 
-func TestBuildResponsesContinuationInput_IncludesDeveloperPolicyForLatestUser(t *testing.T) {
-	messages := []Message{
-		UserText("old question"),
-		AssistantText("old answer"),
+func TestBuildResponsesContinuationInput_DeveloperMessages(t *testing.T) {
+	fork := []Message{
 		{Role: RoleDeveloper, Parts: []Part{{Type: PartText, Text: "web platform transition"}}},
 		{Role: RoleDeveloper, Parts: []Part{{Type: PartText, Text: "private branch policy"}}},
 		UserText("branch request"),
 	}
-
-	got := buildResponsesContinuationInputWithFilePolicy(messages, nil, true)
-	if len(got) != 3 || got[0].Role != "developer" || got[0].Content != "web platform transition" || got[1].Role != "developer" || got[2].Role != "user" {
-		t.Fatalf("continuation input = %+v, want complete developer block plus latest user", got)
-	}
-	withoutPolicy := BuildResponsesContinuationInput(messages)
-	if len(withoutPolicy) != 1 || withoutPolicy[0].Role != "user" {
-		t.Fatalf("default continuation input = %+v, want latest user only", withoutPolicy)
+	transcript := append([]Message{UserText("old question"), AssistantText("old answer")}, fork...)
+	for _, tc := range []struct {
+		name     string
+		messages []Message
+		include  bool
+		want     []string
+	}{
+		{"new since the last reply", transcript, false, []string{"web platform transition", "private branch policy", "branch request"}},
+		{"suffix with policy", fork, true, []string{"web platform transition", "private branch policy", "branch request"}},
+		{"suffix without policy", fork, false, []string{"branch request"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, item := range buildResponsesContinuationInputWithFilePolicy(tc.messages, nil, tc.include) {
+				got = append(got, fmt.Sprint(item.Content))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("continuation input = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

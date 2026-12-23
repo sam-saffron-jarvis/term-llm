@@ -200,10 +200,10 @@ func filterCompactionControlMessages(messages []core.Message, skipBrief string) 
 	}
 	out := make([]core.Message, 0, len(filtered))
 	for i, msg := range filtered {
-		if msg.Role == core.RoleSystem || msg.Role == core.RoleDeveloper || msg.Role == core.RoleEvent {
+		if msg.Role == core.RoleSystem || msg.Role == core.RoleDeveloper || msg.Role == core.RoleEvent || msg.RequestOnly {
 			continue
 		}
-		if core.IsStallGuardNudgeMessage(msg) || isCompactionControlPromptText(core.MessageText(msg)) {
+		if core.IsStallGuardNudgeMessage(msg) || IsCompactionControlPromptText(core.MessageText(msg)) {
 			continue
 		}
 		if i == skipBriefIndex {
@@ -215,7 +215,9 @@ func filterCompactionControlMessages(messages []core.Message, skipBrief string) 
 	return out
 }
 
-func isCompactionControlPromptText(text string) bool {
+// IsCompactionControlPromptText reports whether text is a user-role prompt that
+// compaction adds. It isn't something the user said.
+func IsCompactionControlPromptText(text string) bool {
 	text = strings.TrimSpace(text)
 	return text == strings.TrimSpace(ContextContinuationBriefPrompt) || text == strings.TrimSpace(ContextContinuationPrompt)
 }

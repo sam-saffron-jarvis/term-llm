@@ -112,7 +112,7 @@ func (s *serveServer) persistResponseRunErrorEvent(ctx context.Context, runtime 
 		log.Printf("[serve] persist response run error event failed for %s: %v", sessionID, err)
 		return
 	}
-	runtime.reconcilePersistedRunError(msg)
+	runtime.appendStoredHistory(msg)
 }
 
 func (s *serveServer) appendResponseRunEvent(runtime *serveRuntime, run *responseRun, state *responseRunStreamState, ev core.Event) error {
@@ -687,12 +687,7 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 	if options.resume == nil {
 		run.idempotencyScope = strings.TrimSpace(options.idempotencyScope)
 		run.requestFingerprint = strings.TrimSpace(options.requestFingerprint)
-	}
-	for i := len(inputMessages) - 1; i >= 0; i-- {
-		if inputMessages[i].Role == core.RoleUser && strings.TrimSpace(inputMessages[i].ClientMessageID) != "" {
-			run.clientMessageID = strings.TrimSpace(inputMessages[i].ClientMessageID)
-			break
-		}
+		run.clientMessageID = lastClientMessageID(inputMessages)
 	}
 	runCtx = withResponseRunContext(withRunApprovalTiming(runCtx, options.parentContext, run), run)
 	if options.resume == nil {
@@ -799,6 +794,18 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 
 	launched = true
 	return run, nil
+}
+
+// lastClientMessageID returns the ID of the message that a run answers. The web
+// UI waits for a message from the user with that ID, which a job notice isn't.
+func lastClientMessageID(input []core.Message) string {
+	for i := len(input) - 1; i >= 0; i-- {
+		id := strings.TrimSpace(input[i].ClientMessageID)
+		if id != "" && input[i].Role == core.RoleUser && !core.HasPartType(input[i].Parts, core.PartJobNotification) {
+			return id
+		}
+	}
+	return ""
 }
 
 // configureResponseRunLifecycle binds callbacks to an existing owner/fence. It

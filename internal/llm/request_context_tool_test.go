@@ -13,9 +13,8 @@ import (
 )
 
 type requestContextTestTool struct {
-	prepareCalls    int
-	compactionCalls int
-	prepareErr      error
+	prepareCalls int
+	prepareErr   error
 }
 
 func (t *requestContextTestTool) Spec() core.ToolSpec {
@@ -25,17 +24,12 @@ func (t *requestContextTestTool) Execute(context.Context, json.RawMessage) (core
 	return core.TextOutput("ok"), nil
 }
 func (t *requestContextTestTool) Preview(json.RawMessage) string { return "" }
-func (t *requestContextTestTool) PrepareRequestContext(_ context.Context, _ string, messages []core.Message) ([]core.Message, error) {
+func (t *requestContextTestTool) PrepareRequestContext(_ context.Context, req *core.Request) error {
 	t.prepareCalls++
-	if t.prepareErr != nil {
-		return nil, t.prepareErr
+	if t.prepareErr == nil {
+		req.TurnContext.Plan = "restored state"
 	}
-	return append(messages, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "restored state"}}}), nil
-}
-func (t *requestContextTestTool) PrepareCompactionContext(_ context.Context, _ string, result *engine.CompactionResult) error {
-	t.compactionCalls++
-	result.EphemeralMessages = append(result.EphemeralMessages, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "restored state"}}})
-	return nil
+	return t.prepareErr
 }
 
 func drainContextTestStream(t *testing.T, stream core.Stream) {
@@ -67,8 +61,11 @@ func TestRequestContextToolUsesFinalCapabilityGates(t *testing.T) {
 			t.Fatalf("prepare calls = %d", tool.prepareCalls)
 		}
 		requests := provider.RecordedRequests()
-		if len(requests) != 1 || core.MessageText(requests[0].Messages[len(requests[0].Messages)-1]) != "restored state" {
+		if len(requests) != 1 || len(requests[0].Messages) != 2 || core.MessageText(requests[0].Messages[0]) != "restored state" {
 			t.Fatalf("provider request missing restored state: %#v", requests)
+		}
+		if saved := requests[0].ProviderConversation.Messages; len(saved) != 1 || core.MessageText(saved[0]) != "work" {
+			t.Fatalf("durable conversation = %#v, want only the prompt", saved)
 		}
 	})
 
@@ -121,19 +118,5 @@ func TestRequestContextFailureDoesNotBlockStream(t *testing.T) {
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 || len(requests[0].Messages) != 1 || core.MessageText(requests[0].Messages[0]) != "work" {
 		t.Fatalf("provider request = %#v, want original messages without restoration", requests)
-	}
-}
-
-func TestCompactionResultActiveMessages(t *testing.T) {
-	durable := []core.Message{core.UserText("summary")}
-	result := &engine.CompactionResult{NewMessages: durable}
-	active := result.ActiveMessages()
-	if len(active) != 1 || &active[0] != &durable[0] {
-		t.Fatal("empty ephemeral messages should return NewMessages directly")
-	}
-	result.EphemeralMessages = []core.Message{{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "plan"}}}}
-	active = result.ActiveMessages()
-	if len(active) != 2 || active[0].Role != core.RoleDeveloper || core.MessageText(active[0]) != "plan" || len(result.NewMessages) != 1 {
-		t.Fatalf("ActiveMessages() = %#v", active)
 	}
 }

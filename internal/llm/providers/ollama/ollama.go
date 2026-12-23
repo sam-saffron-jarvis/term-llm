@@ -442,7 +442,7 @@ func (p *Provider) showModel(ctx context.Context, model string) (ollamaShowRespo
 		return ollamaShowResponse{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := p.do(httpReq)
+	resp, err := p.do(httpClient, httpReq)
 	if err != nil {
 		return ollamaShowResponse{}, fmt.Errorf("Ollama show request failed for %q: %w", model, err)
 	}
@@ -653,7 +653,7 @@ func (p *Provider) Stream(ctx context.Context, req core.Request) (core.Stream, e
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := p.do(httpReq)
+	resp, err := p.do(chatHTTPClient, httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("Ollama request failed (is Ollama running at %s?): %w", p.baseURL, err)
 	}
@@ -772,7 +772,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 		return nil, err
 	}
 
-	resp, err := p.do(httpReq)
+	resp, err := p.do(httpClient, httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("Ollama request failed (is Ollama running at %s?): %w", p.baseURL, err)
 	}

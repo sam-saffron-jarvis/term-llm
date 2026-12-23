@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/oauth"
 	"github.com/term-llm/term-llm/internal/proxyclient"
@@ -340,7 +341,7 @@ func (p *CopilotProvider) streamChatCompletions(ctx context.Context, req Request
 		// TODO: Confirm GitHub Copilot's chat/completions stream always
 		// terminates with [DONE], then switch RequireDone to true. The previous
 		// parser accepted EOF without [DONE], so keep this lenient for now.
-		decoder := newSSEDecoder(resp.Body, sseDecoderOptions{RequireDone: false, Transport: "Copilot SSE"})
+		decoder := newSSEDecoder(stream.LimitStalls(resp.Body, "Copilot SSE"), sseDecoderOptions{RequireDone: false, Transport: "Copilot SSE"})
 
 		toolState := newCompatToolState()
 		var lastUsage *Usage

@@ -121,9 +121,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (_ core.Stream, s
 	// Restorable session context is capability-gated by the final filtered specs
 	// and provider support. Requests without such a configured tool never touch
 	// its controller or store.
-	if caps.ToolCalls {
-		e.prepareRequestContext(ctx, &req)
-	}
+	e.prepareRequestContext(ctx, &req)
 
 	if req.DebugRaw {
 		debugReq := e.prepareProviderRequestWithContext(stripRecallTools(req), false, true)

@@ -13,23 +13,51 @@ import (
 
 // claudeStableMessages returns the durable transcript that resume boundaries are
 // measured against. req.Messages also carries request-only context, such as the
-// live script roster, that a restarted engine can't repeat. Counting it would
-// make that look like a history rewrite and replay the whole transcript.
+// live script roster, that nobody saves. Counting it would make the next request
+// look like a history rewrite and replay the whole transcript.
 func claudeStableMessages(req core.Request) []core.Message {
 	if req.ProviderConversation != nil {
 		return req.ProviderConversation.Messages
 	}
-	return req.Messages
+	return core.SavedMessages(req.Messages)
+}
+
+// resumeBoundaryValid reports whether Claude Code's resumed session still lines
+// up with the transcript prefix term-llm recorded as delivered. State persisted
+// before transcript fingerprinting has no digest; treat it as unverifiable
+// rather than diverged so in-flight conversations keep resuming. A boundary from
+// before 2026-12-23 that counted request-only context is updated.
+func (p *ClaudeBinProvider) resumeBoundaryValid(req core.Request) bool {
+	messages := claudeStableMessages(req)
+	if p.messagesSent <= 0 {
+		return true
+	}
+	if p.messagesSent <= len(messages) && (p.transcriptDigest == "" || claudeDigestMatches(messages, p.messagesSent, p.transcriptDigest)) {
+		return true
+	}
+	if req.ProviderConversation == nil || req.ProviderConversation.Earlier == nil {
+		return false
+	}
+	for _, prefix := range req.ProviderConversation.Earlier(p.messagesSent) {
+		if claudeDigestMatches(prefix, len(prefix), p.transcriptDigest) {
+			p.messagesSent, p.contextSent = core.SentMessages(prefix)
+			p.transcriptDigest = claudeTranscriptDigest(messages, p.messagesSent)
+			return true
+		}
+	}
+	return false
 }
 
 // messagesForClaudeTurn returns what this turn must send: only messages the
 // resumed session has not seen, plus the current request-only context.
 func (p *ClaudeBinProvider) messagesForClaudeTurn(req core.Request) []core.Message {
-	stable := claudeStableMessages(req)
-	if req.Ephemeral || p.sessionID == "" || p.messagesSent <= 0 || p.messagesSent >= len(stable) {
+	if req.Ephemeral || p.sessionID == "" || p.messagesSent <= 0 {
 		return req.Messages
 	}
-	messages := stable[p.messagesSent:]
+	messages := core.Unsent(req.Messages, p.messagesSent, p.contextSent)
+	if len(messages) == 0 {
+		messages = core.LatestPrompt(req.Messages) // It failed, and is tried again.
+	}
 	if delivery := claudeResumeDelivery(messages); len(delivery) > 0 {
 		messages = delivery
 	}
@@ -74,7 +102,7 @@ func (p *ClaudeBinProvider) recordTurnBoundary(req core.Request, resumedSessionI
 	// accounting.
 	if !req.Ephemeral && accepted {
 		stable := claudeStableMessages(req)
-		p.messagesSent = len(stable)
+		p.messagesSent, p.contextSent = core.SentMessages(req.Messages)
 		p.transcriptDigest = claudeTranscriptDigest(stable, p.messagesSent)
 		// A branch owns the session Claude Code reported back to it. Continuing
 		// to pass --fork-session would branch again on every later turn, leaving
@@ -101,16 +129,17 @@ func (p *ClaudeBinProvider) shouldForkSession(req core.Request) bool {
 }
 
 type claudeBinProviderState struct {
-	SessionID        string `json:"session_id"`
-	Owner            string `json:"owner,omitempty"`
-	ForkSession      bool   `json:"fork_session,omitempty"`
-	InFlight         bool   `json:"in_flight,omitempty"`
-	MessagesSent     int    `json:"messages_sent"`
-	TranscriptDigest string `json:"transcript_digest,omitempty"`
-	WorkingDir       string `json:"working_dir,omitempty"`
-	ContextModel     string `json:"context_model,omitempty"`
-	ContextWindow    int    `json:"context_window,omitempty"`
-	ContextSelector  string `json:"context_selector,omitempty"`
+	SessionID        string   `json:"session_id"`
+	Owner            string   `json:"owner,omitempty"`
+	ForkSession      bool     `json:"fork_session,omitempty"`
+	InFlight         bool     `json:"in_flight,omitempty"`
+	MessagesSent     int      `json:"messages_sent"`
+	ContextSent      []string `json:"sent_context,omitempty"`
+	TranscriptDigest string   `json:"transcript_digest,omitempty"`
+	WorkingDir       string   `json:"working_dir,omitempty"`
+	ContextModel     string   `json:"context_model,omitempty"`
+	ContextWindow    int      `json:"context_window,omitempty"`
+	ContextSelector  string   `json:"context_selector,omitempty"`
 }
 
 // ExportProviderState persists Claude Code's session id plus the term-llm
@@ -127,6 +156,7 @@ func (p *ClaudeBinProvider) ExportProviderState() ([]byte, bool) {
 		ForkSession:      p.forkSession,
 		InFlight:         p.activeStream.Load(),
 		MessagesSent:     p.messagesSent,
+		ContextSent:      p.contextSent,
 		TranscriptDigest: p.transcriptDigest,
 		WorkingDir:       p.sessionWorkingDir,
 	}
@@ -161,7 +191,7 @@ func (p *ClaudeBinProvider) ImportProviderState(data []byte) error {
 	p.sessionID = state.SessionID
 	p.owner = strings.TrimSpace(state.Owner)
 	p.forkSession = state.ForkSession
-	p.messagesSent = state.MessagesSent
+	p.messagesSent, p.contextSent = state.MessagesSent, state.ContextSent
 	// State written before transcript fingerprinting carries no digest. Treat it
 	// as unverifiable rather than diverged so in-flight sessions keep resuming;
 	// the next completed turn records a digest and verification resumes.

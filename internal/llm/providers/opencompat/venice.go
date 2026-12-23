@@ -127,7 +127,7 @@ func (p *VeniceProvider) Stream(ctx context.Context, req Request) (Stream, error
 	}
 
 	return newEventStreamWithCancelHook(ctx, func() { _ = resp.Body.Close() }, func(ctx context.Context, send eventSender) error {
-		return readVeniceStream(p.name, resp.Body, send, req.MaxOutputTokens)
+		return readVeniceStream(p.name, p.limitStalls(resp.Body), send, req.MaxOutputTokens)
 	}), nil
 }
 

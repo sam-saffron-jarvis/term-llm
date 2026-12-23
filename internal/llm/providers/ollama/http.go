@@ -20,8 +20,7 @@ func requestHeaders(opts Options) map[string]string {
 	return headers
 }
 
-func (p *Provider) do(req *http.Request) (*http.Response, error) {
-	client := currentHTTPClient()
+func (p *Provider) do(client *http.Client, req *http.Request) (*http.Response, error) {
 	binding, bound := proxyclient.Lookup(req.URL.String())
 	if binding.Root != p.proxyRoot {
 		// A newly registered or more-specific delegation must not populate

@@ -62,7 +62,8 @@ The terminator must:
   `/_proxy/`, client routes and `/healthz`. Subpath rewriting is unsupported.
 - Keep the backend inaccessible to untrusted clients. `Forwarded` and
   `X-Forwarded-*` headers do not establish trust.
-- Disable SSE buffering and align timeouts with `--request-timeout`.
+- Disable SSE buffering. Allow silence for as long as `--request-timeout`, don't limit
+  how long a response takes in total, and let WebSockets stay open for an hour.
 
 A terminator in another container or on Docker Desktop may need an explicit
 private network; its loopback is not necessarily the host's loopback. The proxy

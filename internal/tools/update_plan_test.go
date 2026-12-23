@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
+	"github.com/term-llm/term-llm/internal/testutil"
 )
 
 type testPlanStore struct {
@@ -136,12 +139,8 @@ func TestUpdatePlanToolDoesNotCommitOnPersistenceFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "persist plan") {
 		t.Fatalf("Execute error = %v", err)
 	}
-	messages, prepareErr := tool.PrepareRequestContext(context.Background(), "session-1", []core.Message{core.UserText("continue")})
-	if prepareErr != nil {
-		t.Fatal(prepareErr)
-	}
-	if strings.Contains(messagesText(messages), "Inspect") {
-		t.Fatalf("failed persistence changed in-memory snapshot: %#v", messages)
+	if got := planContext(t, tool, "session-1", core.UserText("continue")); got.Plan != "" {
+		t.Fatalf("failed persistence changed in-memory snapshot: %q", got.Plan)
 	}
 }
 
@@ -284,59 +283,51 @@ func TestUpdatePlanRestoresAcrossControllerRestartOnlyWhenCallable(t *testing.T)
 	}
 }
 
-func TestPlanControllerPromptGuidanceKeepsStableContinuationPrefix(t *testing.T) {
-	controller := NewPlanController(nil)
-	controller.SetPromptGuidance(true)
-	tool := NewUpdatePlanTool(controller)
-
-	base := []core.Message{core.SystemText("system"), core.UserText("first")}
-	first, err := tool.PrepareRequestContext(context.Background(), "session-1", base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	followUp := []core.Message{
-		base[0],
-		base[1],
-		core.AssistantText("answer"),
-		core.UserText("second"),
-	}
-	second, err := tool.PrepareRequestContext(context.Background(), "session-1", followUp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(first) > len(second) || !reflect.DeepEqual(second[:len(first)], first) {
-		t.Fatalf("follow-up context moved inside the durable transcript:\nfirst = %#v\nsecond = %#v", first, second)
+// Nobody saves the plan and its guidance. Once the call that made the plan is
+// gone, the model gets both again with the next message, and there they stay.
+func TestPlanContextKeepsHistoryAfterCompaction(t *testing.T) {
+	for _, guidance := range []int{0, 1} {
+		t.Run(fmt.Sprintf("guidance=%d", guidance), func(t *testing.T) {
+			controller := NewPlanController(nil)
+			controller.SetPromptGuidance(guidance > 0)
+			c := testutil.NewConversation(t, core.Capabilities{ToolCalls: true, ManagesOwnContext: true}, NewUpdatePlanTool(controller))
+			c.Provider.AddToolCall("plan", UpdatePlanToolName, map[string]any{"plan": []map[string]string{{"step": "Do the thing", "status": "in_progress"}}})
+			c.Provider.AddTextResponse(strings.Repeat("old words ", 9000))
+			c.Send(core.UserText("Make a plan."))
+			c.Provider.AddError(&core.HistoryTooLargeError{Budget: 6000}).AddTextResponse("ok")
+			c.Send(core.UserText("Go on."))
+			c.Provider.AddTextResponse("ok")
+			texts := testutil.MessageTexts(c.Send(core.UserText("Next."))[0].Messages)
+			for text, want := range map[string]int{"<current_execution_plan>": 1, "<update_plan_guidance>": guidance} {
+				if got := strings.Count(strings.Join(texts, "\n"), text); got != want {
+					t.Errorf("%s: got %d, want %d in %q", text, got, want, texts)
+				}
+			}
+		})
 	}
 }
 
 func TestPlanControllerPromptGuidanceIsCallableOnlyContext(t *testing.T) {
 	controller := NewPlanController(nil)
-	controller.SetPromptGuidance(true)
 	tool := NewUpdatePlanTool(controller)
-	messages, err := tool.PrepareRequestContext(context.Background(), "", []core.Message{core.UserText("implement")})
-	if err != nil {
-		t.Fatal(err)
+	if got := planContext(t, tool, "", core.UserText("implement")); got != (core.TurnContext{}) {
+		t.Fatalf("context without guidance = %#v", got)
 	}
-	if len(messages) != 2 || messages[0].Role != core.RoleDeveloper {
-		t.Fatalf("callable guidance messages = %#v", messages)
-	}
-	guidance := core.MessageText(messages[0])
-	if !strings.Contains(guidance, "<update_plan_guidance>") {
-		t.Fatalf("callable guidance messages = %#v", messages)
+	controller.SetPromptGuidance(true)
+	got := planContext(t, tool, "", core.UserText("implement"))
+	if got != (core.TurnContext{PlanGuidance: got.PlanGuidance}) {
+		t.Fatalf("callable guidance = %#v", got)
 	}
 	for _, want := range []string{
+		"<update_plan_guidance>",
 		`{"explanation":"optional concise reason","plan":[{"step":"Inspect code","status":"in_progress"}]}`,
 		`use only the optional "explanation" alongside it`,
 		`Set "plan" to an array`,
 		`use exactly "step" for its text and "status" for its state`,
 	} {
-		if !strings.Contains(guidance, want) {
-			t.Fatalf("guidance missing %q: %q", want, guidance)
+		if !strings.Contains(got.PlanGuidance, want) {
+			t.Fatalf("guidance missing %q: %q", want, got.PlanGuidance)
 		}
-	}
-	messages, err = tool.PrepareRequestContext(context.Background(), "", messages)
-	if err != nil || len(messages) != 2 {
-		t.Fatalf("guidance duplicated: len=%d err=%v", len(messages), err)
 	}
 }
 
@@ -346,58 +337,40 @@ func TestPlanControllerRestoresOnlyActiveMissingContext(t *testing.T) {
 	store.versions["session-1"] = 3
 	tool := NewUpdatePlanTool(NewPlanController(store))
 
-	messages := []core.Message{core.UserText("continue")}
-	restored, err := tool.PrepareRequestContext(context.Background(), "session-1", messages)
-	if err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if got := planContext(t, tool, "session-1", core.UserText("continue")); !strings.Contains(got.Plan, "Keep working") {
+			t.Fatalf("restored plan = %q", got.Plan)
+		}
 	}
-	if len(restored) != 2 || restored[0].Role != core.RoleDeveloper || !strings.Contains(core.MessageText(restored[0]), "Keep working") {
-		t.Fatalf("restored messages = %#v", restored)
-	}
-	restoredAgain, err := tool.PrepareRequestContext(context.Background(), "session-1", restored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(restoredAgain) != 2 || store.loads != 1 {
-		t.Fatalf("duplicate restoration/load: len=%d loads=%d", len(restoredAgain), store.loads)
+	if store.loads != 1 {
+		t.Fatalf("plan loaded %d times", store.loads)
 	}
 }
 
-func TestPlanControllerSkipsHistoryCompletedAndFilteredCompactionDuplicates(t *testing.T) {
+func TestPlanControllerSkipsHistoryAndCompletedPlans(t *testing.T) {
 	store := newTestPlanStore()
 	active := planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Old persisted", Status: planpkg.StatusPending}}}
 	store.snapshots["session-1"] = active
 	store.versions["session-1"] = 1
 	tool := NewUpdatePlanTool(NewPlanController(store))
 
-	callArgs := json.RawMessage(`{"plan":[{"step":"Already represented","status":"in_progress"}]}`)
-	history := []core.Message{
-		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "call", Name: UpdatePlanToolName, Arguments: callArgs}}}},
-		{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "call", Name: UpdatePlanToolName, Content: "Plan updated"}}}},
-	}
-	got, err := tool.PrepareRequestContext(context.Background(), "session-1", history)
-	if err != nil || len(got) != len(history) {
-		t.Fatalf("history restoration = len %d err %v", len(got), err)
+	if got := planContext(t, tool, "session-1", planUpdate(`{"plan":[{"step":"Already represented","status":"in_progress"}]}`)...); got.Plan != "" {
+		t.Fatalf("repeated a plan the transcript has: %q", got.Plan)
 	}
 	if store.saves != 1 || store.snapshots["session-1"].Plan[0].Step != "Already represented" {
 		t.Fatalf("history snapshot did not reconcile durable state: saves=%d snapshot=%#v", store.saves, store.snapshots["session-1"])
 	}
 
-	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("summary")}}
-	if err := tool.PrepareCompactionContext(context.Background(), "session-1", result); err != nil {
-		t.Fatal(err)
-	}
-	if len(result.EphemeralMessages) != 1 || !strings.Contains(core.MessageText(result.EphemeralMessages[0]), "Already represented") {
-		t.Fatalf("compaction restoration = %#v", result.EphemeralMessages)
+	if got := planContext(t, tool, "session-1", compactionSummary("Summary.")); !strings.Contains(got.Plan, "Already represented") {
+		t.Fatalf("plan after compaction = %q", got.Plan)
 	}
 
 	completedStore := newTestPlanStore()
 	completedStore.snapshots["done"] = planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Finished", Status: planpkg.StatusCompleted}}}
 	completedStore.versions["done"] = 1
 	completedTool := NewUpdatePlanTool(NewPlanController(completedStore))
-	unchanged, err := completedTool.PrepareRequestContext(context.Background(), "done", []core.Message{core.UserText("next")})
-	if err != nil || len(unchanged) != 1 {
-		t.Fatalf("completed plan was restored: %#v err=%v", unchanged, err)
+	if got := planContext(t, completedTool, "done", core.UserText("next")); got.Plan != "" {
+		t.Fatalf("completed plan was restored: %q", got.Plan)
 	}
 }
 
@@ -409,8 +382,7 @@ func TestPlanControllerDoesNotBlockOtherSessionsDuringStoreIO(t *testing.T) {
 	tool := NewUpdatePlanTool(NewPlanController(store))
 	blockedDone := make(chan error, 1)
 	go func() {
-		_, err := tool.PrepareRequestContext(context.Background(), "blocked", []core.Message{core.UserText("wait")})
-		blockedDone <- err
+		blockedDone <- tool.PrepareRequestContext(context.Background(), &core.Request{SessionID: "blocked", Messages: []core.Message{core.UserText("wait")}})
 	}()
 	select {
 	case <-store.blocked:
@@ -420,8 +392,7 @@ func TestPlanControllerDoesNotBlockOtherSessionsDuringStoreIO(t *testing.T) {
 
 	fastDone := make(chan error, 1)
 	go func() {
-		_, err := tool.PrepareRequestContext(context.Background(), "fast", []core.Message{core.UserText("go")})
-		fastDone <- err
+		fastDone <- tool.PrepareRequestContext(context.Background(), &core.Request{SessionID: "fast", Messages: []core.Message{core.UserText("go")}})
 	}()
 	select {
 	case err := <-fastDone:
@@ -454,12 +425,8 @@ func TestPlanControllerStoreAttachmentDoesNotResurrectClearedPlan(t *testing.T) 
 	store.snapshots["session-1"] = planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Stale durable plan", Status: planpkg.StatusInProgress}}}
 	store.versions["session-1"] = 7
 	controller.SetStore(store)
-	messages, err := tool.PrepareRequestContext(context.Background(), "session-1", []core.Message{core.UserText("continue")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if store.loads != 0 || strings.Contains(messagesText(messages), "Stale durable plan") {
-		t.Fatalf("cleared plan was reloaded: loads=%d messages=%#v", store.loads, messages)
+	if got := planContext(t, tool, "session-1", core.UserText("continue")); store.loads != 0 || got.Plan != "" {
+		t.Fatalf("cleared plan was reloaded: loads=%d plan=%q", store.loads, got.Plan)
 	}
 }
 
@@ -468,21 +435,38 @@ func TestPlanControllerDoesNotLeakBlankSessionStateIntoFreshRun(t *testing.T) {
 	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"plan":[{"step":"First run only","status":"in_progress"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	messages, err := tool.PrepareRequestContext(context.Background(), "", []core.Message{core.UserText("unrelated run")})
-	if err != nil {
-		t.Fatal(err)
+	if got := planContext(t, tool, "", compactionSummary("Summary.")); !strings.Contains(got.Plan, "First run only") {
+		t.Fatalf("compacted run lost its plan: %q", got.Plan)
 	}
-	if strings.Contains(messagesText(messages), "First run only") {
-		t.Fatalf("blank-session plan leaked into fresh run: %#v", messages)
+	if got := planContext(t, tool, "", core.UserText("unrelated run")); got.Plan != "" {
+		t.Fatalf("blank-session plan leaked into fresh run: %q", got.Plan)
 	}
 }
 
-func messagesText(messages []core.Message) string {
-	var parts []string
-	for _, message := range messages {
-		parts = append(parts, core.MessageText(message))
+// planContext returns what the model is told about the plan.
+func planContext(t *testing.T, tool *UpdatePlanTool, sessionID string, messages ...core.Message) core.TurnContext {
+	t.Helper()
+	req := core.Request{SessionID: sessionID, Messages: slices.Clone(messages)}
+	if err := tool.PrepareRequestContext(context.Background(), &req); err != nil {
+		t.Fatal(err)
 	}
-	return strings.Join(parts, "\n")
+	if !reflect.DeepEqual(req.Messages, messages) {
+		t.Fatalf("plan context changed the messages: %#v", req.Messages)
+	}
+	return req.TurnContext
+}
+
+// planUpdate returns a successful update_plan call.
+func planUpdate(args string) []core.Message {
+	call := core.ToolCall{ID: "call", Name: UpdatePlanToolName, Arguments: json.RawMessage(args)}
+	return []core.Message{
+		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &call}}},
+		core.ToolResultMessage(call.ID, call.Name, "ok", nil),
+	}
+}
+
+func compactionSummary(text string) core.Message {
+	return core.UserText("[Context Compaction]\n" + text)
 }
 
 func TestPlanControllerReconcilesHistoryClearToStore(t *testing.T) {
@@ -490,15 +474,8 @@ func TestPlanControllerReconcilesHistoryClearToStore(t *testing.T) {
 	store.snapshots["session-1"] = planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Stale", Status: planpkg.StatusInProgress}}}
 	store.versions["session-1"] = 2
 	tool := NewUpdatePlanTool(NewPlanController(store))
-	history := []core.Message{
-		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "clear", Name: UpdatePlanToolName, Arguments: json.RawMessage(`{"plan":[]}`)}}}},
-		{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "clear", Name: UpdatePlanToolName, Content: "Plan cleared"}}}},
-	}
-	if _, err := tool.PrepareRequestContext(context.Background(), "session-1", history); err != nil {
-		t.Fatal(err)
-	}
-	if store.deletes != 1 {
-		t.Fatalf("history clear did not delete durable state: deletes=%d", store.deletes)
+	if got := planContext(t, tool, "session-1", planUpdate(`{"plan":[]}`)...); got.Plan != "" || store.deletes != 1 {
+		t.Fatalf("history clear did not delete durable state: deletes=%d plan=%q", store.deletes, got.Plan)
 	}
 }
 

@@ -387,7 +387,7 @@ func TestDirectSkillMCPFailureIsTurnScoped(t *testing.T) {
 	}
 	messages := m.buildSkillMessages(t.Context())
 	last := messages[len(messages)-1]
-	if last.Role != core.RoleDeveloper || !strings.Contains(last.Parts[0].Text, `Could not load MCP server "absent"`) {
+	if last.Role != core.RoleDeveloper || !last.RequestOnly || !strings.Contains(last.Parts[0].Text, `Could not load MCP server "absent"`) {
 		t.Fatalf("last message: %+v", last)
 	}
 	m.restoreSkillAllowedTools()

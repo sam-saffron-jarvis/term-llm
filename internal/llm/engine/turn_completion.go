@@ -121,7 +121,6 @@ func (e *Engine) completeTextTurn(c *engineTurnCompletion) (bool, error) {
 					result.Usage = compaction.softUsage
 					if compaction.apply(result) {
 						compaction.resetSoft()
-						req.Messages = append(req.Messages, core.UserText(ContextContinuationPrompt))
 						req.Tools = append([]core.ToolSpec(nil), originalTools...)
 						req.ToolChoice = originalToolChoice
 						return true, errEngineTurnRetry
@@ -246,7 +245,7 @@ func (e *Engine) completeSyncTurn(c *engineTurnCompletion) (bool, error) {
 			canFlushSteering := pendingTools || e.providerSupportsInlineFlush()
 			continued := false
 			if pendingTools {
-				req.Messages = append(req.Messages, core.UserText(dynamicToolContinuationPrompt))
+				req.Messages = append(req.Messages, core.RequestOnlyText(core.RoleUser, dynamicToolContinuationPrompt))
 			}
 			if canFlushSteering && canContinue {
 				var err error

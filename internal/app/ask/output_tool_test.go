@@ -139,9 +139,8 @@ func TestOutputToolFinalizerTracksOnlyAppliedCompaction(t *testing.T) {
 	newResponse := core.AssistantText("response after compaction attempt")
 	newTurn := core.UserText("user message after compaction attempt")
 	compacted := &engine.CompactionResult{
-		CacheRoutingID:    "compacted-route",
-		NewMessages:       []core.Message{core.UserText("compacted context"), core.AssistantText("brief acknowledged")},
-		EphemeralMessages: []core.Message{{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "restored plan"}}}},
+		CacheRoutingID: "compacted-route",
+		NewMessages:    []core.Message{core.UserText("compacted context"), core.AssistantText("brief acknowledged")},
 	}
 	persistErr := errors.New("could not save compaction")
 	for _, tc := range []struct {
@@ -150,7 +149,7 @@ func TestOutputToolFinalizerTracksOnlyAppliedCompaction(t *testing.T) {
 		wantRoutingID string
 		wantPrefix    []core.Message
 	}{
-		{"success", nil, compacted.CacheRoutingID, compacted.ActiveMessages()},
+		{"success", nil, compacted.CacheRoutingID, compacted.NewMessages},
 		{"failed", persistErr, "original-route", []core.Message{original, priorResponse}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

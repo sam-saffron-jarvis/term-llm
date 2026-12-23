@@ -28,7 +28,7 @@ func TestAuthorCanaryNeverReachesProvider(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				messages = result.ActiveMessages()
+				messages = result.NewMessages
 			}
 			guidance := core.UserText("additional guidance")
 			guidance.AuthorID = canary

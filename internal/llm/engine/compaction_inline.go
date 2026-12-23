@@ -64,7 +64,7 @@ func (e *Engine) rememberTurnRequest(req core.Request) {
 
 // CompactConversation compacts a conversation between runs, as manual
 // /compact does. req supplies the session, cache routing ID and the messages
-// exactly as the next turn would send them. When this engine's last provider
+// that the next turn would start with. When this engine's last provider
 // request used the same session and cache route, the summary is asked for as
 // one more turn on that request's model and settings (tools, tool_choice,
 // effort, options), which are what the provider has cached. The provider
@@ -81,8 +81,10 @@ func (e *Engine) CompactConversation(ctx context.Context, req core.Request, conf
 	}
 	turn := *last
 	turn.Messages = req.Messages
+	e.prepareRequestContext(ctx, &turn)
+	turn.TurnContext = last.TurnContext // Nothing is news to a run that's over.
 	c := &runCompactionController{engine: e, ctx: ctx, req: &turn, cachedTurn: true, config: &config, systemPrompt: firstSystemText(req.Messages)}
-	result, err = c.compactInlineOr(req.Messages, fallback)
+	result, err = c.compactInlineOr(turn.Messages, fallback)
 	if err == nil {
 		resetProviderConversation(e.provider)
 	}

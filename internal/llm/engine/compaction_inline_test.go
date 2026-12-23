@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -302,5 +303,69 @@ func TestSoftCompactionToolCallRejectsBrief(t *testing.T) {
 				t.Fatalf("soft brief did not fall back: calls=%d, summary=%.120q", len(provider.calls), summary)
 			}
 		})
+	}
+}
+
+// On its last turn the model has to answer without tools. That doesn't apply to
+// a brief that it writes first.
+func TestSoftCompactionBeforeLastAnswer(t *testing.T) {
+	provider := &fakeProvider{script: func(call int, _ core.Request) []core.Event {
+		if call == 0 {
+			return []core.Event{{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "call", Name: "dummy", Arguments: json.RawMessage(`{}`)}}}
+		}
+		return []core.Event{{Type: core.EventTextDelta, Text: "text"}}
+	}}
+	registry := NewToolRegistry()
+	registry.Register(&mockTool{name: "dummy", result: strings.Repeat("s", 2600)})
+	e := NewEngine(provider, registry)
+	config := DefaultCompactionConfig()
+	config.SoftThresholdRatio, config.HardThresholdRatio = .5, .95
+	e.SetCompaction(1000, config)
+	lastChoice := core.ToolChoice{Mode: core.ToolChoiceName, Name: "dummy"}
+	stream, err := e.Stream(context.Background(), core.Request{
+		Model: "m", Tools: []core.ToolSpec{{Name: "dummy"}}, MaxTurns: 2, LastTurnToolChoice: &lastChoice,
+		Messages: []core.Message{core.UserText("question")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	drainStream(t, stream)
+	if len(provider.calls) < 3 {
+		t.Fatalf("got %d calls, want one with a tool, a brief and an answer", len(provider.calls))
+	}
+	last := func(req core.Request) string { return core.MessageText(req.Messages[len(req.Messages)-1]) }
+	if brief := provider.calls[1]; last(brief) != ContextContinuationBriefPrompt || brief.ToolChoice == lastChoice {
+		t.Errorf("brief asked for with tool choice %+v and %q", brief.ToolChoice, last(brief))
+	}
+	if answer := provider.calls[2]; last(answer) != stopSearchToolHint || answer.ToolChoice != lastChoice {
+		t.Errorf("answer asked for with tool choice %+v and %q", answer.ToolChoice, last(answer))
+	}
+}
+
+func TestSoftCompactionKeepsNoteForThisRequest(t *testing.T) {
+	provider := &fakeProvider{script: func(int, core.Request) []core.Event {
+		return []core.Event{{Type: core.EventTextDelta, Text: "text"}}
+	}}
+	e := NewEngine(provider, nil)
+	e.SetCompaction(1000, DefaultCompactionConfig())
+	stream, err := e.Stream(context.Background(), core.Request{
+		Model: "m", Tools: []core.ToolSpec{{Name: "dummy"}},
+		Messages: []core.Message{
+			core.UserText(strings.Repeat("s", 3600)), core.AssistantText("answer"), core.UserText("continue"),
+			core.RequestOnlyText(core.RoleDeveloper, "The server didn't start."),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	drainStream(t, stream)
+	if len(provider.calls) != 2 {
+		t.Fatalf("got %d calls, want a brief and an answer", len(provider.calls))
+	}
+	messages := provider.calls[1].Messages
+	if got := core.MessageText(messages[len(messages)-1]); got != "The server didn't start." {
+		t.Errorf("the model was told %q last", got)
 	}
 }

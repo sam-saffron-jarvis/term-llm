@@ -486,6 +486,12 @@ providers:
 
 OpenAI-compatible providers remain HTTP/SSE by default. WebSocket defaults are not applied to `type: openai_compatible` entries.
 
+## Stalled responses
+
+When an API that term-llm calls directly sends nothing for 5 minutes, term-llm gives up on that response and retries it. Over HTTP/SSE, a ping counts as something. `ollama`, `vllm` and `openai_compatible` providers have no such limit, because a model on your own hardware can take longer to write a tool call.
+
+Every HTTP response also has to start in time: within 10 minutes for `anthropic` and `bedrock`, and 2 minutes for other providers. Chat requests to `ollama`, `vllm` and `openai_compatible` get 30 minutes instead, because a local server may not respond until it has read the whole prompt. If you reach it through the [credential proxy](/guides/credential-proxy/), the proxy's `--request-timeout` applies too. That's 15 minutes by default.
+
 ## GPT-6 Astra on ChatGPT
 
 Select `gpt-6.3-astra` explicitly. Check your account's efforts, modes, input types and speeds:

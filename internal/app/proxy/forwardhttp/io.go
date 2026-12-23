@@ -89,6 +89,9 @@ type ResponseStats struct {
 	Bytes    int64
 	First    time.Time
 	WrapConn func(net.Conn) net.Conn
+	// WriteTimeout gives up on a client that stops reading. It counts from each
+	// write, unlike a server's own, which counts from the request. Zero keeps that.
+	WriteTimeout time.Duration
 }
 
 func (w *ResponseStats) WriteHeader(code int) {
@@ -103,6 +106,9 @@ func (w *ResponseStats) Write(p []byte) (int, error) {
 	}
 	if w.First.IsZero() {
 		w.First = time.Now()
+	}
+	if w.WriteTimeout > 0 { // The server clears it after the request.
+		_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(w.WriteTimeout))
 	}
 	n, err := w.ResponseWriter.Write(p)
 	w.Bytes += int64(n)

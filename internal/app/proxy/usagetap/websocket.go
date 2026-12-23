@@ -20,6 +20,7 @@ type WebSocket struct {
 	turns                                      *webSocketTurns
 	client                                     *WebSocket      // Separate client-direction frame state.
 	requestTurns                               *webSocketTurns // Non-nil only for the client decoder.
+	activity                                   *webSocketActivity
 	maskOffset                                 uint8
 }
 
@@ -28,13 +29,14 @@ func NewWebSocket(p *Parser) *WebSocket {
 	if p.protocol == Responses {
 		p.wsStarts = make(map[string]struct{})
 	}
-	return &WebSocket{parser: p, need: 2}
+	return &WebSocket{parser: p, need: 2, activity: newWebSocketActivity()}
 }
 func (w *WebSocket) fail() {
 	if w.requestTurns != nil {
 		w.requestTurns.loseRequests()
 	} else {
 		w.parser.MarkUnknown()
+		w.activity.known.Store(false)
 	}
 	w.disabled, w.message = true, nil
 }
@@ -42,11 +44,11 @@ func (w *WebSocket) fail() {
 // FeedClient observes masked client frames for request metadata only. The same
 // owner must serialize it with Feed and Finish. It never mutates wire bytes.
 func (w *WebSocket) FeedClient(data []byte) {
-	if w.turns == nil || w.turns.lostRequests || w.disabled || w.parser.finished {
+	if w.turns == nil || w.disabled || w.parser.finished {
 		return
 	}
 	if w.client == nil {
-		w.client = &WebSocket{parser: w.parser, need: 2, requestTurns: w.turns}
+		w.client = &WebSocket{parser: w.parser, need: 2, requestTurns: w.turns, activity: w.activity}
 	}
 	w.client.Feed(data)
 }
@@ -55,7 +57,7 @@ func (w *WebSocket) FeedClient(data []byte) {
 func (w *WebSocket) LoseClientRequests() {
 	if w.turns != nil {
 		w.turns.loseRequests()
-		w.client = nil
+		w.client = &WebSocket{disabled: true}
 	}
 }
 
@@ -206,6 +208,7 @@ func (w *WebSocket) appendPayload(data []byte) {
 func (w *WebSocket) endFrame() {
 	if !w.discard {
 		if w.fin {
+			w.activity.note()
 			switch {
 			case w.requestTurns != nil && w.oversized:
 				w.requestTurns.noteRequest(nil)

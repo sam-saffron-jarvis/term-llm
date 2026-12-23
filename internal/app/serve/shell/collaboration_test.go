@@ -15,7 +15,6 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -725,7 +724,7 @@ func TestServeShellPartialProtocolWriteKeepsRecoveryOwnership(t *testing.T) {
 	}
 }
 
-func TestCollaborativeShellStableContextOrderingAndCompaction(t *testing.T) {
+func TestCollaborativeShellInstructionsFollowTheTerminal(t *testing.T) {
 	manager := NewManager(time.Minute, func(string) bool { return true })
 	defer manager.Close()
 	shell := NewShell("sh_context", "session", "/")
@@ -735,36 +734,20 @@ func TestCollaborativeShellStableContextOrderingAndCompaction(t *testing.T) {
 	manager.shells["session"] = shell
 	manager.mu.Unlock()
 	controller := &Controller{Manager: func() (*Manager, error) { return manager, nil }}
-	ctx := tools.ContextWithCollaborativeShellRunBinding(context.Background(), tools.CollaborativeShellRunBinding{Required: true, ShellID: shell.id})
-	activity := core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: `<collaborative_shell_activity id="sha256:one" shell_id="` + shell.id + `">prompt</collaborative_shell_activity>`}}}
-	messages := []core.Message{
-		{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "platform"}}},
-		activity,
-		core.UserText("hello"),
+	bound := func(shellID string) context.Context {
+		return tools.ContextWithCollaborativeShellRunBinding(context.Background(), tools.CollaborativeShellRunBinding{Required: true, ShellID: shellID})
 	}
-	prepared, err := controller.PrepareRequestContext(ctx, "session", messages)
-	if err != nil {
-		t.Fatal(err)
+	if got := controller.Instructions(bound(shell.id), "session"); got != CollaborativeShellInstruction {
+		t.Fatalf("instructions = %q", got)
 	}
-	if len(prepared) != 4 || CollectLLMText(prepared[0]) != "platform" || CollectLLMText(prepared[1]) != CollaborativeShellInstruction || !strings.Contains(CollectLLMText(prepared[2]), `id="sha256:one"`) {
-		t.Fatalf("prepared order = %#v", prepared)
-	}
-	again, err := controller.PrepareRequestContext(ctx, "session", prepared)
-	if err != nil || len(again) != len(prepared) {
-		t.Fatalf("dedup prepared len=%d err=%v", len(again), err)
-	}
-	compaction := &engine.CompactionResult{}
-	if err := controller.PrepareCompactionContext(ctx, "session", compaction); err != nil || len(compaction.EphemeralMessages) != 1 || CollectLLMText(compaction.EphemeralMessages[0]) != CollaborativeShellInstruction {
-		t.Fatalf("compaction = %#v, err=%v", compaction, err)
+	for name, ctx := range map[string]context.Context{"no terminal": context.Background(), "another terminal": bound("sh_old")} {
+		if got := controller.Instructions(ctx, "session"); got != "" {
+			t.Fatalf("instructions for %s = %q", name, got)
+		}
 	}
 	shell.invalidate(-1)
-	afterLoss, err := controller.PrepareRequestContext(ctx, "session", []core.Message{core.UserText("no longer shared")})
-	if err != nil || len(afterLoss) != 1 || CollectLLMText(afterLoss[0]) != "no longer shared" {
-		t.Fatalf("context after shell loss = %#v, %v", afterLoss, err)
-	}
-	compaction = &engine.CompactionResult{}
-	if err := controller.PrepareCompactionContext(ctx, "session", compaction); err != nil || len(compaction.EphemeralMessages) != 0 {
-		t.Fatalf("compaction after shell loss = %#v, err=%v", compaction, err)
+	if got := controller.Instructions(bound(shell.id), "session"); got != "" {
+		t.Fatalf("instructions after shell loss = %q", got)
 	}
 }
 

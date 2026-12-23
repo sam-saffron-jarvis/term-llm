@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -92,8 +93,8 @@ func (c *runCompactionController) apply(result *CompactionResult) bool {
 	result.NewMessages = restoreToolDiscoveryReplay(result.NewMessages, collectToolDiscoveryReplay(c.req.Messages))
 	result.NewMessages = restorePersistentDeadline(result.NewMessages, c.req.Messages, c.req.Persistent)
 	result.NewMessages = preservePendingStallGuardNudge(result.NewMessages, c.req.Messages)
-	if err := c.engine.PrepareCompactionContext(c.ctx, c.req.SessionID, c.req.Tools, result); err != nil {
-		runtimeoutput.Warn("compaction plan restoration failed; continuing without it", "error", err)
+	if c.softActive {
+		result.NewMessages = append(result.NewMessages, core.UserText(ContextContinuationPrompt))
 	}
 	previousRoutingID := c.req.CacheRoutingID
 	c.req.CacheRoutingID = result.EnsureCacheRoutingID()
@@ -108,7 +109,13 @@ func (c *runCompactionController) apply(result *CompactionResult) bool {
 			return false
 		}
 	}
-	c.req.Messages = result.ActiveMessages()
+	before := c.req.Messages
+	if c.softActive {
+		before = c.softOriginal // without the brief's prompt
+	}
+	_, trailing := core.SentMessages(before)
+	c.req.Messages = append(slices.Clip(result.NewMessages), before[len(before)-len(trailing):]...)
+	c.engine.prepareRequestContext(c.ctx, c.req)
 	c.resumePending = true
 	c.engine.callbackMu.Lock()
 	c.engine.lastTotalTokens = 0
@@ -176,7 +183,6 @@ func (c *runCompactionController) applySoftHardFallback(originalTools []core.Too
 		return false
 	}
 	c.resetSoft()
-	c.req.Messages = append(c.req.Messages, core.UserText(ContextContinuationPrompt))
 	c.req.Tools = append([]core.ToolSpec(nil), originalTools...)
 	c.req.ToolChoice = originalChoice
 	return true

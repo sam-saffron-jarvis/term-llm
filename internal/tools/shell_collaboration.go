@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-
-	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 )
 
 // ShellRoutingMode determines whether a shell tool may use the local executor.
@@ -127,8 +124,9 @@ type SharedShellActivity struct {
 type CollaborativeShellController interface {
 	Mode(ctx context.Context, sessionID string) CollaborativeShellMode
 	Execute(ctx context.Context, sessionID string, args SharedShellArgs) (ShellResult, error)
-	PrepareRequestContext(ctx context.Context, sessionID string, messages []core.Message) ([]core.Message, error)
-	PrepareCompactionContext(ctx context.Context, sessionID string, result *engine.CompactionResult) error
+	// Instructions tells the model how to use the terminal ctx is bound to, or
+	// returns "" when there is none.
+	Instructions(ctx context.Context, sessionID string) string
 }
 
 // CollaborativeShellActivityController advances terminal activity only after

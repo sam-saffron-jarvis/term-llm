@@ -81,7 +81,8 @@ type GrokBinProvider struct {
 	model                  string
 	effort                 string
 	sessionID              string
-	messagesSent           int
+	messagesSent           int      // saved messages the session has had
+	contextSent            []string // core.PromptIDs of the request-only messages it had after those
 	preferOAuth            bool
 	extraEnv               map[string]string
 	toolExecutorConfigured bool
@@ -114,9 +115,10 @@ type GrokBinProvider struct {
 }
 
 type grokBinProviderState struct {
-	GrokHome     string `json:"grok_home"`
-	SessionID    string `json:"session_id"`
-	MessagesSent int    `json:"messages_sent"`
+	GrokHome     string   `json:"grok_home"`
+	SessionID    string   `json:"session_id"`
+	MessagesSent int      `json:"messages_sent"`
+	ContextSent  []string `json:"sent_context"`
 }
 
 type grokACPPrompt struct {
@@ -232,7 +234,7 @@ func (p *GrokBinProvider) ResetConversation() {
 	p.nativeInterruptPending.Store(false)
 	p.interruptFollowUp.Store(false)
 	p.sessionID = ""
-	p.messagesSent = 0
+	p.messagesSent, p.contextSent = 0, nil
 }
 
 func (p *GrokBinProvider) ExportProviderState() ([]byte, bool) {
@@ -243,6 +245,7 @@ func (p *GrokBinProvider) ExportProviderState() ([]byte, bool) {
 		GrokHome:     p.grokHome,
 		SessionID:    p.sessionID,
 		MessagesSent: p.messagesSent,
+		ContextSent:  p.contextSent,
 	})
 	if err != nil {
 		return nil, false
@@ -286,7 +289,7 @@ func (p *GrokBinProvider) ImportProviderState(data []byte) error {
 	// Apply only after all untrusted state has been validated.
 	p.grokHome = home
 	p.sessionID = state.SessionID
-	p.messagesSent = state.MessagesSent
+	p.messagesSent, p.contextSent = state.MessagesSent, state.ContextSent
 	p.touchGrokHome()
 	p.gcStaleGrokHomes(home)
 	return nil
@@ -387,32 +390,25 @@ func (p *GrokBinProvider) commitGrokResult(req core.Request, result grokCommandR
 	if result.sessionID != "" {
 		p.sessionID = result.sessionID
 	}
-	p.messagesSent = len(req.Messages)
+	p.messagesSent, p.contextSent = core.SentMessages(req.Messages)
 	p.touchGrokHome()
 }
 
 func (p *GrokBinProvider) messagesForRequest(req core.Request) ([]core.Message, error) {
-	if req.Ephemeral || p.sessionID == "" {
+	if req.Ephemeral || p.sessionID == "" || p.messagesSent <= 0 {
 		return req.Messages, nil
 	}
-
-	switch {
-	case p.messagesSent > len(req.Messages):
+	messages, ok := unsentMessages(req.Messages, p.messagesSent, p.contextSent)
+	if !ok {
 		runtimeoutput.Warn("grok-bin resume message boundary exceeded request transcript; resetting conversation state",
 			"messages_sent", p.messagesSent, "request_messages", len(req.Messages))
 		p.ResetConversation()
 		return req.Messages, nil
-	case p.messagesSent == len(req.Messages):
-		return nil, fmt.Errorf("grok-bin resumed session has no new messages to send")
-	case p.messagesSent > 0:
-		messages := grokResumeMessages(req.Messages[p.messagesSent:])
-		if len(messages) == 0 {
-			return nil, fmt.Errorf("grok-bin resumed session has no new messages to send")
-		}
-		return messages, nil
-	default:
-		return req.Messages, nil
 	}
+	if len(messages) == 0 {
+		return nil, fmt.Errorf("grok-bin resumed session has no new messages to send")
+	}
+	return messages, nil
 }
 
 func grokResumeMessages(messages []core.Message) []core.Message {
