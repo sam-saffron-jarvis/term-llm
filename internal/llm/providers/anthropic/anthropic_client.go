@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/buildinfo"
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/proxyclient"
@@ -46,6 +47,8 @@ type anthropicCall struct {
 	// record is the state this request introduced, to be stored with
 	// its response.
 	record *anthropicRequestRecord
+	// completed, if set, receives the usage of a successful response.
+	completed func(*core.Usage)
 }
 
 // EventSource yields raw stream events. Next returns io.EOF at a clean end of
@@ -214,6 +217,14 @@ func (c *anthropicClient) streamMessages(ctx context.Context, params *anthropicM
 			CallHeaders: call.headers, ClientHeaders: c.headers, HTTPClient: c.httpClient,
 		})
 	}
+	resp, err := c.postMessages(ctx, body, call)
+	if err != nil {
+		return nil, err
+	}
+	return anthropicSSEResponse(WithHeaderErrorDiagnostics(resp, c.headers), c.providerName())
+}
+
+func (c *anthropicClient) postMessages(ctx context.Context, body []byte, call anthropicCall) (*http.Response, error) {
 	path := "v1/messages"
 	if call.beta {
 		path += "?beta=true"
@@ -223,11 +234,7 @@ func (c *anthropicClient) streamMessages(ctx context.Context, params *anthropicM
 		return nil, err
 	}
 	applyAnthropicCallHeaders(req.Header, call)
-	resp, err := proxyclient.Do(c.httpClient, req)
-	if err != nil {
-		return nil, err
-	}
-	return anthropicSSEResponse(WithHeaderErrorDiagnostics(resp, c.headers), c.providerName())
+	return proxyclient.Do(c.httpClient, req)
 }
 
 // WithHeaderErrorDiagnostics marks reflected extras for diagnostic redaction.

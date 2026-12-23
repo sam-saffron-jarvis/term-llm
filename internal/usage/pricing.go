@@ -164,6 +164,7 @@ var bundledPricing = map[string]ModelPricing{
 	// dash an unpriced model shows.
 	"gpt-6.3-astra": openAIPricing(8, 0.40, 10, 40), // 2026-12-11: developers.openai.com/api/docs/models/gpt-6.3-astra
 	"gpt-6-astra":   openAIPricing(10, 1.00, 12.50, 50),
+	"gpt-6-luna":    openAIPricing(0.10, 0.01, 0.125, 0.50), // 2026-12-23: developers.openai.com/api/docs/models/gpt-6-luna
 	"gpt-5.6-sol":   openAIPricing(4, 0.40, 5.00, 20),
 	"gpt-5.6-terra": openAIPricing(2, 0.20, 2.50, 12),
 	"gpt-5.6-luna":  openAIPricing(0.20, 0.02, 0.25, 1.20),
@@ -198,6 +199,15 @@ var bundledPricing = map[string]ModelPricing{
 	"sonnet": claudeSonnetPricing,
 	"fable":  claudeFablePricing,
 	"haiku":  claudeHaikuPricing,
+
+	// Verified 2026-12-23 against platform.claude.com/docs/en/about-claude/pricing.
+	// Haiku 5.5 bills the whole request at 5x above 100K input tokens.
+	"claude-opus-5-6":   anthropicPricing(4, 5, 0.20, 20),
+	"claude-opus-5-5":   anthropicPricing(4, 5, 0.20, 20),
+	"claude-sonnet-5-6": anthropicPricing(2, 2.50, 0.10, 10),
+	"claude-sonnet-5-5": anthropicPricing(2, 2.50, 0.10, 10),
+	"claude-fable-5-2":  anthropicPricing(8, 10, 0.20, 40),
+	"claude-haiku-5-5":  longContextPricing(0.10, 0.01, 0.125, 0.50, 100_000, 5, 5),
 
 	"claude-opus-5":     claudeOpusPricing,
 	"claude-opus-4-8":   claudeOpusPricing,
@@ -483,6 +493,27 @@ func (p *PricingFetcher) GetPricingLocal(modelName string) (ModelPricing, error)
 	if pricing, ok := p.directoryOrBundledPricing(modelName); ok {
 		return pricing, nil
 	}
+	if err := p.loadLocal(); err != nil {
+		return ModelPricing{}, err
+	}
+	return p.lookupLoadedPricing(modelName)
+}
+
+// GetExactPricingLocal is GetPricingLocal without its last resort, a model with
+// a similar name. A decision to spend money needs the model's own price.
+func (p *PricingFetcher) GetExactPricingLocal(modelName string) (ModelPricing, bool) {
+	if pricing, ok := p.directoryOrBundledPricing(modelName); ok {
+		return pricing, true
+	}
+	if p.loadLocal() != nil {
+		return ModelPricing{}, false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.lookupExactPricing(modelName)
+}
+
+func (p *PricingFetcher) loadLocal() error {
 	p.localOnce.Do(func() {
 		cacheFile := filepath.Join(p.cacheDir, "pricing.json")
 		data, err := os.ReadFile(cacheFile)
@@ -494,22 +525,24 @@ func (p *PricingFetcher) GetPricingLocal(modelName string) (ModelPricing, error)
 		p.localLoadErr = p.parseData(data)
 		p.mu.Unlock()
 	})
-	if p.localLoadErr != nil {
-		return ModelPricing{}, p.localLoadErr
+	return p.localLoadErr
+}
+
+// lookupExactPricing requires p.mu.
+func (p *PricingFetcher) lookupExactPricing(modelName string) (ModelPricing, bool) {
+	for _, prefix := range providerPrefixes {
+		if pricing, ok := p.cache[prefix+modelName]; ok {
+			return pricing, true
+		}
 	}
-	return p.lookupLoadedPricing(modelName)
+	return ModelPricing{}, false
 }
 
 func (p *PricingFetcher) lookupLoadedPricing(modelName string) (ModelPricing, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if pricing, ok := p.cache[modelName]; ok {
+	if pricing, ok := p.lookupExactPricing(modelName); ok {
 		return pricing, nil
-	}
-	for _, prefix := range providerPrefixes {
-		if pricing, ok := p.cache[prefix+modelName]; ok {
-			return pricing, nil
-		}
 	}
 	lower := strings.ToLower(modelName)
 	keys := make([]string, 0, len(p.cache))
@@ -573,6 +606,9 @@ func (p ModelPricing) oneHourWriteCosts() (base, above float64) {
 // every model. The API reports how many ran, never what they cost. Verified
 // 2026-12-22 against platform.claude.com/docs/en/about-claude/pricing.
 const webSearchCostUSD = 10.0 / 1000
+
+// TokenCost prices the tokens of one request, whose size selects the tier.
+func (p ModelPricing) TokenCost(entry UsageEntry) float64 { return calculateTokenCost(entry, p) }
 
 func calculateCostWithPricing(entry UsageEntry, pricing ModelPricing) float64 {
 	return calculateTokenCost(entry, pricing) + float64(max(0, entry.WebSearchRequests))*webSearchCostUSD

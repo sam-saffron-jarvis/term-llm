@@ -330,7 +330,7 @@ func (p *AnthropicProvider) streamStandardForModel(ctx context.Context, req core
 		}
 		applyAnthropicThinking(params, req.MaxOutputTokens, thinkingBudget, useAdaptive, includeOutputEffort && anthropicSupportsEffort(model, "max"), true)
 		p.applyConversation(params, &call, req.Messages, buildAnthropicTools(req.Tools, false), reasoningEffort)
-		p.applyCacheLifetime(ctx, params, req)
+		extended := p.applyCacheLifetime(ctx, params, req)
 		if req.DebugRaw {
 			runtimeoutput.Printf("Anthropic wire request: model=%s max_tokens=%d\n", params.Model, params.MaxTokens)
 		}
@@ -348,6 +348,9 @@ func (p *AnthropicProvider) streamStandardForModel(ctx context.Context, req core
 			call.betas = append(call.betas, the1mBetaHeader)
 		}
 		applyAnthropicThinkingDefaults(params, &call)
+		if !extended {
+			p.offerPromptWarm(ctx, params, &call, req)
+		}
 		return p.runMessagesStream(ctx, send, params, call, false)
 	}), nil
 }
@@ -500,7 +503,13 @@ func (p *AnthropicProvider) runMessagesStream(ctx context.Context, send stream.S
 	if state.terminationReason == anthropicStopRefusal {
 		return &core.RefusalError{Provider: "Claude", Category: state.stopDetails.Category, Explanation: state.stopDetails.Explanation}
 	}
-	return send.Send(core.Event{Type: core.EventDone, TerminationReason: state.terminationReason})
+	if err := send.Send(core.Event{Type: core.EventDone, TerminationReason: state.terminationReason}); err != nil {
+		return err
+	}
+	if call.completed != nil {
+		call.completed(state.lastUsage)
+	}
+	return nil
 }
 
 // consumeMessagesStream returns errAnthropicStream for transport/protocol
@@ -576,13 +585,7 @@ func (s *anthropicStreamState) handle(ev anthropicStreamEvent) error {
 			s.terminationReason = ev.Message.StopReason
 		}
 		logAnthropicDroppedThinking(ev.Message.InputTransformations)
-		usage := ev.Message.Usage
-		s.lastUsage = &core.Usage{
-			InputTokens:        int(usage.InputTokens),
-			CachedInputTokens:  int(usage.CacheReadInputTokens),
-			CacheWriteTokens:   int(usage.CacheCreationInputTokens),
-			CacheWrite1hTokens: int(usage.CacheCreation.Ephemeral1hInputTokens),
-		}
+		s.lastUsage = ev.Message.Usage.promptUsage()
 		s.startPromptTokens = s.lastUsage.ContextBaseline()
 	case "message_delta":
 		if ev.Delta.StopReason != "" {

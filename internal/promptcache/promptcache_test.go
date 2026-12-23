@@ -151,3 +151,24 @@ func TestCommandErrors(t *testing.T) {
 		}
 	}
 }
+
+// Keeping the cache alive during a slow tool closes the gap auto looks for. A
+// pause of the person still counts.
+func TestWarmedToolWaitIsNoPause(t *testing.T) {
+	f := newFixture(t)
+	f.request(0, "auto")
+	ctx := Bind(f.Context(), f.store, "chat", "auto")
+	core.NotePromptCacheUse(ctx, core.Request{SessionID: "chat"}, f.clock.Add(270*time.Second))
+	core.NotePromptCacheUse(ctx, core.Request{SessionID: "child"}, f.clock.Add(time.Hour))
+	if f.request(8*time.Minute, "auto") {
+		t.Fatal("a warmed wait moved the chat to an hour")
+	}
+	// An older use never moves the last request back.
+	core.NotePromptCacheUse(ctx, core.Request{SessionID: "chat"}, f.clock.Add(-time.Hour))
+	if f.request(4*time.Minute, "auto") {
+		t.Fatal("a stale use counted as a pause")
+	}
+	if !f.request(6*time.Minute, "auto") {
+		t.Fatal("a real pause no longer moves the chat to an hour")
+	}
+}

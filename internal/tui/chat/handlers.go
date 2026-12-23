@@ -582,9 +582,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keyMap.Inspector) {
 		// Only open inspector if we have messages
 		if len(m.messages) > 0 {
-			m.inspectorMode = true
-			m.inspectorModel = inspector.NewWithConfig(m.messages, m.width, m.height, m.styles, m.store, m.newInspectorConfig())
-			return m, nil
+			m.openInspector()
 		}
 		return m, nil
 	}

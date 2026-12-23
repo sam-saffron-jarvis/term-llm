@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/term-llm/term-llm/internal/app/configedit"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
@@ -350,11 +351,19 @@ func insertRenderKey(root *renderNode, key *renderKey) {
 	current.key = key
 }
 
+func (n *renderNode) fullPath() string {
+	if n.key == nil {
+		return ""
+	}
+	return n.key.FullPath
+}
+
 func renderNodeTree(out io.Writer, node *renderNode, rawKeys map[string]bool, rawValues map[string]string, hasFile bool, indent int, parentCommented bool) {
 	if node == nil {
 		return
 	}
-	if len(node.children) == 0 {
+	_, shorthand := rawValues[node.fullPath()]
+	if len(node.children) == 0 || shorthand {
 		if node.key != nil {
 			printRenderValue(out, *node.key, rawKeys, rawValues, hasFile, indent, parentCommented)
 		}
@@ -1028,6 +1037,11 @@ func configGet(cmd *cobra.Command, args []string) error {
 	}
 
 	value, err := getYAMLValue(&root, strings.Split(key, "."))
+	if alias := configedit.KeepaliveAlias(key); err != nil && alias != "" {
+		if enabled, aliasErr := getYAMLValue(&root, strings.Split(alias, ".")); aliasErr == nil && (enabled == "true" || enabled == "false") {
+			value, err = enabled, nil
+		}
+	}
 	if err != nil {
 		if printed, effectiveErr := printEffectiveApproval(); effectiveErr != nil {
 			return effectiveErr

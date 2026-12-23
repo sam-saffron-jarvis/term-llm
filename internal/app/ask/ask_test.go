@@ -861,7 +861,7 @@ func TestNewAskRendererProgramUsesProvidedEventChannel(t *testing.T) {
 	events := make(chan ui.StreamEvent)
 	cfg := &config.Config{DefaultProvider: "test"}
 
-	model, program := NewRendererProgram(cfg, nil, nil, nil, events)
+	model, program := NewRendererProgram(cfg, nil, nil, nil, nil, events)
 	if program == nil {
 		t.Fatal("expected Bubble Tea program")
 	}

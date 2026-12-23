@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/inspect"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
@@ -21,16 +22,15 @@ func (m *Model) cmdSkills(args []string, rawArgs string) (tea.Model, tea.Cmd) {
 	return m.executeSkillsCommand(args, rawArgs)
 }
 
-func (m *Model) newInspectorConfig() *inspector.Config {
+func (m *Model) openInspector() {
 	var toolSpecs []core.ToolSpec
-	if m.engine != nil {
-		sessionID := ""
-		if m.sess != nil {
-			sessionID = m.sess.ID
-		}
-		toolSpecs = append(toolSpecs, m.engine.ToolDiscoveryActiveSpecs(sessionID)...)
+	sessionID, running := m.SessionID(), m.engine
+	// A model that returned to a run has an engine of its own.
+	if run := m.mainRunManager.Status(sessionID); run.Active && run.engine != nil {
+		running = run.engine
 	}
-	if len(m.localTools) > 0 && m.engine != nil {
+	if m.engine != nil {
+		toolSpecs = append(toolSpecs, m.engine.ToolDiscoveryActiveSpecs(sessionID)...)
 		for _, specName := range m.localTools {
 			if tool, ok := m.engine.Tools().Get(specName); ok {
 				toolSpecs = append(toolSpecs, tool.Spec())
@@ -42,11 +42,11 @@ func (m *Model) newInspectorConfig() *inspector.Config {
 	cfg := &inspector.Config{
 		ModelInfo:               m.inspectedModel(),
 		ToolSpecs:               toolSpecs,
+		Keepalive:               inspect.CacheKeepalive(m.store, running, sessionID),
 		ReasoningConfig:         m.effectiveReasoningConfig(),
 		HasCompactionBoundary:   m.compactionIdx > 0 || session.HasCompactionBoundary(m.sess),
 		CompactionBoundaryIndex: -1,
 		CompactionBoundarySeq:   -1,
-		CompactionCount:         0,
 	}
 	if m.compactionIdx > 0 {
 		cfg.CompactionBoundaryIndex = m.compactionIdx
@@ -56,15 +56,12 @@ func (m *Model) newInspectorConfig() *inspector.Config {
 		cfg.CompactionCount = m.sess.CompactionCount
 	}
 	if m.engine != nil {
-		sessionID := ""
-		if m.sess != nil {
-			sessionID = m.sess.ID
-		}
 		if diagnostics, ok := m.engine.ToolDiscoveryDiagnostics(sessionID); ok {
 			cfg.ToolDiscovery = &diagnostics
 		}
 	}
-	return cfg
+	m.inspectorMode = true
+	m.inspectorModel = inspector.NewWithConfig(m.messages, m.width, m.height, m.styles, m.store, cfg)
 }
 
 func (m *Model) cmdInspect() (tea.Model, tea.Cmd) {
@@ -74,8 +71,7 @@ func (m *Model) cmdInspect() (tea.Model, tea.Cmd) {
 		return m.showSystemMessage("No messages to inspect. Send a message first.")
 	}
 
-	m.inspectorMode = true
-	m.inspectorModel = inspector.NewWithConfig(m.messages, m.width, m.height, m.styles, m.store, m.newInspectorConfig())
+	m.openInspector()
 	return m, nil
 }
 

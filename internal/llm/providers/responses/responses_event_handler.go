@@ -771,23 +771,23 @@ func (h *responsesStreamEventHandler) handleResponseTerminal(ctx responsesEventC
 }
 
 func (h *responsesStreamEventHandler) recordUsage(usage *responsesUsage) {
-	if usage == nil {
-		return
+	if usage != nil {
+		normalized := usage.normalized()
+		h.lastUsage = &normalized
 	}
-	cached := usage.InputTokensDetails.CachedTokens
-	cacheWrite := usage.InputTokensDetails.CacheWriteTokens
-	uncached := usage.InputTokens - cached - cacheWrite
-	if uncached < 0 {
-		uncached = 0
-	}
-	h.lastUsage = &Usage{
-		InputTokens:            uncached,
-		OutputTokens:           usage.OutputTokens,
+}
+
+// normalized splits the prompt into uncached, cached and cache-write tokens.
+func (u responsesUsage) normalized() Usage {
+	cached, cacheWrite := u.InputTokensDetails.CachedTokens, u.InputTokensDetails.CacheWriteTokens
+	return Usage{
+		InputTokens:            max(0, u.InputTokens-cached-cacheWrite),
+		OutputTokens:           u.OutputTokens,
 		CachedInputTokens:      cached,
 		CacheWriteTokens:       cacheWrite,
-		ProviderRawInputTokens: usage.InputTokens,
-		ProviderTotalTokens:    usage.TotalTokens,
-		ReasoningTokens:        usage.OutputTokensDetails.ReasoningTokens,
+		ProviderRawInputTokens: u.InputTokens,
+		ProviderTotalTokens:    u.TotalTokens,
+		ReasoningTokens:        u.OutputTokensDetails.ReasoningTokens,
 	}
 }
 

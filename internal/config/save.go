@@ -1,12 +1,31 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 )
+
+// configBeforeSave reads the settings on disk that a fresh Config, as setup
+// builds one, must not erase.
+func configBeforeSave() (*Config, error) {
+	path, err := FindConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	file, err := readFileSettings(path)
+	if err != nil {
+		return nil, err
+	}
+	var existing Config
+	if err := decodeSettings(file.mergedSettings(), &existing, path); err != nil {
+		return nil, err
+	}
+	return &existing, nil
+}
 
 // Save writes the config to disk
 func Save(cfg *Config) error {
@@ -47,6 +66,8 @@ func Save(cfg *Config) error {
 		BaseURL                   string               `yaml:"base_url,omitempty"`
 		AppURL                    string               `yaml:"app_url,omitempty"`
 		AppTitle                  string               `yaml:"app_title,omitempty"`
+
+		PromptCacheKeepalive *PromptCacheKeepalive `yaml:"prompt_cache_keepalive,omitempty"`
 	}
 	type saveExec struct {
 		Suggestions int `yaml:"suggestions"`
@@ -66,6 +87,7 @@ func Save(cfg *Config) error {
 		MCP             *MCPConfig              `yaml:"mcp,omitempty"`
 		DefaultProvider string                  `yaml:"default_provider,omitempty"`
 		CredentialsDir  string                  `yaml:"credentials_dir,omitempty"`
+		CacheKeepalive  *PromptCacheKeepalive   `yaml:"prompt_cache_keepalive,omitempty"`
 		Exec            saveExec                `yaml:"exec"`
 		Image           *saveImage              `yaml:"image,omitempty"`
 		Providers       map[string]saveProvider `yaml:"providers,omitempty"`
@@ -91,6 +113,11 @@ func Save(cfg *Config) error {
 			return fmt.Errorf("preserve credentials_dir: %w", err)
 		}
 	}
+	existing, err := configBeforeSave()
+	if err != nil {
+		return fmt.Errorf("preserve existing settings: %w", err)
+	}
+	saved.CacheKeepalive = cmp.Or(cfg.PromptCacheKeepalive, existing.PromptCacheKeepalive)
 	policy := cfg.MCP
 	if len(policy.Servers) == 0 {
 		// Setup wizards save a fresh config. Missing policy is not permission
@@ -123,10 +150,11 @@ func Save(cfg *Config) error {
 			BaseURL:                   p.BaseURL,
 			AppURL:                    p.AppURL,
 			AppTitle:                  p.AppTitle,
+			PromptCacheKeepalive:      cmp.Or(p.PromptCacheKeepalive, existing.Providers[name].PromptCacheKeepalive),
 		}
 	}
 
-	allowedModels, err := providerAllowedModelsForSave(cfg)
+	allowedModels, err := providerAllowedModelsForSave(cfg, existing)
 	if err != nil {
 		return fmt.Errorf("preserve provider model policy: %w", err)
 	}

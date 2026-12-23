@@ -24,6 +24,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/ask` — implements the `term-llm ask` command: prompt input, model execution and persistence.
 - `internal/app/auth` — implements `term-llm auth` login, status and logout for OAuth providers.
 - `internal/app/chat` — runs the interactive `term-llm chat` TUI: orchestration, sessions, handover and reload.
+- `internal/app/configedit` — checks config set edits that could lose settings or change unrelated ones.
 - `internal/app/extensions` — implements `term-llm extensions`: installing, updating, rolling back, removing and listing web extensions.
 - `internal/app/image` — implements image operation validation and request preparation.
 - `internal/app/mcpauth` — implements the MCP OAuth login, status, and logout commands.
@@ -184,6 +185,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/live` — implements bidirectional voice ("live") sessions: the protocol client for the voice model, and a controller that turns the voice model's delegation requests into ordinary agent turns.
 - `internal/live/classify` — classifies live voice delegations and gates the resulting intent.
 - `internal/llm` — owns model metadata, config-backed limits and policies, provider selection, retry and cross-family wiring.
+- `internal/llm/cachewarm` — keeps a prompt cached while the agent waits for its own tools.
 - `internal/llm/core` — holds provider-neutral LLM contracts, messages, streams and shared helpers.
 - `internal/llm/core/stream` — provides import-cycle-free event stream, SSE decoding, and typed stream error helpers shared by provider implementations.
 - `internal/llm/debug` — provides the scripted debug provider, structured logs and diagnostics sinks.
@@ -206,6 +208,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/llm/providers/transcription` — implements the Whisper-compatible multipart HTTP transcription transport (OpenAI, Venice, ElevenLabs dialects).
 - `internal/llm/providerusage` — fetches and formats provider usage limits, credits and windows.
 - `internal/llm/schema` — models JSON schema and lowers it into provider-specific tool schemas.
+- `internal/llm/usagelog` — writes the token usage of model requests to term-llm's daily usage log.
 - `internal/mcp` — manages Model Context Protocol servers, config and tool registration.
 - `internal/mcp/oauth` — runs MCP OAuth login flows and persists per-server tokens.
 - `internal/mcphttp` — provides an HTTP-based MCP server for tool execution.

@@ -63,6 +63,13 @@ export interface InspectRuntime {
   tools?: Array<{ block_id: string; name: string; description?: string; schema_bytes?: number }>;
 }
 
+/** One line of statistics, worded by the server except for its time. */
+export interface StatRow {
+  label: string;
+  value?: string;
+  time?: string;
+}
+
 export interface SessionInspect {
   schema_version: 1;
   session_id: string;
@@ -79,6 +86,7 @@ export interface SessionInspect {
     compaction_seq?: number;
     compaction_count?: number;
     runtime: InspectRuntime;
+    cache_keepalive?: StatRow[]; // absent on older servers
   };
   blocks: InspectBlock[];
 }

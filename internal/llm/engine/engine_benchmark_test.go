@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/llm/usagelog"
 	"io"
 	"testing"
 )
@@ -95,7 +96,7 @@ func BenchmarkLoggingStreamTextDeltas(b *testing.B) {
 	b.SetBytes(textEvents)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		stream := &loggingStream{inner: &benchmarkEventStream{events: events}}
+		stream := usagelog.Wrap(&benchmarkEventStream{events: events}, "benchmark", "model")
 		for {
 			_, err := stream.Recv()
 			if err == io.EOF {

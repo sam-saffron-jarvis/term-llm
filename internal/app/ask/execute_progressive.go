@@ -13,6 +13,7 @@ import (
 	runtimeprogressive "github.com/term-llm/term-llm/internal/app/runtime/progressive"
 	"github.com/term-llm/term-llm/internal/config"
 	jobcore "github.com/term-llm/term-llm/internal/jobs"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
@@ -29,6 +30,7 @@ type askProgressiveExecution struct {
 	toolMgr         *tools.ToolManager
 	store           session.Store
 	session         *session.Session
+	engine          *engine.Engine
 	runner          run.Runner
 	request         run.Request
 	options         runtimeprogressive.AskOptions
@@ -88,7 +90,7 @@ func (e *askProgressiveExecution) run() (askExecutionResult, error) {
 	}
 	var program *tea.Program
 	if e.useRichRenderer && e.toolMgr != nil {
-		_, program = NewRendererProgram(e.cfg, e.toolMgr, e.store, e.session, events)
+		_, program = NewRendererProgram(e.cfg, e.toolMgr, e.engine, e.store, e.session, events)
 	}
 	render := e.renderFn
 	if render == nil {
@@ -96,7 +98,7 @@ func (e *askProgressiveExecution) run() (askExecutionResult, error) {
 			if program != nil {
 				return RunStreamProgram(ctx, program)
 			}
-			return StreamWithRenderer(ctx, e.cfg, events, e.store, e.session)
+			return StreamWithRenderer(ctx, e.cfg, events, e.engine, e.store, e.session)
 		}
 	}
 	var progressive askProgressiveRunResult

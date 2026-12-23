@@ -190,7 +190,7 @@ Set `TERM_LLM_AT_MENTIONS=0` to disable `@` autocomplete and submit-time textual
 | `/ultrafast` | Toggle the Ultrafast service tier when the current ChatGPT model advertises it |
 | `/mcp` | Manage MCP servers |
 | `/goal` | Set, edit, pause, resume, clear, or show the persistent session goal |
-| `/cache [auto\|5m\|1h]` | Show or set how long [Claude's prompt cache](/reference/providers-and-models/#prompt-cache-lifetime) lasts in this chat |
+| `/cache [auto\|5m\|1h\|stats]` | Set [Claude's prompt cache lifetime](/reference/providers-and-models/#prompt-cache-lifetime), or show [keepalive](/reference/providers-and-models/#prompt-cache-keepalive) costs |
 | `/side <question>` | Ask a private question about the current conversation; the web overlay also offers explicit side actions |
 | `/commit [intent]` | Review, stage, draft, and create a Git commit in the active checkout |
 | `/share [new] [raw] [noimages] [notools] [public\|unlisted\|private]` | Share the complete session through the configured provider; `raw` explicitly opts into privacy-sensitive raw reasoning, `noimages` omits images, and `notools` omits tool calls and output |
@@ -198,7 +198,7 @@ Set `TERM_LLM_AT_MENTIONS=0` to disable `@` autocomplete and submit-time textual
 
 When web search is enabled, the chat status line shows `web`; when fast service tier is enabled, it shows `fast`.
 
-In the web UI, typing `/` opens an alphabetized command menu. `/compact` manually compresses the active conversation context without adding a user message; `/cache` shows or sets how long [Claude's prompt cache](/reference/providers-and-models/#prompt-cache-lifetime) lasts; `/commit` opens the native Git workflow; `/goal`, `/mcp`, and `/model` open their existing controls; `/new` starts a fresh conversation; and `/side` opens a side question.
+In the web UI, typing `/` opens an alphabetized command menu. `/compact` manually compresses the active conversation context without adding a user message; `/cache` shows or sets [Claude's prompt cache lifetime](/reference/providers-and-models/#prompt-cache-lifetime); `/commit` opens the native Git workflow; `/goal`, `/mcp`, and `/model` open their existing controls; `/new` starts a fresh conversation; and `/side` opens a side question.
 
 The web header shows the conversation's approximate context use next to the model chip: a ring and the share of the model's window, for example `22% · 160k`. Phones drop the window size, and the narrowest screens show only the ring. The meter turns amber from 70% and red at the auto-compaction point (or at 90% where term-llm does not compact). Clicking it shows the token counts, where term-llm compacts automatically, **Compact now**, and **Session stats**. The auto-compaction point appears only when term-llm compacts the conversation itself; providers that manage their own context, such as the CLI-backed ones, compact on their own schedule.
 
@@ -380,7 +380,7 @@ Event types, in typical order:
 | `text.delta` | `text`, one chunk of streamed response |
 | `tool.started` | `call_id`, `name`, `info`, `args` (raw JSON or `null`) |
 | `tool.completed` | `call_id`, `name`, `info`, `success` |
-| `usage` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
+| `usage`, `cache_keepalive` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
 | `phase` | `phase` |
 | `retry` | `attempt`, `max`, `wait_seconds` |
 | `image` | `path` |

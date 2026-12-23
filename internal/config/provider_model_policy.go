@@ -54,19 +54,7 @@ func validateProviderModelReasoning(cfg *Config) error {
 // providerAllowedModelsForSave preserves existing operator policy when setup
 // saves a fresh Config for a retained provider. Removed providers stay removed.
 // An explicit non-nil empty slice deliberately clears the restriction.
-func providerAllowedModelsForSave(cfg *Config) (map[string][]string, error) {
-	path, err := FindConfigFile()
-	if err != nil {
-		return nil, err
-	}
-	file, err := readFileSettings(path)
-	if err != nil {
-		return nil, err
-	}
-	var existing Config
-	if err := decodeSettings(file.mergedSettings(), &existing, path); err != nil {
-		return nil, err
-	}
+func providerAllowedModelsForSave(cfg, existing *Config) (map[string][]string, error) {
 	allowed := make(map[string][]string)
 	for name, pc := range existing.Providers {
 		if _, retained := cfg.Providers[name]; retained && len(pc.AllowedModels) > 0 {

@@ -842,10 +842,13 @@ function ConversationComposer() {
       const mode = (cacheCommand[1] || '').trim().toLowerCase();
       if (!commandAllowed('/cache')) {
         store.toast('/cache is unavailable on this linked device.', 'error');
-      } else if (mode && !/^(?:auto|5m|1h)$/.test(mode)) {
-        store.toast('Usage: /cache [auto|5m|1h]', 'error');
+      } else if (mode && !/^(?:auto|5m|1h|stats)$/.test(mode)) {
+        store.toast('Usage: /cache [auto|5m|1h|stats]', 'error');
       } else if (!session || store.draftActive.value) {
-        store.toast('Start the conversation before changing its cache lifetime.', 'error');
+        store.toast('Start the conversation before using /cache.', 'error');
+      } else if (mode === 'stats') {
+        store.prompt.value = '';
+        store.modal.value = 'inspect-cache';
       } else {
         store.prompt.value = '';
         void store.endpoints.promptCache(session.id, mode).then(

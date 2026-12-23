@@ -783,3 +783,25 @@ func TestStreamJSONAudioUsesMediaEvent(t *testing.T) {
 		t.Fatalf("events=%s", out)
 	}
 }
+
+func TestStreamJSONReportsCacheWarmingApartFromUsage(t *testing.T) {
+	out := captureStreamJSONOutput(t, []ui.StreamEvent{
+		ui.CacheKeepaliveEvent("warm-model", core.Usage{InputTokens: 10, OutputTokens: 16, CachedInputTokens: 9000, CacheWriteTokens: 5}),
+		ui.DoneEvent(0),
+	}, defaultTestSessionInfo())
+	warmed := 0
+	for _, event := range parseJSONL(t, out) {
+		switch event["type"] {
+		case "usage":
+			t.Errorf("reported as a call: %v", event)
+		case "cache_keepalive":
+			warmed++
+			if event["input_tokens"] != 10.0 || event["output_tokens"] != 16.0 || event["cached_input_tokens"] != 9000.0 || event["cache_write_tokens"] != 5.0 {
+				t.Errorf("event = %v", event)
+			}
+		}
+	}
+	if warmed != 1 {
+		t.Errorf("%d cache_keepalive events", warmed)
+	}
+}

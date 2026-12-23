@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/term-llm/term-llm/internal/llm/usagelog"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/restart"
 )
@@ -157,7 +158,7 @@ func (e *Engine) Stream(ctx context.Context, req core.Request) (_ core.Stream, s
 	stream := newSessionWorkStream(ctx, done, func(ctx context.Context, send corestream.Sender) error {
 		return e.runSimpleScratchpad(ctx, req, send)
 	})
-	stream = wrapLoggingStream(stream, e.provider.Name(), req.Model)
+	stream = usagelog.Wrap(stream, e.provider.Name(), req.Model)
 	stream = e.wrapDebugLoggingStream(stream)
 	stream = &fileTrackingRunStream{inner: stream, start: func() {
 		e.recordFileTrackingRunStart(ctx, req.SessionID, runID)
@@ -189,7 +190,7 @@ func (e *Engine) startLoopStream(ctx context.Context, req core.Request, provider
 		}
 		return e.runLoop(ctx, req, send)
 	})
-	stream = wrapLoggingStream(stream, e.provider.Name(), req.Model)
+	stream = usagelog.Wrap(stream, e.provider.Name(), req.Model)
 	stream = e.wrapDebugLoggingStream(stream)
 
 	// Wrap with per-turn cleanup for providers that materialize temporary

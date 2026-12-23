@@ -96,6 +96,11 @@ func (s *serveServer) loadInspectDocument(w http.ResponseWriter, r *http.Request
 		}
 	}
 	opts := inspect.Options{SessionID: sessionID, TranscriptRev: rev, Scope: scope, Session: meta, Runtime: inspectRuntimeSnapshot(rt, sessionID)}
+	var engine *engine.Engine
+	if rt != nil {
+		engine = rt.engine
+	}
+	opts.CacheKeepalive = inspect.CacheKeepalive(s.store, engine, sessionID)
 	opts.ChildSessionIDs = func(name, content string) []string {
 		if name == tools.SpawnAgentToolName {
 			if id := s.validatedSpawnChildID(sessionID, inspect.ExtractSessionIDFromSpawnAgentResult(content)); id != "" {

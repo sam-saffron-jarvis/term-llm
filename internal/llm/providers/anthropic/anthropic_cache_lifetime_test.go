@@ -42,7 +42,7 @@ func TestCacheLifetimeOnTheWire(t *testing.T) {
 	}
 
 	calls := 0
-	ctx := core.WithPromptCacheLifetime(t.Context(), "chat", func(context.Context) bool { calls++; return true })
+	ctx := core.WithPromptCacheLifetime(t.Context(), "chat", func(context.Context) bool { calls++; return true }, nil)
 	send := func(ctx context.Context, sessionID string) core.Usage {
 		t.Helper()
 		stream, err := provider.Stream(ctx, core.Request{

@@ -5,6 +5,7 @@ import { AppStore } from '../stores/app-store';
 import { testConfig, testSession } from '../stores/store-test-fixtures';
 import type { InspectBlock, SessionInspect, SessionInspectBodies } from '../domain/inspect';
 import * as clipboard from '../platform/clipboard';
+import type { Modal } from '../stores/store-types';
 import { InspectModal } from './InspectModal';
 
 const block = (
@@ -67,13 +68,13 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.dispose();
 });
 
-function fixture(data = snapshot()) {
+function fixture(data = snapshot(), modal: Modal = 'inspect') {
   const store = new AppStore(testConfig);
   stores.push(store);
   store.sessions.value = [testSession(), testSession({ id: 's2' })];
   store.activeSessionId.value = 's1';
   store.draftActive.value = false;
-  store.modal.value = 'inspect';
+  store.modal.value = modal;
   store.endpoints.sessionInspect = vi.fn(async (id) => ({ ...data, session_id: id }));
   store.endpoints.sessionInspectBodies = vi.fn(async (_id: string, ids: string[]) => ({
     transcript_rev: 42,
@@ -81,7 +82,7 @@ function fixture(data = snapshot()) {
     missing: [],
     deferred: [],
   }));
-  const Surface = () => (store.modal.value === 'inspect' ? <InspectModal /> : null);
+  const Surface = () => (store.modal.value.startsWith('inspect') ? <InspectModal /> : null);
   const view = render(
     <StoreContext.Provider value={store}>
       <Surface />
@@ -93,6 +94,36 @@ const expand = (id: string) =>
   fireEvent.click(screen.getByRole('button', { name: new RegExp(id.replaceAll('.', '\\.')) }));
 
 describe('web inspect', () => {
+  it('shows the prompt cache keepalive and focuses it for /cache stats', async () => {
+    const data = snapshot();
+    const due = new Date(Date.now() + 130_400);
+    data.header.cache_keepalive = [
+      { label: 'Now', value: 'Waiting for tools' },
+      { label: 'Next request', time: due.toISOString() },
+      { label: 'Spent', value: 'about $0.096' },
+    ];
+    const { unmount } = fixture(data, 'inspect-cache');
+    const section = await screen.findByRole('region', { name: 'Prompt cache keepalive' });
+    expect(section).toHaveTextContent('Waiting for tools');
+    expect(section).toHaveTextContent(/in 2m\d+s/);
+    expect(section).toHaveTextContent('about $0.096');
+    await waitFor(() => expect(section).toHaveFocus());
+    unmount();
+
+    fixture(data);
+    const plain = await screen.findByRole('region', { name: 'Prompt cache keepalive' });
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(plain).not.toHaveFocus();
+  });
+
+  it('leaves the keepalive out if the server does not report it', async () => {
+    fixture(snapshot(), 'inspect-cache');
+    expect(await screen.findByRole('region', { name: 'Current runtime' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Prompt cache keepalive' })).toBeNull();
+  });
+
   it('shows initial and current models prominently before the controls', async () => {
     const data = snapshot();
     data.header.initial_model = {

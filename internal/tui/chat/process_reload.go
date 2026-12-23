@@ -217,7 +217,7 @@ func (m *Model) resumeAfterReload() (tea.Model, tea.Cmd) {
 	// assistant/tool prefix authoritative, as with a partial run reattachment.
 	m.mainRunViewComplete = false
 	m.mainRunID = ""
-	m.mainRunLastSeq = 0
+	m.mainRunLastSeq, m.mainRunSeededSeq = 0, 0
 	m.mainRunSubscription++
 	m.mainRunReplay = nil
 	m.mainRunLive = nil

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"sort"
@@ -121,6 +122,8 @@ type Engine struct {
 	// indirectVision routes user image parts through textual path references so
 	// text-only models can call view_image instead of receiving image bytes.
 	indirectVision atomic.Bool
+	cacheKeepalive func(providerKey string) cachewarm.Settings // guarded by callbackMu
+	keepalives     cachewarm.Tracker
 
 	// allowedTools filters which tools can be executed. A nil map means no
 	// filter; a non-nil empty map is an explicit filter allowing no tools.
@@ -403,6 +406,27 @@ func (e *Engine) IndirectVision() bool {
 		return false
 	}
 	return e.indirectVision.Load()
+}
+
+// SetCacheKeepalive lets prompts stay cached while tools run, with the settings
+// for the provider's config key. Without a policy no such request is made.
+func (e *Engine) SetCacheKeepalive(policy func(providerKey string) cachewarm.Settings) {
+	e.callbackMu.Lock()
+	defer e.callbackMu.Unlock()
+	e.cacheKeepalive = policy
+}
+
+// CacheKeepalive returns the current policy, for example when replacing an engine.
+func (e *Engine) CacheKeepalive() func(providerKey string) cachewarm.Settings {
+	e.callbackMu.RLock()
+	defer e.callbackMu.RUnlock()
+	return e.cacheKeepalive
+}
+
+// CurrentKeepalive returns the keepalive of the tools the session waits for now,
+// or nil. It is safe to call during a run.
+func (e *Engine) CurrentKeepalive(sessionID string) *cachewarm.Batch {
+	return e.keepalives.Current(sessionID)
 }
 
 // RegisterTool adds a tool to the engine's registry. It reports a provenance

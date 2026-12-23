@@ -167,12 +167,13 @@ func (p *OpenAIProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	return models, nil
 }
 
+func (p *OpenAIProvider) supportsAstraMedia() bool {
+	return p.endpoint.BaseURL == openaiapi.DefaultBaseURL || p.delegatesOpenAI()
+}
+
 // A delegated API root is not evidence of OpenAI support by itself. Check
 // the actual Responses operation: a more specific binding can shadow its root.
-func (p *OpenAIProvider) supportsAstraMedia() bool {
-	if p.endpoint.BaseURL == openaiapi.DefaultBaseURL {
-		return true
-	}
+func (p *OpenAIProvider) delegatesOpenAI() bool {
 	b, ok := proxyclient.Lookup(p.endpoint.URL("responses"))
 	return ok && b.InferenceProfile == "openai" && proxyclient.SameRoot(p.endpoint.BaseURL, b.Root) && b.SamePrincipal(proxyclient.Binding{Token: p.apiKey})
 }
@@ -187,6 +188,7 @@ func (p *OpenAIProvider) Stream(ctx context.Context, req Request) (Stream, error
 			HTTPClient:         defaultHTTPClient,
 			UseWebSocket:       p.useWebSocket,
 			DisableServerState: p.disableServerState,
+			PromptWarm:         p.promptWarmPolicy,
 		}
 		if err := p.responsesClient.SetPlatformHeaders(p.endpoint.Headers); err != nil {
 			p.responsesClient = nil

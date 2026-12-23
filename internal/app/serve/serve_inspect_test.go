@@ -230,6 +230,36 @@ func TestServeInspectWarmAndBusyRuntime(t *testing.T) {
 	}
 }
 
+// The keepalive matters most during a run, and later without its runtime.
+func TestServeInspectCacheKeepalive(t *testing.T) {
+	srv, store, sess := newTranscriptHandlerServer(t)
+	path := "/v1/sessions/" + sess.ID + "/inspect"
+	record := `{"session_id":"` + sess.ID + `","requests":2,"spent_usd":0.05,"last":{"started":"2026-12-23T10:00:00Z","model":"claude-opus-5-6","requests":2,"max_requests":6,"spent_usd":0.05,"stopped":"limit"}}`
+	if err := session.EngineRecords(store).SaveSessionRecord(t.Context(), sess.ID, "prompt_cache_keepalive", []byte(record)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string) {
+		t.Helper()
+		rr := inspectRequest(srv, "GET", path)
+		if rows := decodeInspect(t, rr).Header.CacheKeepalive; len(rows) < 2 || rows[0].Label != "Now" || !strings.HasPrefix(rows[1].Value, "2 of at most 6 requests") || rows[1].Time == nil {
+			t.Errorf("%s: rows = %+v", name, rows)
+		}
+		if again := inspectRequest(srv, "GET", path); again.Header().Get("ETag") != rr.Header().Get("ETag") {
+			t.Errorf("%s: the ETag is unstable", name)
+		}
+	}
+	srv.sessionMgr = &serveSessionManager{sessions: map[string]*serveRuntime{}}
+	check("not loaded")
+	if len(srv.sessionMgr.sessions) != 0 {
+		t.Error("looking created a runtime")
+	}
+	rt := &serveRuntime{engine: engine.NewEngine(nil, nil)}
+	srv.sessionMgr.sessions[sess.ID] = rt
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	check("busy")
+}
+
 func TestServeInspectRuntimeHistoryFallback(t *testing.T) {
 	meta := &session.Session{ID: "runtime-only", Provider: "mock", Model: "test"}
 	rt := &serveRuntime{sessionMeta: meta, history: []core.Message{core.UserText("runtime question")}}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/term-llm/term-llm/internal/app/configedit"
 	"github.com/term-llm/term-llm/internal/config"
 	"gopkg.in/yaml.v3"
 )
@@ -82,6 +83,9 @@ func configSet(cmd *cobra.Command, args []string) error {
 	keyParts, err := normalizeMCPConfigEdit(&root, strings.Split(key, "."))
 	if err != nil {
 		return err
+	}
+	if keyParts, err = configedit.Prepare(&root, keyParts, value); err != nil {
+		return fmt.Errorf("set %s: %w", key, err)
 	}
 	if err := setYAMLValue(&root, keyParts, value); err != nil {
 		return fmt.Errorf("failed to set value: %w", err)

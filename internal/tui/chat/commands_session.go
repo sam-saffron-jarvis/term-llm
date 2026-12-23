@@ -299,6 +299,11 @@ func resumeShortenModel(model string) string {
 
 func (m *Model) cmdCache(value string) (tea.Model, tea.Cmd) {
 	m.setTextareaValue("")
+	if strings.EqualFold(strings.TrimSpace(value), "stats") {
+		m.openInspector()
+		m.inspectorModel.ShowCacheKeepalive()
+		return m, nil
+	}
 	supported := m.provider != nil && m.provider.Capabilities().ExtendedPromptCache
 	status, err := promptcache.Command(m.rootContext(), m.store, m.sess.ID, m.config.PromptCacheMode(), supported, value, m.sess.LastTotalTokens)
 	if err != nil {

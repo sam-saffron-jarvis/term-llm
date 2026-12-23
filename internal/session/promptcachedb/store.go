@@ -120,6 +120,18 @@ func (s *Store) RecordRequest(ctx context.Context, sessionID string, now time.Ti
 	return state, nil
 }
 
+// RecordUse notes that the cache was read at the given time by a request that
+// isn't part of the chat. It never counts as a pause.
+func (s *Store) RecordUse(ctx context.Context, sessionID string, at time.Time) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE session_prompt_cache SET last_request_ms = ?1 WHERE session_id = ?2 AND last_request_ms < ?1`, at.UnixMilli(), sessionID); err != nil {
+		return fmt.Errorf("record prompt cache use: %w", err)
+	}
+	return nil
+}
+
 type execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }

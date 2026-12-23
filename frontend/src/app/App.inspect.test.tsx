@@ -54,6 +54,17 @@ it.each([
   },
 );
 
+it('closes the keepalive statistics with primary+O', async () => {
+  setup();
+  act(() => {
+    store.modal.value = 'inspect-cache';
+  });
+  expect(await screen.findByRole('dialog', { name: 'Inspect' })).toBeVisible();
+  const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  fireEvent.keyDown(window, { key: 'o', ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+  expect(store.modal.value).toBe('');
+});
+
 it('leaves primary+O to the shared shell', () => {
   setup();
   const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);

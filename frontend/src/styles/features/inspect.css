@@ -85,6 +85,32 @@
   padding-block: 0.5rem;
 }
 
+.inspect-keepalive:focus {
+  outline: none;
+}
+
+.inspect-stats {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.inspect-stats > div {
+  display: grid;
+  grid-template-columns: minmax(0, min(36%, 14rem)) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.inspect-stats dt {
+  color: var(--text-muted);
+}
+
+.inspect-stats dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .inspect-block {
   min-width: 0;
   border: 1px solid var(--border);

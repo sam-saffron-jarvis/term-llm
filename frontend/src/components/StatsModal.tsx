@@ -73,14 +73,7 @@ function Counters({ metrics, tokensOnly }: { metrics: SessionMetrics; tokensOnly
   );
 }
 
-const KIND_LABELS: Record<string, string> = {
-  main: 'session',
-  guardian: 'guardian',
-  compaction: 'compaction',
-  side_question: 'side question',
-  handover: 'handover',
-  subagent: 'delegated',
-};
+const KIND_LABELS: Record<string, string> = { main: 'session', subagent: 'delegated' };
 
 // Sections with nothing recorded are omitted rather than rendered as a wall of
 // zeros. The server already does this; this guards the legacy fallback below.
@@ -96,7 +89,7 @@ const hasCounters = (metrics?: SessionMetrics) =>
   ].some((value) => (value ?? 0) > 0);
 
 const kindSummary = (kinds?: string[]) =>
-  kinds?.length ? kinds.map((kind) => KIND_LABELS[kind] ?? kind).join(', ') : '';
+  kinds?.length ? kinds.map((kind) => KIND_LABELS[kind] ?? kind.replace('_', ' ')).join(', ') : '';
 
 // Child sessions keep their own counters. They are reported separately from the
 // parent's per-model rows so delegated work is never counted twice.

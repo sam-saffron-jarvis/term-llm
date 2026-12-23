@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 )
@@ -27,5 +28,17 @@ func TestReplaceEnginePreservesStallGuard(t *testing.T) {
 	got := m.engine.StallGuard()
 	if got.Gate != gate || got.Policy == nil || got.Policy(provider.Name(), "model").MaxNudges != 2 {
 		t.Fatal("replacement lost the gate or the policy for the new provider")
+	}
+}
+
+func TestReplaceEngineKeepsCacheKeepalive(t *testing.T) {
+	old := engine.NewEngine(mockprovider.NewMockProvider("old"), nil)
+	old.SetCacheKeepalive(func(provider string) cachewarm.Settings {
+		return cachewarm.Settings{MaxRequests: len(provider)}
+	})
+	m := &Model{engine: old}
+	m.replaceEngine(engine.NewEngine(mockprovider.NewMockProvider("newer"), nil))
+	if policy := m.engine.CacheKeepalive(); policy == nil || policy("newer").MaxRequests != 5 {
+		t.Error("the replacement engine lost the settings for its provider")
 	}
 }

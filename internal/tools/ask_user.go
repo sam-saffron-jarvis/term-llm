@@ -316,6 +316,7 @@ func (t *AskUserTool) Execute(ctx context.Context, args json.RawMessage) (core.T
 	var answers []AskUserAnswer
 	var err error
 
+	defer core.BeginHumanWait(ctx)()
 	switch {
 	case ctxHandler != nil:
 		answers, err = ctxHandler(ctx, a.Questions)

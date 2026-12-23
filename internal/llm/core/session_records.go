@@ -30,8 +30,14 @@ const sessionRecordTimeout = 5 * time.Second
 
 // Load decodes a record into value and reports whether there was one.
 func (r SessionRecords) Load(sessionID, name string, value any) bool {
+	found, err := r.Read(sessionID, name, value)
+	return found && err == nil
+}
+
+// Read is Load for records that must not be replaced after a failure.
+func (r SessionRecords) Read(sessionID, name string, value any) (found bool, err error) {
 	if r.Store == nil || strings.TrimSpace(sessionID) == "" {
-		return false
+		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sessionRecordTimeout)
 	defer cancel()
@@ -42,7 +48,7 @@ func (r SessionRecords) Load(sessionID, name string, value any) bool {
 	if err != nil {
 		runtimeoutput.Debug("load session record failed", "session_id", sessionID, "record", name, "error", err)
 	}
-	return err == nil && len(record) > 0
+	return len(record) > 0, err
 }
 
 // Save replaces a record.

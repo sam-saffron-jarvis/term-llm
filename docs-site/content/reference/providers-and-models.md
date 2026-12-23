@@ -1064,29 +1064,43 @@ The direct Anthropic adapter takes model IDs, context and output limits, effort 
 
 `-thinking` uses adaptive thinking when the catalog reports it, which covers Claude 4.6 and newer; Claude 4.5 and older use a token budget. Effort suffixes (`-low`, `-medium`, `-high`, `-xhigh`, `-max`) are accepted only where the catalog lists them. For example, Sonnet 4.6 and Opus 4.6 have no `-xhigh`, Opus 4.5 stops at `-high`, and Haiku 4.5 and Sonnet 4.5 have none.
 
-On Claude models that tie thinking to the conversation (Opus, Sonnet and Haiku 5.5 and newer, Fable 5.1 and newer), changing tools mid-conversation keeps earlier thinking and the prompt cache: term-llm leaves the original tool list in place and sends additions and removals as messages. Reasoning effort works the same way, so switching level doesn't rewrite the cache. A level changed while Claude is working through tool calls applies from your next message. All of this applies to Anthropic's own API, not Bedrock or custom gateways, where a tool change drops earlier thinking and an effort change rewrites the cache.
+On Claude models that tie thinking to the conversation (Opus, Sonnet and Haiku 5.5+, Fable 5.1+), changing tools or reasoning effort mid-conversation keeps earlier thinking and the prompt cache. Mid-tool effort changes apply from your next message. On Bedrock or custom gateways, tool changes drop earlier thinking and effort changes rewrite the cache.
 
 If Claude's safety system refuses a request, term-llm reports an error with the category and reason the API gives.
 
 #### Prompt cache lifetime
 
-Claude's prompt cache lasts 5 minutes by default. `/cache` shows or changes that for one terminal or web chat:
+Claude's prompt cache lasts 5 minutes by default. In terminal and web chats, `/cache` shows it; `/cache 5m` or `/cache 1h` pins it. `/cache auto`, the default, uses 1h after pauses over 5 minutes.
 
-| Setting | Behavior |
-|---|---|
-| `/cache auto` | Start at 5 minutes, then use 1 hour after the first pause longer than 5 minutes. This is the default. |
-| `/cache 5m` | Always 5 minutes. |
-| `/cache 1h` | Always 1 hour. Useful when you expect to come back to a chat later. |
+1h cache writes cost 2x input price, not 1.25x; reads cost the same. Switching a warm cache to 1h rewrites it (`/cache` estimates the tokens); switching back doesn't.
 
-Writing to a 1-hour cache costs 2x the normal input price, compared with 1.25x for 5 minutes. Reading from either costs the same. Switching to 1 hour while the cache is still warm rewrites the whole conversation at the higher price; `/cache` tells you roughly how many tokens that is. Switching back to 5 minutes rewrites nothing.
-
-The setting is saved with the chat, copied to its forks, and applies from the next request. To change the default for chats that haven't set their own:
+Chats and forks keep the setting, applied from the next request. To set the default:
 
 ```yaml
 prompt_cache: 1h # auto, 5m, or 1h
 ```
 
-This applies only to Claude on Anthropic's own API, not Bedrock, custom gateways or `claude-bin`. Subagents, `ask`, jobs, Telegram and background helpers always use 5 minutes. Linked devices can't change it. term-llm never sends requests just to keep a cache alive.
+Requires Anthropic's own API, not Bedrock, custom gateways or `claude-bin`. Subagents, `ask`, jobs, Telegram and helpers always use 5m. Linked devices can't change it.
+
+#### Prompt cache keepalive
+
+While tools run, term-llm repeats Claude prompts to keep the 5-minute cache alive. The OpenAI API and ChatGPT are opt-in:
+
+```yaml
+prompt_cache_keepalive: true # everywhere
+providers:
+  chatgpt:
+    prompt_cache_keepalive: {interval: 20m, max_requests: 6}
+```
+
+Booleans set `enabled`; unset provider fields inherit global ones.
+
+- `interval` after the last request: 30s–24h, default 27m for GPT-5.6+, otherwise 4m30s. Claude's maximum: 4m45s; longer global intervals skip it. OpenAI/ChatGPT caches may expire sooner.
+- `max_requests` per tool wait: 1–24, default 6 (Claude) or 3. Stops after misses or errors, and before break-even if prices are known.
+
+Repeats never run tools. ChatGPT, proxied and older OpenAI models discard up to 16 tokens. `/cache stats` opens Inspect's estimates.
+
+An active `wait_agent` counts whatever its sub-agent does. Skipped: questions, approvals, responses outlasting the interval, prompts under 2,048 tokens, custom gateways, ChatGPT's native tool discovery, and Claude turns with web search, thinking budgets or forced tools.
 
 ### AWS Bedrock
 

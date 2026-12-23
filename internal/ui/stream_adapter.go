@@ -312,6 +312,14 @@ func (a *StreamAdapter) ProcessStream(ctx context.Context, stream core.Stream) {
 				}
 			}
 
+		case core.EventCacheKeepalive:
+			if event.Use != nil {
+				a.updateStats(func(stats *SessionStats) { stats.AddCacheKeepaliveUsageForModel(event.Model, *event.Use) })
+				if !emit(CacheKeepaliveEvent(event.Model, *event.Use)) {
+					return
+				}
+			}
+
 		case core.EventPhase:
 			if event.Text != "" {
 				if !emit(PhaseEvent(event.Text)) {

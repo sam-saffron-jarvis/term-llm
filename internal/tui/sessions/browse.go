@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/term-llm/term-llm/internal/inspect"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tui/inspector"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -514,7 +515,7 @@ func (m *Model) openInspector(sessionID string) (tea.Model, tea.Cmd) {
 	}
 
 	m.inspecting = true
-	m.inspector = inspector.NewWithStore(messages, m.width, m.height, m.styles, m.store)
+	m.inspector = inspector.NewWithConfig(messages, m.width, m.height, m.styles, m.store, &inspector.Config{Keepalive: inspect.CacheKeepalive(m.store, nil, sessionID)})
 	return m, nil
 }
 

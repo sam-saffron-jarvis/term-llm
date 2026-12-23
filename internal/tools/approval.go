@@ -1305,7 +1305,9 @@ func (m *ApprovalManager) CheckPathApprovalWithContext(ctx context.Context, tool
 		ToolInfo:    toolInfo,
 	}
 
+	answered := core.BeginHumanWait(ctx)
 	outcome, _ = promptFunc(req)
+	answered()
 
 	if outcome == ProceedAlways || outcome == ProceedAlwaysAndSave {
 		m.dirCache.Set(absDir, outcome, isWrite)

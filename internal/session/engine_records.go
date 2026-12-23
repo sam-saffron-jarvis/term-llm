@@ -31,3 +31,11 @@ func (r engineRecords) LoadSessionRecord(ctx context.Context, sessionID, name st
 func (r engineRecords) SaveSessionRecord(ctx context.Context, sessionID, name string, record []byte) error {
 	return r.store.SaveProviderState(ctx, sessionID, compactiondb.EngineRecordPrefix+name, record)
 }
+
+// RecordPromptWarm adds the spend to the session without counting a turn.
+func (r engineRecords) RecordPromptWarm(ctx context.Context, sessionID, model string, u core.Usage) error {
+	if err := r.store.UpdateMetrics(ctx, sessionID, 0, 0, u.InputTokens, u.OutputTokens, u.CachedInputTokens, u.CacheWriteTokens); err != nil {
+		return err
+	}
+	return r.store.RecordModelUsage(ctx, sessionID, NewModelUsage(model, ModelUsageCacheKeepalive, u, 0, 0))
+}

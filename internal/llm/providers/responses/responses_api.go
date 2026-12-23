@@ -69,6 +69,9 @@ type ResponsesClient struct {
 	// If it returns nil (success), the request is retried with fresh credentials.
 	// If it returns an error, that error is returned to the caller.
 	OnAuthRetry func(ctx context.Context) error
+	// PromptWarm, if set, lets the host keep a model's prompt cache alive.
+	// Clones for other conversations don't inherit it.
+	PromptWarm func(model string) PromptWarmPolicy
 
 	responseStateMu         sync.Mutex
 	responseStateGeneration uint64
@@ -315,6 +318,8 @@ type ResponsesMultiAgent struct {
 type ResponsesPromptCacheOptions struct {
 	Mode string `json:"mode,omitempty"`
 	TTL  string `json:"ttl,omitempty"`
+	// Prewarm caches the prompt without generating output (GPT-5.6 and later).
+	Prewarm bool `json:"prewarm,omitempty"`
 }
 
 // responsesAPIResponse is the response structure from the API

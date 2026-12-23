@@ -115,7 +115,7 @@ func StreamPlainText(ctx context.Context, events <-chan ui.StreamEvent, suppress
 			case ui.StreamEventRetry:
 				fmt.Fprintf(stderr, "\r%s\n", ev.RetryStatus("Retrying", 0, "..."))
 
-			case ui.StreamEventUsage:
+			case ui.StreamEventUsage, ui.StreamEventCacheKeepalive:
 				// Skip usage events in plain text mode
 				continue
 

@@ -17,12 +17,13 @@ type ModelUsage = modelusagedb.Usage
 type ModelUsageKind = modelusagedb.Kind
 
 const (
-	ModelUsageMain         = modelusagedb.Main
-	ModelUsageGuardian     = modelusagedb.Guardian
-	ModelUsageCompaction   = modelusagedb.Compaction
-	ModelUsageSideQuestion = modelusagedb.SideQuestion
-	ModelUsageHandover     = modelusagedb.Handover
-	ModelUsageSubagent     = modelusagedb.Subagent
+	ModelUsageMain           = modelusagedb.Main
+	ModelUsageGuardian       = modelusagedb.Guardian
+	ModelUsageCompaction     = modelusagedb.Compaction
+	ModelUsageSideQuestion   = modelusagedb.SideQuestion
+	ModelUsageHandover       = modelusagedb.Handover
+	ModelUsageSubagent       = modelusagedb.Subagent
+	ModelUsageCacheKeepalive = modelusagedb.CacheKeepalive
 
 	// UnknownUsageModel labels rows recorded before the billing model was resolved.
 	UnknownUsageModel = modelusagedb.UnknownModel

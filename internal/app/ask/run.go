@@ -538,7 +538,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 			}
 		}
 		execution, executionErr := (&askProgressiveExecution{
-			ctx: ctx, stdout: deps.Stdout, stderr: deps.Stderr, flags: opts, cleanupTimeout: deps.RunnerCleanupTimeout, cfg: cfg, toolMgr: toolMgr, store: store, session: sess,
+			ctx: ctx, stdout: deps.Stdout, stderr: deps.Stderr, flags: opts, cleanupTimeout: deps.RunnerCleanupTimeout, cfg: cfg, toolMgr: toolMgr, store: store, session: sess, engine: engine,
 			runner: askRunner, request: baseRunReq, options: progressiveOpts, applyResult: applyRunResult,
 			WrapEvents: wrapStreamEvents, useRichRenderer: useRichRenderer, jsonEmit: jsonEmit, jsonInfo: jsonInfo,
 			captureOutput: captureOutput,
@@ -557,7 +557,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	} else {
 		streamEvents = wrapStreamEvents(streamEvents)
 		execution, executionErr := (&askStreamingExecution{
-			ctx: ctx, stdout: deps.Stdout, stderr: deps.Stderr, flags: opts, cleanupTimeout: deps.RunnerCleanupTimeout, cfg: cfg, toolMgr: toolMgr, store: store, session: sess,
+			ctx: ctx, stdout: deps.Stdout, stderr: deps.Stderr, flags: opts, cleanupTimeout: deps.RunnerCleanupTimeout, cfg: cfg, toolMgr: toolMgr, store: store, session: sess, engine: engine,
 			events: streamEvents, adapter: adapter, runner: askRunner, request: baseRunReq,
 			applyResult: applyRunResult, persistence: askPersistence, collector: collector,
 			turnStart: turnStartTime, jsonEmit: jsonEmit, jsonInfo: jsonInfo, useRichRenderer: useRichRenderer,

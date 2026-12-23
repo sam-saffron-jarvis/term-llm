@@ -21,7 +21,7 @@ import (
 )
 
 // Usage is the /cache command syntax.
-const Usage = "Usage: /cache [auto|5m|1h]"
+const Usage = "Usage: /cache [auto|5m|1h|stats]"
 
 // ErrUnsupported reports a model without a selectable cache lifetime.
 var ErrUnsupported = errors.New("cache lifetime only applies to Claude models on Anthropic's own API")
@@ -50,6 +50,10 @@ func Bind(ctx context.Context, store session.Store, sessionID, defaultMode strin
 			return false
 		}
 		return active(effectiveMode(state, defaultMode), state) == config.PromptCacheLong
+	}, func(ctx context.Context, at time.Time) {
+		if err := settings.RecordUse(ctx, sessionID, at); err != nil {
+			runtimeoutput.Debug("record prompt cache use failed", "session_id", sessionID, "error", err)
+		}
 	})
 }
 

@@ -809,7 +809,9 @@ func (m *ApprovalManager) approveWorkspaceGrant(ctx context.Context, path string
 				lock.Unlock()
 				return "", NewToolError(ErrPermissionDenied, "workspace grant requires approval but no approval UI is available")
 			}
+			answered := core.BeginHumanWait(ctx)
 			outcome, _ := legacy(&ApprovalRequest{ToolName: ManageWorkspaceToolName, Path: path, Description: fmt.Sprintf("Allow %s workspace access: %s", access, path), ToolInfo: reason})
+			answered()
 			lock.Unlock()
 			if outcome != ProceedOnce && outcome != ProceedAlways && outcome != ProceedAlwaysAndSave {
 				return "", NewToolError(ErrPermissionDenied, "workspace grant denied by user")

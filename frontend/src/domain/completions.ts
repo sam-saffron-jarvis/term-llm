@@ -60,7 +60,7 @@ export const SLASH_COMMANDS = [
   },
   {
     command: '/cache',
-    description: "Show or set how long Claude's prompt cache lasts",
+    description: "Show keepalive stats or set Claude's cache lifetime",
     streamingSafe: true,
   },
   { command: '/compact', description: 'Compact conversation context' },
@@ -157,17 +157,18 @@ export function skillCompletions(skills: SkillCommand[]): Completion[] {
   });
 }
 
-const CACHE_MODES = {
+const CACHE_ARGUMENTS = {
   auto: '5 minutes, then 1 hour after the first longer pause',
   '5m': 'Always 5 minutes',
   '1h': 'Always 1 hour; cache writes cost more',
+  stats: 'Show keepalive requests and estimated costs',
 };
 
 function cacheCompletions(value: string): Completion[] | null {
   const match = value.match(/^\/cache\s+(\S*)$/i);
   if (!match) return null;
   const prefix = match[1].toLowerCase();
-  return Object.entries(CACHE_MODES)
+  return Object.entries(CACHE_ARGUMENTS)
     .filter(([mode]) => mode.startsWith(prefix))
     .map(([mode, description]) => ({
       value: mode,

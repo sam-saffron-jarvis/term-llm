@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/restart"
 )
@@ -343,7 +344,16 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 	if run.recoveredToolWork && run.forcedChoice == forcedChoiceRetryNext {
 		run.forcedChoice = forcedChoiceSpent
 	}
-	stream, err := e.openProviderTurnStream(ctx, &run.req, send, task, checkpointErr, baseMessageCount, maxTurns, planner, runID, &run.modelSwitchOrdinal, originalToolChoice, &run.forcedChoice, &originalTools, compaction, requestNativeFallback, attempt, &run.providerInFlight)
+	var warm *cachewarm.Turn
+	if policy := e.CacheKeepalive(); policy != nil {
+		warm = cachewarm.NewTurn(policy(configuredProviderKey(e.provider)), &run.req, cachewarm.Host{
+			Provider: e.provider.Name(), Records: e.sentTurnContext.Records.Store, Debug: e.debugLogger, Tracker: &e.keepalives,
+			Report: func(model string, usage core.Usage) {
+				_ = send.Send(core.Event{Type: core.EventCacheKeepalive, Model: model, Use: &usage})
+			},
+		})
+	}
+	stream, err := e.openProviderTurnStream(warm.Capture(ctx), &run.req, send, task, checkpointErr, baseMessageCount, maxTurns, planner, runID, &run.modelSwitchOrdinal, originalToolChoice, &run.forcedChoice, &originalTools, compaction, requestNativeFallback, attempt, &run.providerInFlight)
 	if err != nil {
 		return err
 	}
@@ -678,6 +688,7 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 		finish: turn.finish, preserveInlineToolOrder: preserveInlineToolOrder, briefToolCall: turn.briefToolCall,
 		syncToolsExecuted: turn.syncToolsExecuted, inlineToolLoop: inlineToolLoop,
 		recoveredToolWork: run.recoveredToolWork, recoveryPriorErr: run.recoveryPriorErr, uncommittedPriorErr: run.uncommittedPriorErr,
+		warm: warm,
 	}
 	if handled, err := e.completeTextTurn(completion); handled {
 		return err
