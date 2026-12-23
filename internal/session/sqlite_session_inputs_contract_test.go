@@ -102,7 +102,10 @@ func TestSessionInputRefreshTransactionContract(t *testing.T) {
 	}
 }
 
-func TestSessionInputRefreshCompactionAndRollback(t *testing.T) {
+// TestSessionInputRefreshCompactionPreservesArchiveAndRollback verifies the
+// prompt-window lifecycle contract: refreshes only update the active context's
+// leading system row and never rewrite archived pre-compaction system rows.
+func TestSessionInputRefreshCompactionPreservesArchiveAndRollback(t *testing.T) {
 	ctx := context.Background()
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "test.db")})
 	if err != nil {
@@ -139,8 +142,12 @@ func TestSessionInputRefreshCompactionAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Messages) != 2 || result.Messages[0].Sequence != 0 || result.Messages[1].Sequence != 2 {
-		t.Fatalf("changed wrong rows: %+v", result)
+	if len(result.Messages) != 1 || result.Messages[0].Sequence != 2 {
+		t.Fatalf("archived row was modified or wrong active row changed: %+v", result)
+	}
+	allAfter, _ := store.GetMessages(ctx, sess.ID, 0, 0)
+	if allAfter[0].TextContent != "initial" {
+		t.Fatalf("archived seq 0 system row was rewritten: %q", allAfter[0].TextContent)
 	}
 	after, _ := store.Get(ctx, sess.ID)
 	if after.CompactionSeq != 2 || after.CompactionCount != 1 {
@@ -157,14 +164,14 @@ func TestSessionInputRefreshCompactionAndRollback(t *testing.T) {
 	if _, err := store.RefreshSessionInputs(ctx, "missing", "prompt", "", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
-	// A non-system active row must not cause the search to advance to a later
+	// A non-system active row must not rewrite either archived seq 0 or a later
 	// system message. A stale empty boundary falls back to the initial row.
 	if _, err := store.db.Exec(`UPDATE sessions SET compaction_seq=1 WHERE id=?`, sess.ID); err != nil {
 		t.Fatal(err)
 	}
 	result, err = store.RefreshSessionInputs(ctx, sess.ID, "new", "saved", nil)
-	if err != nil || len(result.Messages) != 1 || result.Messages[0].Sequence != 0 {
-		t.Fatalf("non-leading system changed: %+v %v", result, err)
+	if err != nil || len(result.Messages) != 0 {
+		t.Fatalf("non-leading system or archived row changed: %+v %v", result, err)
 	}
 	if _, err := store.db.Exec(`UPDATE sessions SET compaction_seq=100 WHERE id=?`, sess.ID); err != nil {
 		t.Fatal(err)

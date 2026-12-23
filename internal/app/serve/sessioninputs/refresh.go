@@ -5,8 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,7 +16,10 @@ import (
 )
 
 // Immutable selections contain no runtime, provider, manager, or store references.
-type SessionInputSelection struct{ BasePrompt, Prompt, Tools string }
+type SessionInputSelection struct {
+	BasePrompt, Prompt, Tools string
+	PromptFrozen              bool
+}
 type SessionInputBinding struct{ Agent, Dir string }
 type sessionInputEntry struct {
 	binding         SessionInputBinding
@@ -101,6 +104,8 @@ func (t *SessionInputTicket) currentLocked() bool {
 // AgentEdited is conservative for a cold session: without a prior selection
 // this process cannot know whether its durable continuation predates an edit.
 func (t *SessionInputTicket) AgentEdited() bool {
+	t.coordinator.mu.Lock()
+	defer t.coordinator.mu.Unlock()
 	previous := t.entry.previous
 	return t.owner && t.entry.agentGeneration != 0 &&
 		(previous == nil || previous.binding != t.entry.binding || previous.agentGeneration != t.entry.agentGeneration)
@@ -109,13 +114,19 @@ func (t *SessionInputTicket) AgentEdited() bool {
 // Previous returns the input selection to which an already-active runtime is
 // bound. The owner may use it for admission without publishing new inputs.
 func (t *SessionInputTicket) Previous() *SessionInputSelection {
+	t.coordinator.mu.Lock()
+	defer t.coordinator.mu.Unlock()
 	if prior := t.entry.previous; prior != nil && prior.binding == t.entry.binding {
 		return prior.selection
 	}
 	return nil
 }
 
-func (t *SessionInputTicket) Selected() *SessionInputSelection { return t.entry.selection }
+func (t *SessionInputTicket) Selected() *SessionInputSelection {
+	t.coordinator.mu.Lock()
+	defer t.coordinator.mu.Unlock()
+	return t.entry.selection
+}
 func (t *SessionInputTicket) Finish(pair SessionInputSelection) *SessionInputSelection {
 	c := t.coordinator
 	c.mu.Lock()
@@ -126,6 +137,15 @@ func (t *SessionInputTicket) Finish(pair SessionInputSelection) *SessionInputSel
 	if !t.owner {
 		return t.entry.selection
 	}
+	p := c.internLocked(pair)
+	t.entry.selection = p
+	t.entry.previous = nil
+	t.owner = false
+	close(t.entry.done)
+	return p
+}
+
+func (c *SessionInputCoordinator) internLocked(pair SessionInputSelection) *SessionInputSelection {
 	intern := func(value string) string {
 		if s, ok := c.strings[value]; ok {
 			return s
@@ -141,12 +161,9 @@ func (t *SessionInputTicket) Finish(pair SessionInputSelection) *SessionInputSel
 		p = &pair
 		c.pairs[pair] = p
 	}
-	t.entry.selection = p
-	t.entry.previous = nil
-	t.owner = false
-	close(t.entry.done)
 	return p
 }
+
 func (t *SessionInputTicket) Fail() {
 	if t == nil {
 		return
@@ -186,7 +203,14 @@ func EqualSessionTools(a, b string) bool {
 	return slices.Equal(canonical(a), canonical(b))
 }
 func InputBinding(agent, dir string) SessionInputBinding {
-	return SessionInputBinding{Agent: strings.TrimSpace(agent), Dir: dir}
+	// Canonicalize at the application boundary, never during a SQLite transaction.
+	if dir != "" {
+		if resolved, err := CanonicalRuntimeDir(dir); err == nil {
+			dir = resolved
+		}
+	}
+	norm := session.NormalizePromptWindowBinding(agent, dir)
+	return SessionInputBinding{Agent: norm.Agent, Dir: norm.RuntimeDir}
 }
 
 func (c *SessionInputCoordinator) Ready(store session.Store, id string) *SessionInputSelection {
@@ -238,7 +262,7 @@ func (c *SessionInputCoordinator) readyLocked(key string) *sessionInputEntry {
 }
 
 // RegisterOwned is called only after explicit owning-surface
-// creation/rebinding succeeds. It performs no refresh transaction or reset.
+// creation/rebinding succeeds. An unchanged selection needs no durable write.
 func (c *SessionInputCoordinator) RegisterOwned(store session.Store, sess *session.Session, pair SessionInputSelection) {
 	if sess == nil {
 		return
@@ -253,13 +277,14 @@ func (c *SessionInputCoordinator) RegisterOwned(store session.Store, sess *sessi
 		return
 	}
 	binding := InputBinding(sess.Agent, appruntime.EffectiveSessionDirectory(sess))
+	pair.PromptFrozen = true
 	key, err := sessionInputKey(store, sess.ID)
 	if err != nil {
 		return
 	}
 	c.mu.Lock()
 	e := c.entries[key]
-	if e != nil && e.selection != nil && e.binding == binding && c.agentGenerations[binding.Agent] == e.agentGeneration && e.selection.Prompt == pair.Prompt && EqualSessionTools(e.selection.Tools, pair.Tools) {
+	if e != nil && e.selection != nil && e.binding == binding && c.agentGenerations[binding.Agent] == e.agentGeneration && e.selection.Prompt == pair.Prompt && e.selection.PromptFrozen == pair.PromptFrozen && EqualSessionTools(e.selection.Tools, pair.Tools) {
 		c.mu.Unlock()
 		return
 	}
@@ -269,9 +294,14 @@ func (c *SessionInputCoordinator) RegisterOwned(store session.Store, sess *sessi
 		return
 	}
 	defer ticket.Fail()
-	if ticket.owner {
-		ticket.Finish(pair)
+	if !ticket.owner {
+		return
 	}
+	if _, err := session.PinPromptWindow(ctx, store, sess.ID, pair.Prompt, session.NormalizePromptWindowBinding(binding.Agent, binding.Dir), true); err != nil {
+		log.Printf("cannot save prompt window for session %s: %v", sess.ID, err)
+		return
+	}
+	ticket.Finish(pair)
 }
 
 // Owner reports whether this ticket owns selection preparation.

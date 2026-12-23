@@ -17,7 +17,12 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil"
 )
 
-func TestSessionInputAskResumeUsesWorkspaceAndExplicitInputsOnce(t *testing.T) {
+// TestSessionInputAskResumePinsPromptAndResolvesFreshTools documents the
+// prompt-window lifecycle shift: an explicit --system-message override expands
+// against the session workspace and pins durably so subsequent plain resumes
+// skip expansion (even after the included file is deleted), while tool
+// selection is resolved fresh on every turn rather than snapshotted.
+func TestSessionInputAskResumePinsPromptAndResolvesFreshTools(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	// The system prompt is asserted exactly, so user-global skills (discovered
@@ -63,11 +68,14 @@ func TestSessionInputAskResumeUsesWorkspaceAndExplicitInputsOnce(t *testing.T) {
 	deps.NewProvider = func(*config.Config, bool) (core.Provider, error) { return provider, nil }
 	for turn := 0; turn < 2; turn++ {
 		if turn == 1 {
-			// A later resume in the same process must not re-expand includes or use
-			// a newly supplied list; explicit fresh/rebind operations invalidate it.
+			// A plain cold resume must keep the pinned expanded prompt without
+			// re-expanding the deleted include, while applying fresh --tools.
 			if err := os.Remove(include); err != nil {
 				t.Fatal(err)
 			}
+			appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator())
+			opts.SystemMessage = ""
+			opts.Changed.System = false
 			opts.Tools = "shell"
 		}
 		if err := Run(ctx, []string{"continue"}, opts, deps); err != nil {
@@ -77,37 +85,38 @@ func TestSessionInputAskResumeUsesWorkspaceAndExplicitInputsOnce(t *testing.T) {
 	if len(provider.Requests) != 2 {
 		t.Fatalf("provider turns=%d", len(provider.Requests))
 	}
-	for _, request := range provider.Requests {
+	wantTools := []string{"view_image", "shell"}
+	for idx, request := range provider.Requests {
 		systemCount := 0
 		for _, message := range request.Messages {
 			if message.Role == core.RoleSystem {
 				systemCount++
 				if core.MessageText(message) != "CLI resumed workspace include" {
-					t.Fatalf("wrong system: %q", core.MessageText(message))
+					t.Fatalf("turn %d wrong system: %q", idx, core.MessageText(message))
 				}
 			}
 		}
 		if systemCount != 1 {
-			t.Fatalf("system count=%d", systemCount)
+			t.Fatalf("turn %d system count=%d", idx, systemCount)
 		}
 		found := false
 		for _, tool := range request.Tools {
-			if tool.Name == "view_image" {
+			if tool.Name == wantTools[idx] {
 				found = true
 			}
-			if tool.Name == "shell" || tool.Name == "read_file" {
-				t.Fatalf("wrong executable selection: %s", tool.Name)
+			if tool.Name == "read_file" {
+				t.Fatalf("turn %d retired tool remained executable: %s", idx, tool.Name)
 			}
 		}
 		if !found {
-			t.Fatal("current explicit tool was not registered")
+			t.Fatalf("turn %d explicit tool %q was not registered", idx, wantTools[idx])
 		}
 	}
 	persisted, err := store.Get(ctx, sess.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if persisted.Tools != "view_image" || persisted.Search != sess.Search || persisted.MCP != sess.MCP || persisted.Provider != sess.Provider || persisted.Model != sess.Model {
+	if persisted.Tools != "shell" || persisted.Search != sess.Search || persisted.MCP != sess.MCP || persisted.Provider != sess.Provider || persisted.Model != sess.Model {
 		t.Fatalf("wrong metadata: %+v", persisted)
 	}
 }

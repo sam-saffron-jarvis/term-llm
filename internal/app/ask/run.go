@@ -207,7 +207,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		}
 	}()
 	// Apply persisted settings and refreshable inputs before tool/MCP setup.
-	sess, inputTicket, selectedInputs, resuming, err := prepareAskResume(ctx, opts, deps.Stderr, cfg, agent, store, &settings, resumeSession)
+	sess, inputTicket, selectedInputs, promptFrozen, resuming, err := prepareAskResume(ctx, opts, deps.Stderr, cfg, agent, store, &settings, resumeSession)
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	settings.AutoTools = AddAutoTools(settings.AutoTools, []core.Message{preparedInput.Message})
 
 	// Resolve session identity before tool wiring captures it.
-	sessionID, baseInputPrompt := finalizeAskSessionSettings(&settings, sess, selectedInputs, skillsSetup, cfg, provider, resuming)
+	sessionID := finalizeAskSessionSettings(&settings, sess, selectedInputs, skillsSetup, cfg, provider, resuming, promptFrozen)
 
 	// Initialize local tools if we have any
 	toolMgr, err := settings.SetupToolManager(cfg, engine)
@@ -304,11 +304,8 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	}
 	appserve.RegisterSkillToolWithEngine(engine, toolMgr, skillsSetup)
 	runpkg.BindSkillMCP(ctx, engine, skillsSetup, mcp.SkillMCPFor(mcpManager))
-	settings.SystemPrompt = skillsSetup.RefreshPreloadedInstructions(settings.SystemPrompt)
-	if selectedInputs == nil {
-		settings.SystemPrompt = appserve.InjectSkillsMetadata(settings.SystemPrompt, skillsSetup)
-	}
-	preparedConversation, err := prepareAskConversation(ctx, askSelected, provider, agent, store, sess, sessionID, resuming, settings, preparedMCP.Durable, inputTicket, baseInputPrompt, preparedInput.Message, resolvedApproval.Mode, session.SessionOrigin(opts.SessionOrigin))
+	settings.SystemPrompt = finalizeAskSkillPrompt(settings.SystemPrompt, skillsSetup, promptFrozen)
+	preparedConversation, err := prepareAskConversation(ctx, askSelected, provider, agent, store, sess, sessionID, resuming, opts.Changed.System, settings, preparedMCP.Durable, inputTicket, preparedInput.Message, resolvedApproval.Mode, session.SessionOrigin(opts.SessionOrigin))
 	if err != nil {
 		return err
 	}
@@ -385,9 +382,10 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	// An Ask override does not relabel the saved session. Never attach the
 	// override's reported window to the original provider/model on disk.
 	keepReportedWindow := !resuming || (savedEstimate.Provider == askSelected.Provider && savedEstimate.Model == askSelected.Model)
+	compactionHooks := newAskCompactionHooks(cfg, opts, &sess, settings, skillsSetup, &instructions, deps.Stderr, compactionUsages.add)
 	persistenceCallbacks, err := PrepareAskPersistenceCallbacks(
 		ctx, cfg, store, &sess, engine, &turnStartTime, instructions, persistPrompt,
-		resuming, keepReportedWindow, messages, conversationStartedAt, preparedInput.Message, question, CompactionHooks{Record: compactionUsages.add},
+		resuming, keepReportedWindow, messages, conversationStartedAt, preparedInput.Message, question, compactionHooks,
 	)
 	if err != nil {
 		return err

@@ -1,6 +1,8 @@
 package serve
 
 import (
+	"context"
+
 	"github.com/term-llm/term-llm/internal/app/serve/sessioninputs"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
@@ -24,6 +26,9 @@ func InputBinding(agent, dir string) SessionInputBinding {
 func EqualSessionTools(a, b string) bool { return sessioninputs.EqualSessionTools(a, b) }
 func RegisterOwnedSessionInputs(store session.Store, sess *session.Session, pair SessionInputSelection) {
 	ProcessSessionInputs().RegisterOwned(store, sess, pair)
+}
+func ResolveOrSeedDurablePrompt(ctx context.Context, store session.Store, id string, binding SessionInputBinding) (string, bool, error) {
+	return sessioninputs.ResolveOrSeedDurablePrompt(ctx, store, id, binding)
 }
 
 type serveRuntimeRequest struct {

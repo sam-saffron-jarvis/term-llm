@@ -18,6 +18,7 @@ import (
 
 func (m *Model) cmdReload() (tea.Model, tea.Cmd) {
 	if m.reloadEnabled {
+		m.explicitReloadRequested = true
 		m.setTextareaValue("")
 		restart.Default.Request()
 		return m, nil

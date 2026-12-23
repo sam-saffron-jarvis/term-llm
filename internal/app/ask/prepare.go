@@ -27,7 +27,7 @@ type preparedAskConversation struct {
 
 // prepareAskConversation establishes/refreshes durable session inputs and then
 // projects system, active history, grounding, and the new user message in order.
-func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelection, provider core.Provider, agent *agents.Agent, store session.Store, sess *session.Session, sessionID string, resuming bool, settings appserve.SessionSettings, durableMCP string, ticket *appserve.SessionInputTicket, basePrompt string, userMessage core.Message, approval tools.ApprovalMode, origin session.SessionOrigin) (preparedAskConversation, error) {
+func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelection, provider core.Provider, agent *agents.Agent, store session.Store, sess *session.Session, sessionID string, resuming, forcePrompt bool, settings appserve.SessionSettings, durableMCP string, ticket *appserve.SessionInputTicket, userMessage core.Message, approval tools.ApprovalMode, origin session.SessionOrigin) (preparedAskConversation, error) {
 	if !resuming && store != nil {
 		if sessionID == "" {
 			sessionID = session.NewID()
@@ -50,16 +50,21 @@ func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelect
 	if ticket != nil {
 		if ticket.Owner() {
 			refresher, _ := session.AsSessionInputRefresher(store)
-			refreshed, err := refresher.RefreshSessionInputs(ctx, sess.ID, settings.SystemPrompt, settings.Tools, appserve.EqualSessionTools)
+			binding := session.NormalizePromptWindowBinding(sess.Agent, settings.BaseDir)
+			refreshCtx := session.WithPromptWindowRefreshCommit(ctx, binding, forcePrompt)
+			refreshed, err := refresher.RefreshSessionInputs(refreshCtx, sess.ID, settings.SystemPrompt, settings.Tools, appserve.EqualSessionTools)
 			if err != nil {
 				return preparedAskConversation{}, err
+			}
+			if refreshed.Prompt != settings.SystemPrompt {
+				settings.SystemPrompt = refreshed.Prompt
 			}
 			settings.Tools = refreshed.Tools
 		}
 		sess.Tools = settings.Tools
 	}
 	if !resuming && sess != nil {
-		appserve.RegisterOwnedSessionInputs(store, sess, appserve.SessionInputSelection{BasePrompt: basePrompt, Prompt: settings.SystemPrompt, Tools: settings.Tools})
+		appserve.RegisterOwnedSessionInputs(store, sess, appserve.SessionInputSelection{BasePrompt: settings.SystemPrompt, Prompt: settings.SystemPrompt, Tools: settings.Tools, PromptFrozen: true})
 	}
 	var history []core.Message
 	if resuming {
@@ -72,7 +77,7 @@ func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelect
 	}
 	if ticket != nil {
 		if ticket.Owner() {
-			ticket.Finish(appserve.SessionInputSelection{BasePrompt: basePrompt, Prompt: settings.SystemPrompt, Tools: settings.Tools})
+			ticket.Finish(appserve.SessionInputSelection{BasePrompt: settings.SystemPrompt, Prompt: settings.SystemPrompt, Tools: settings.Tools, PromptFrozen: true})
 		}
 		history = session.ProjectSelectedSessionPrompt(history, settings.SystemPrompt)
 	}

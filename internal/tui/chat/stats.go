@@ -315,6 +315,8 @@ type compactionAppliedMsg struct {
 	refreshed   *session.Session
 	model       string
 	usage       core.Usage
+	prompt      string
+	hasPrompt   bool
 }
 
 func (m *Model) recordGuardianUsage(ctx context.Context, model string, u core.Usage) {

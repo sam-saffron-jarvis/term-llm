@@ -56,6 +56,7 @@ type ReloadState struct {
 	// synchronized with, so the successor can tell a write that landed during
 	// the handoff from its own history.
 	TranscriptRev int64 `json:",omitempty"`
+	RefreshPrompt bool  `json:",omitempty"`
 }
 type ReloadInspectMsg struct {
 	Context context.Context
@@ -106,6 +107,7 @@ func (m *Model) inspectReload(msg ReloadInspectMsg) {
 		if rev, observed := m.transcriptRevision(result.State.SessionID); observed {
 			result.State.TranscriptRev = rev
 		}
+		result.State.RefreshPrompt = m.explicitReloadRequested && m.reloadContinuation == nil
 	}
 	select {
 	case msg.Reply <- result:

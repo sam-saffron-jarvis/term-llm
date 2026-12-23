@@ -15,7 +15,6 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
@@ -36,7 +35,13 @@ func saveAgentRefreshFixture(t *testing.T, srv *serveServer, op string, files ma
 	}
 }
 
-func TestWebAgentCreateAndEditReachesNextProviderTurn(t *testing.T) {
+// TestWebAgentCreateAndEditPromptWindowLifecycle documents the prompt-window
+// lifecycle shift for Web agent edits: prompt-only saves do not rebuild live
+// runtimes or reset continuations; runtime-affecting saves (agent.yaml/assets)
+// rebuild runtimes at the next idle turn while keeping the window's frozen
+// prompt across edits and restarts; host compaction and new sessions pick up
+// the updated prompt.
+func TestWebAgentCreateAndEditPromptWindowLifecycle(t *testing.T) {
 	coord := NewSessionInputCoordinator()
 	t.Cleanup(SwapProcessSessionInputs(coord))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -136,7 +141,8 @@ func TestWebAgentCreateAndEditReachesNextProviderTurn(t *testing.T) {
 	firstID := turn(`{"input":"first","client_message_id":"first","agent":"ada","provider":"mock","model":"selected-model"}`)
 	assertProviderPrompt(providers[0], "FIRST-FIXTURE-VOICE", "")
 
-	// A save during activity does not cancel or evict the existing runtime.
+	// A prompt-only save (prompts/voice.md) neither interrupts a live runtime
+	// nor forces a continuation reset / runtime rebuild on the next idle turn.
 	first, _ := srv.sessionMgr.Get(id)
 	first.setActiveInterrupt(&runtimeInterruptState{})
 	saveAgentRefreshFixture(t, srv, "update", map[string]map[string]any{
@@ -148,32 +154,31 @@ func TestWebAgentCreateAndEditReachesNextProviderTurn(t *testing.T) {
 	}
 	first.setActiveInterrupt(nil)
 	secondID := turn(fmt.Sprintf(`{"input":"second","client_message_id":"second","previous_response_id":%q}`, firstID))
-	assertProviderPrompt(providers[1], "SECOND-FIXTURE-VOICE", "FIRST-FIXTURE-VOICE")
+	if len(providers) != 1 || len(providers[0].received) != 2 || providers[0].importCalls != 1 {
+		t.Fatalf("prompt-only save rebuilt runtime or reset warm continuation: providers=%d received=%d imports=%d", len(providers), len(providers[0].received), providers[0].importCalls)
+	}
+	if !strings.Contains(first.systemPrompt, "FIRST-FIXTURE-VOICE") || strings.Contains(first.systemPrompt, "SECOND-FIXTURE-VOICE") {
+		t.Fatalf("prompt-only edit mutated frozen window: %q", first.systemPrompt)
+	}
 
-	// Unrelated files may be read by hooks or custom tools. Even if the rendered
-	// prompt and tool names match, a different runtime must handle the next turn.
+	// Runtime-affecting saves (agent.yaml / opaque assets) still rebuild the
+	// runtime on the next idle turn while preserving the frozen window prompt.
 	saveAgentRefreshFixture(t, srv, "update", map[string]map[string]any{
 		"assets/opaque.txt": fixture("opaque asset"),
 		"agent.yaml":        fixture(strings.Replace(definition, "agent-default", "changed-default", 1)),
 	})
-	turn(fmt.Sprintf(`{"input":"third","client_message_id":"third","previous_response_id":%q}`, secondID))
-	assertProviderPrompt(providers[2], "SECOND-FIXTURE-VOICE", "FIRST-FIXTURE-VOICE")
+	thirdID := turn(fmt.Sprintf(`{"input":"third","client_message_id":"third","previous_response_id":%q}`, secondID))
+	if len(providers) != 2 {
+		t.Fatalf("runtime-affecting agent.yaml save did not rebuild runtime: providers=%d", len(providers))
+	}
+	assertProviderPrompt(providers[1], "FIRST-FIXTURE-VOICE", "SECOND-FIXTURE-VOICE")
 	persisted, err := store.Get(ctx, id)
 	if err != nil || persisted.Agent != "ada" || persisted.Model != "selected-model" {
 		t.Fatalf("session lost its selection: %+v, %v", persisted, err)
 	}
 
-	// Seed a real compaction boundary. ApplyCompaction drops the leading
-	// SystemText from the compacted tail, so the refreshed runtime must supply
-	// the new fragment exactly once without appending a stale system row.
-	if _, _, _, err := session.ApplyCompaction(ctx, store, persisted, nil, &engine.CompactionResult{
-		NewMessages: []core.Message{core.SystemText("SECOND-FIXTURE-VOICE"), core.UserText("compacted context"), core.AssistantText("summary")},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// On restart there is no generation cache. Durable prompt refresh must
-	// still detect the replacement and avoid resuming the old provider state.
+	// On cold restart there is no in-process generation cache. The durable
+	// prompt window must keep the frozen prompt even after further prompt edits.
 	saveAgentRefreshFixture(t, srv, "update", map[string]map[string]any{
 		"prompts/voice.md": fixture("RESTART-FIXTURE-VOICE"),
 	})
@@ -183,17 +188,44 @@ func TestWebAgentCreateAndEditReachesNextProviderTurn(t *testing.T) {
 	srv = newWebServer("ada")
 	// Use the durable message cursor that native Recent obtains after restart.
 	latest := srv.latestDurableResponseIDForSession(ctx, id)
-	if latest == "" {
-		t.Fatal("no durable response cursor after restart")
+	if latest == "" || latest != thirdID {
+		t.Fatalf("durable response cursor after restart = %q, want %q", latest, thirdID)
 	}
 	_, pinnedCatalog := agentCatalogRequest(t, srv, http.MethodGet)
 	if pinnedCatalog.Selectable == nil || len(*pinnedCatalog.Selectable) != 0 || len(pinnedCatalog.Agents) != 1 {
 		t.Fatalf("pinned catalog = %#v, want summary without selectable agents", pinnedCatalog)
 	}
 	restarted := turn(fmt.Sprintf(`{"input":"after restart","client_message_id":"restart","previous_response_id":%q}`, latest))
-	assertProviderPrompt(providers[3], "RESTART-FIXTURE-VOICE", "SECOND-FIXTURE-VOICE")
-	// A pin changes selection, not the lifetime of its definition.
-	saveAgentRefreshFixture(t, srv, "update", map[string]map[string]any{"prompts/voice.md": fixture("PINNED-FIXTURE-VOICE")})
-	turn(fmt.Sprintf(`{"input":"pinned follow-up","client_message_id":"pinned","previous_response_id":%q}`, restarted))
-	assertProviderPrompt(providers[4], "PINNED-FIXTURE-VOICE", "RESTART-FIXTURE-VOICE")
+	// Cold restart after a prompt-only edit keeps the frozen prompt and
+	// preserves durable provider state (no-op resume imports continuation).
+	if len(providers) != 3 || providers[2].importCalls != 1 {
+		t.Fatalf("cold no-op restart did not preserve provider state: providers=%d imports=%d", len(providers), providers[2].importCalls)
+	}
+	rt, ok := srv.sessionMgr.Get(id)
+	if !ok {
+		t.Fatal("restarted runtime missing")
+	}
+	if !strings.Contains(rt.systemPrompt, "FIRST-FIXTURE-VOICE") || strings.Contains(rt.systemPrompt, "RESTART-FIXTURE-VOICE") {
+		t.Fatalf("cold restart did not keep frozen prompt: %q", rt.systemPrompt)
+	}
+
+	// A host compaction re-renders and pins the updated prompt for the new window.
+	if _, err := rt.compactSession(ctx, id); err != nil {
+		t.Fatalf("compactSession: %v", err)
+	}
+	// Further prompt edits after compaction do not disturb the newly pinned window.
+	saveAgentRefreshFixture(t, srv, "update", map[string]map[string]any{"prompts/voice.md": fixture("POST-COMPACT-VOICE")})
+	postCompactCursor := srv.latestDurableResponseIDForSession(ctx, id)
+	turn(fmt.Sprintf(`{"input":"after compaction","client_message_id":"post-compact","previous_response_id":%q}`, postCompactCursor))
+	_ = restarted
+	lastReq := providers[2].received[len(providers[2].received)-1]
+	var postCompactPrompt strings.Builder
+	for _, msg := range lastReq {
+		if msg.Role == core.RoleSystem {
+			postCompactPrompt.WriteString(core.MessageText(msg))
+		}
+	}
+	if got := postCompactPrompt.String(); strings.Count(got, "RESTART-FIXTURE-VOICE") != 1 || strings.Contains(got, "FIRST-FIXTURE-VOICE") || strings.Contains(got, "POST-COMPACT-VOICE") {
+		t.Fatalf("post-compaction prompt = %q, want RESTART-FIXTURE-VOICE only", got)
+	}
 }

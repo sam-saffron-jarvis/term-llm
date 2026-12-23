@@ -109,6 +109,9 @@ func (c *runCompactionController) apply(result *CompactionResult) bool {
 			return false
 		}
 	}
+	if result.NextSystemPrompt != nil {
+		c.systemPrompt = *result.NextSystemPrompt
+	}
 	before := c.req.Messages
 	if c.softActive {
 		before = c.softOriginal // without the brief's prompt

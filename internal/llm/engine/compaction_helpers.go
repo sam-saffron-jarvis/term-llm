@@ -327,7 +327,7 @@ func runeLen(s string) int { return len([]rune(s)) }
 func buildHelperRequestMessages(systemPrompt string, history []core.Message, inputLimit int, indirectVision bool, bridge string, trailing ...core.Message) []core.Message {
 	capacity := len(history) + len(trailing) + 2
 	reqMessages := make([]core.Message, 0, capacity)
-	if strings.TrimSpace(systemPrompt) != "" {
+	if systemPrompt != "" {
 		reqMessages = append(reqMessages, core.SystemText(systemPrompt))
 	}
 	projection := helperImageProjection(indirectVision)

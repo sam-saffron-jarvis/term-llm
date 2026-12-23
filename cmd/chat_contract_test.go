@@ -25,7 +25,7 @@ func TestCaptureChatInvocationFreezesInputsAndDefersApproval(t *testing.T) {
 	chatAutoSend, chatReadDirs, chatProvider = []string{"send"}, []string{"read"}, "debug"
 	sessionDBPath, noSession = "chat-captured.db", true
 	command := &cobra.Command{}
-	for _, name := range []string{"resume", "tools", "system"} {
+	for _, name := range []string{"resume", "tools", "system-message"} {
 		command.Flags().String(name, "", "")
 		_ = command.Flags().Set(name, "")
 	}
@@ -80,5 +80,31 @@ func TestChatStartupPrecedence(t *testing.T) {
 	}
 	if err := appchat.Run(context.Background(), nil, opts, deps); err == nil || !strings.Contains(err.Error(), "--auto=false") {
 		t.Fatalf("approval after settings: %v", err)
+	}
+}
+
+func TestChatExplicitEmptySystemMessageSetsChanged(t *testing.T) {
+	flag := chatCmd.Flags().Lookup("system-message")
+	if flag == nil {
+		t.Fatal("chatCmd missing --system-message flag")
+	}
+	oldVal, oldChanged := chatSystemMessage, flag.Changed
+	t.Cleanup(func() {
+		chatSystemMessage = oldVal
+		flag.Changed = oldChanged
+		_ = flag.Value.Set(oldVal)
+		flag.Changed = oldChanged
+	})
+	chatSystemMessage = "stale"
+	flag.Changed = false
+	if err := chatCmd.Flags().Parse([]string{"--system-message="}); err != nil {
+		t.Fatalf("parse --system-message=: %v", err)
+	}
+	opts, _ := captureChatInvocation(chatCmd)
+	if !opts.Changed.System {
+		t.Fatalf("expected opts.Changed.System=true for --system-message=, got %+v", opts.Changed)
+	}
+	if opts.SystemMessage != "" {
+		t.Fatalf("expected empty opts.SystemMessage, got %q", opts.SystemMessage)
 	}
 }

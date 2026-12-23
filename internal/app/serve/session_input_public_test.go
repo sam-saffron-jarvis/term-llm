@@ -85,15 +85,18 @@ func TestSessionInputProcessSwapRestoresExactPointer(t *testing.T) {
 	// Cleanup runs LIFO: restoreSecond before restoreFirst, leaving original.
 }
 
-func TestSessionInputPublicCLIFlagsUseSelectedInputs(t *testing.T) {
-	selection := &app.SessionInputSelection{BasePrompt: "{{file:must-not-reexpand.md}}", Prompt: "expanded", Tools: "shell"}
+// TestSessionInputPublicCLIFlagsFreezePromptAndResolveFreshTools verifies the
+// prompt-window lifecycle split: pinned/selected prompts skip re-expansion
+// while tools are always resolved fresh from live CLI/agent settings.
+func TestSessionInputPublicCLIFlagsFreezePromptAndResolveFreshTools(t *testing.T) {
+	selection := &app.SessionInputSelection{BasePrompt: "{{file:must-not-reexpand.md}}", Prompt: "expanded", Tools: "shell", PromptFrozen: true}
 	settings, err := app.ResolveSettingsInDir(&config.Config{}, nil, app.CLIFlags{
 		Inputs: selection, ToolsSet: true, Tools: "read_file", SystemMessageSet: true, SystemMessage: "replacement",
 	}, "", "", "", 0, 1, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.SystemPrompt != selection.BasePrompt || settings.Tools != selection.Tools {
-		t.Fatalf("cached inputs were replaced: prompt=%q tools=%q", settings.SystemPrompt, settings.Tools)
+	if settings.SystemPrompt != selection.Prompt || settings.Tools != "read_file" {
+		t.Fatalf("prompt/tools split failed: prompt=%q tools=%q", settings.SystemPrompt, settings.Tools)
 	}
 }

@@ -97,10 +97,12 @@ func (rt *serveRuntime) prepareSkillServers(ctx context.Context, selection *mcps
 		rt.settings.MCP, rt.mcpSetting = selection.Durable, selection.Durable
 	}
 	runpkg.BindSkillMCP(ctx, rt.engine, rt.skillsSetup, rt.loadSkillMCP)
-	rt.systemPrompt = rt.skillsSetup.RefreshPreloadedInstructions(rt.systemPrompt)
-	if child != nil && len(child.MCP) > 0 {
-		rt.systemPrompt += rt.loadSkillMCP(ctx, child.MCP)
+	if !rt.promptFrozen {
+		rt.systemPrompt = rt.skillsSetup.RefreshPreloadedInstructions(rt.systemPrompt)
+		if child != nil && len(child.MCP) > 0 {
+			rt.systemPrompt += rt.loadSkillMCP(ctx, child.MCP)
+		}
+		rt.settings.SystemPrompt = rt.systemPrompt
 	}
-	rt.settings.SystemPrompt = rt.systemPrompt
 	return nil
 }

@@ -281,7 +281,7 @@ The marked start message is part of the durable conversation context. It keeps t
 
 Time grounding and [platform developer messages](#platform-developer-messages) are independent. An opted-in agent may receive both messages, and neither replaces the other.
 
-Date and time template variables such as `{{date}}`, `{{time}}`, and `{{datetime}}` remain available for compatibility, but they are expanded whenever a system prompt is rendered. Do not use them to establish conversation time: a prompt rebuilt after reload or compaction can produce a newer value and contradict earlier context. Prefer `time_grounding: true` for temporal grounding.
+`{{date}}`, `{{time}}` and `{{datetime}}` describe prompt rendering time, not the current time. Use `time_grounding: true` for conversation start time.
 
 ## Handing a conversation to another agent
 
@@ -407,7 +407,11 @@ If no message is configured for the active platform, nothing is injected. Each k
 
 ## System prompt file includes
 
-System prompts support inline file includes with `{{file:...}}`.
+`ask`, `chat` and the Web UI reuse the saved system prompt across restarts, even after edits to `system.md` or included files. Tool permissions are separate.
+
+New conversations, host-side compaction and an idle TUI `/reload` pick up edits. Native in-place compaction keeps the prompt. Changing models keeps it too. Use `--system-message` on resume to override it for this window.
+
+Include files with `{{file:...}}`:
 
 ```md
 You are a reviewer.
@@ -419,7 +423,7 @@ You are a reviewer.
 Behavior:
 - Includes are expanded recursively (max depth: 10)
 - Cycles are detected and reported as errors
-- Missing/unreadable include files fail fast
+- Missing/unreadable includes remain literal placeholders
 - Included content is inserted raw (no automatic headers/separators)
 - Relative paths are source-relative:
   - Agent prompts resolve relative to the agent directory
@@ -486,5 +490,5 @@ When no model is known — previews, and any prompt built before the model is se
 
 Keep in mind:
 
-- Gates resolve when the system prompt is built: session start, resume, handover, and worktree change. Switching models mid-session with `/model` does not re-resolve them, so a long session keeps the blocks chosen for the model it started with.
+- Gates resolve when building a prompt, including at handover or worktree change. Neither resume nor `/model` re-evaluates them.
 - Fresh `ask` and shared-runner launches resolve an agent's `model: fast` alias before matching gates. Use the resolved provider/model, not the alias: if it resolves to `openai:gpt-6-luna`, `[[[openai:gpt-6-luna]]]` matches, while `[[[fast]]]` does not.

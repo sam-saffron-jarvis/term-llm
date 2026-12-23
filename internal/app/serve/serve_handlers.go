@@ -2966,6 +2966,7 @@ func (s *serveServer) runtimeForFreshAgentProviderRequest(ctx context.Context, s
 	}
 	// This is an explicit whole-history replacement, not compatibility access
 	// to an existing conversation. It discards readiness without selecting.
+	_ = session.InvalidatePromptWindow(ctx, s.store, sessionID)
 	ProcessSessionInputs().Invalidate(s.store, sessionID)
 	return rt, true, nil
 }

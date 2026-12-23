@@ -82,11 +82,15 @@ func (m *Model) snapshotActiveHelperConversation() (string, []core.Message) {
 	m.messagesMu.Unlock()
 
 	systemPrompt := ""
-	for _, msg := range snapshot {
-		if msg.Role == core.RoleSystem {
-			if text := strings.TrimSpace(core.MessageText(msg.ToLLMMessage())); text != "" {
-				systemPrompt = text
-				break
+	if m.sessionInputsObserver != nil && m.config != nil {
+		systemPrompt = m.config.Chat.Instructions
+	} else {
+		for _, msg := range snapshot {
+			if msg.Role == core.RoleSystem {
+				if text := core.MessageText(msg.ToLLMMessage()); text != "" {
+					systemPrompt = text
+					break
+				}
 			}
 		}
 	}

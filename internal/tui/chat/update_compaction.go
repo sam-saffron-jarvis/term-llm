@@ -30,7 +30,7 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	m.messagesMu.Lock()
 	full := append([]session.Message(nil), m.messages...)
 	m.messagesMu.Unlock()
-	updated, activeStart, refreshed, err := session.ApplyCompaction(context.Background(), m.store, m.sess, full, msg.result)
+	updated, activeStart, refreshed, nextPrompt, hasPrompt, err := m.applyCompactionWithPrompt(context.Background(), m.sess, full, msg.result)
 	if err != nil {
 		return m.showFooterError(fmt.Sprintf("Compaction finished, but saving failed: %v", err))
 	}
@@ -42,6 +42,8 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		refreshed:   refreshed,
 		model:       msg.result.Model,
 		usage:       msg.result.Usage,
+		prompt:      nextPrompt,
+		hasPrompt:   hasPrompt,
 	})
 	m.resetPendingAssistantAfterCompaction()
 

@@ -323,9 +323,14 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		if p.pendingAssistantIdx >= 0 {
 			cbCtx, carry = session.WithPendingAssistant(cbCtx, p.rt.store, p.sessionID, p.pendingAssistantMsgID)
 		}
-		updated, _, refreshed, err := session.ApplyCompaction(cbCtx, p.rt.store, p.rt.sessionMeta, nil, result)
+		compactCtx, nextPrompt, binding, hasPromptWindow := p.rt.prepareCompactionPrompt(cbCtx, p.sessionID)
+		updated, _, refreshed, err := session.ApplyCompaction(compactCtx, p.rt.store, p.rt.sessionMeta, nil, result)
 		if err != nil {
 			return err
+		}
+		if hasPromptWindow {
+			result.SetSystemPrompt(nextPrompt)
+			p.rt.publishCompactedPrompt(p.sessionID, binding, nextPrompt)
 		}
 		if refreshed != nil {
 			p.rt.sessionMeta = refreshed

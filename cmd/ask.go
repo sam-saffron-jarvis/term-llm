@@ -194,7 +194,7 @@ func captureAskInvocation(cmd *cobra.Command) (ask.Options, ask.Dependencies) {
 		Changed: ask.FlagState{
 			User:   cmd.Flags().Changed("user"),
 			Resume: cmd.Flags().Changed("resume"), Tools: cmd.Flags().Changed("tools"),
-			System: cmd.Flags().Changed("system"), MaxTurns: cmd.Flags().Changed("max-turns"),
+			System: cmd.Flags().Changed("system-message"), MaxTurns: cmd.Flags().Changed("max-turns"),
 			Search: cmd.Flags().Changed("search"), MCP: cmd.Flags().Changed("mcp"),
 		},
 	}

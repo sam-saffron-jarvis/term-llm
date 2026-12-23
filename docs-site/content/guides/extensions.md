@@ -300,7 +300,7 @@ await a.update('ada', { [path]: 'Give one example.' }, {
 
 Map relative paths to strings, `Uint8Array` or `{content, executable}`. Omit unchanged files; `null` deletes. `ifMatch` checks revisions (`null` requires absence). On conflict (409) reload; never retry uncertain saves automatically. Saves return `{name, revisions}`, aren't crash-atomic, reject symlinks and need hard links for replacements and deletions.
 
-Agent saves validate `agent.yaml` and take effect next chat turn. `create` can shadow read-only built-ins and search paths.
+Saves validate `agent.yaml`. Existing chats keep their [rendered prompt](/guides/agents/#system-prompt-file-includes); permission edits apply independently. `create` can shadow built-ins and search paths.
 
 ### Skill files
 

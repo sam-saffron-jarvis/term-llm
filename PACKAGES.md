@@ -273,6 +273,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session/notificationdb` — implements durable logical-turn ownership and fenced notification delivery on the session SQLite transaction.
 - `internal/session/promptcachedb` — owns each session's prompt cache lifetime setting and the request times that drive its automatic mode.
 - `internal/session/promptnav` — reads bounded pages of visible user prompts and individual turns.
+- `internal/session/promptwindowdb` — owns durable prompt-window snapshots and bindings per session.
 - `internal/session/recall` — provides bounded, read-only views of a saved conversation and (on explicitly trusted personal hosts) other conversations with the same agent.
 - `internal/session/searchindex` — owns the frozen visible-message predicate and covering index for session search.
 - `internal/session/searchrank` — ranks sessions by title and conversation matches.
@@ -325,6 +326,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/tui/chat` — implements the interactive terminal chat TUI and its run lifecycle.
 - `internal/tui/chat/agentbarrier` — owns persisted TUI lifecycle delivery settlement.
 - `internal/tui/chat/composer` — provides the terminal chat editor's interactive emoji and mention popups.
+- `internal/tui/chat/promptctx` — defines runtime prompt context and compaction prompt hooks for chat TUI sessions.
 - `internal/tui/chat/streamview` — renders the chat streaming tail and tracks the script disclosures shared by the live and historical transcript.
 - `internal/tui/chat/subagentstatus` — resolves persisted TUI subagent statuses and receipts.
 - `internal/tui/inspector` — implements the read-only conversation inspector overlay.

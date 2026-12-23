@@ -422,3 +422,33 @@ func TestAgentFilesSaveUsesRegistryDirectoryKey(t *testing.T) {
 	}
 	requireAgentFile(t, r, saved.Name, "system.md", []byte("updated"))
 }
+
+func TestAgentFilesPromptOnlyEdit(t *testing.T) {
+	r, _ := fileTestRegistry(t, RegistryConfig{})
+	agent := createFileTestAgent(t, r, map[string]*AgentFileEdit{
+		"agent.yaml":       textAgentFile("name: Ada\ninclude: [notes/current.md]\n"),
+		"system.md":        textAgentFile("{{file:prompts/voice.md}}"),
+		"prompts/voice.md": textAgentFile("{{file:../memory/recent.md}}"),
+	})
+	if agent.PromptOnly {
+		t.Fatal("new agent treated as a prompt edit")
+	}
+	for _, tc := range []struct {
+		name  string
+		files map[string]*AgentFileEdit
+		want  bool
+	}{
+		{"manifest include", map[string]*AgentFileEdit{"notes/current.md": textAgentFile("current")}, true},
+		{"nested", map[string]*AgentFileEdit{"memory/recent.md": textAgentFile("current")}, true},
+		{"delete", map[string]*AgentFileEdit{"memory/recent.md": nil}, true},
+		{"opaque", map[string]*AgentFileEdit{"prompts/other.md": textAgentFile("asset")}, false},
+		{"mixed", map[string]*AgentFileEdit{"system.md": textAgentFile("updated"), "agent.yaml": textAgentFile("name: Ada\ntools:\n  enabled: [glob]\n")}, false},
+		{"script", map[string]*AgentFileEdit{"system.md": textAgentFile("{{file:tool.sh}}"), "tool.sh": textAgentFile("script")}, false},
+		{"prompt", map[string]*AgentFileEdit{"system.md": textAgentFile("ready")}, true},
+	} {
+		saved, err := r.UpdateAgentFiles(agent.Name, tc.files, nil)
+		if err != nil || saved.PromptOnly != tc.want {
+			t.Fatalf("%s: prompt only = %v; want %v; err=%v", tc.name, saved.PromptOnly, tc.want, err)
+		}
+	}
+}

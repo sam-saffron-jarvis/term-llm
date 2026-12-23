@@ -84,14 +84,17 @@ func (s *serveServer) handleOwnerAgentFiles(w http.ResponseWriter, r *http.Reque
 	s.handleAgentFiles(w, r)
 }
 
-// Invalidate lazily. The edit never cancels a live runtime, and a rebuild at
-// the next owning turn reuses the usual session input/preparation transaction.
-func (s *serveServer) agentFilesChanged(name string) {
-	inputs := ProcessSessionInputs()
-	inputs.AgentChanged(name)
-	if pin := s.cfg.agentName; agents.IsAgentPath(pin) {
-		if root, err := agents.GetUserAgentsDir(); err == nil && sameServePath(pin, filepath.Join(root, name)) {
-			inputs.AgentChanged(pin)
+// Invalidate lazily only when runtime-affecting agent files changed. Prompt-only
+// edits (system.md or included prompt documents) keep existing sessions
+// warm without forcing a continuation reset or runtime rebuild.
+func (s *serveServer) agentFilesChanged(saved agents.AgentFilesSaved) {
+	if !saved.PromptOnly {
+		inputs := ProcessSessionInputs()
+		inputs.AgentChanged(saved.Name)
+		if pin := s.cfg.agentName; agents.IsAgentPath(pin) {
+			if root, err := agents.GetUserAgentsDir(); err == nil && sameServePath(pin, filepath.Join(root, saved.Name)) {
+				inputs.AgentChanged(pin)
+			}
 		}
 	}
 	if s.cfg.ui && s.cfg.agentName == "" && s.cfgRef != nil {
