@@ -16,7 +16,7 @@ type WebSocket struct {
 	opcode                                     byte
 	fin, masked, discard, disabled, fragmented bool
 	message                                    []byte
-	started, oversized                         bool
+	started, oversized, startsMessage          bool
 	turns                                      *webSocketTurns
 	client                                     *WebSocket      // Separate client-direction frame state.
 	requestTurns                               *webSocketTurns // Non-nil only for the client decoder.
@@ -41,16 +41,20 @@ func (w *WebSocket) fail() {
 	w.disabled, w.message = true, nil
 }
 
-// FeedClient observes masked client frames for request metadata only. The same
-// owner must serialize it with Feed and Finish. It never mutates wire bytes.
-func (w *WebSocket) FeedClient(data []byte) {
+// FeedClient observes masked client frames. It reports whether the bytes
+// could start a new message (including when framing is unknown), as opposed
+// to keepalives or continuations. The owner must serialize it with Feed and
+// Finish. It never mutates wire bytes.
+func (w *WebSocket) FeedClient(data []byte) bool {
 	if w.turns == nil || w.disabled || w.parser.finished {
-		return
+		return true
 	}
 	if w.client == nil {
 		w.client = &WebSocket{parser: w.parser, need: 2, requestTurns: w.turns, activity: w.activity}
 	}
+	w.client.startsMessage = false
 	w.client.Feed(data)
+	return w.client.startsMessage || w.client.disabled
 }
 
 // LoseClientRequests drops pending request attribution on a forwarding error.
@@ -155,6 +159,7 @@ func (w *WebSocket) startFrame() {
 	w.maskOffset = 0
 	switch w.opcode {
 	case 1:
+		w.startsMessage = true
 		if w.fragmented {
 			w.fail()
 			return

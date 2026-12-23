@@ -89,6 +89,7 @@ func configure(t testing.TB, s *Service, c Config, secrets map[string]material) 
 		t.Fatal(err)
 	}
 	s.snap = snap
+	s.initializeSpending()
 }
 func route(name, prefix, upstream, header, secret string) Route {
 	return Route{Name: name, LocalPrefix: prefix, Upstream: upstream, Enabled: true, AllowHTTP: true, CallerAuth: Auth{Header: header, Prefix: "Local "}, SetHeaders: map[string]HeaderRule{"X-Upstream-Key": {Secret: secret, Prefix: "Real "}}}

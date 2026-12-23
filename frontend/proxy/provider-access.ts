@@ -14,9 +14,11 @@ import {
   check,
   dateTime,
   disclosure,
+  disposeView,
   el,
   field,
   input,
+  registerViewCleanup,
   submit,
   type UIContext,
 } from './dom';
@@ -24,6 +26,13 @@ import { clientLabel, duplicateSuffixes, lastSeen, sortCallers } from './client-
 import { termLLMConfigSection, tokenCopyRow } from './client-config-snippet';
 import { authLabel, joinLocalPrefix, routeRules } from './route-rules';
 import { providerApproval, providerName, type ProviderGroup } from './provider-groups';
+import {
+  computeSpendBreakdown,
+  formatUSD,
+  isSpendLimitEligible,
+  type SpendBreakdown,
+} from './provider-spend-format';
+import { createSpendLimitSection, spendLimitFootnote, spendOtherRow } from './provider-spend-limit';
 import { callerCurl } from './security';
 import { relayHandoff, relayRoute, relaySlotFields } from './relay-client';
 import { relaySubmit } from './relay-fields';
@@ -93,6 +102,18 @@ export function providerAccess(
   panel.className = 'route-access-panel';
   const view = el('div', panel);
   view.className = 'route-access provider-section';
+  registerViewCleanup(view, () => disposeView(panel));
+
+  const spendEligible = isSpendLimitEligible(group);
+  const activeSpendLimit = spendEligible ? group.spend_limit : undefined;
+
+  function setSpendHighlight(seriesKey?: string) {
+    for (const peer of panel.querySelectorAll<HTMLElement>(
+      '.spend-bar-part, .route-access-client.cost-row[data-spend-series], .spend-other-row[data-spend-series]',
+    )) {
+      peer.classList.toggle('lit', Boolean(seriesKey) && peer.dataset.spendSeries === seriesKey);
+    }
+  }
 
   function clients(): ProxyCaller[] {
     return current.callers.filter(
@@ -193,26 +214,52 @@ export function providerAccess(
     return form;
   }
 
-  function currentAccess(): HTMLElement {
-    const granted = sortCallers(clients());
+  function currentAccess(
+    granted: ProxyCaller[],
+    labelFor: (caller: ProxyCaller) => string,
+    breakdown?: SpendBreakdown,
+    inlineCreate?: { toggle: HTMLButtonElement; container: HTMLElement },
+  ): HTMLElement {
     // Includes clients still needing approval; each is marked below.
     const heading = el('h3', 'Clients with access');
     const section = el('div', heading);
     section.className = 'route-access-current';
+    if (granted.length) {
+      const count = el('span', String(granted.length));
+      count.className = 'route-access-count';
+      heading.append(' ', count);
+    }
+    if (inlineCreate) {
+      heading.append(inlineCreate.toggle);
+      section.append(inlineCreate.container);
+    }
     if (!granted.length) {
       const empty = el('p', 'No clients approved yet.');
       empty.className = 'route-access-empty';
       section.append(empty);
+      if (
+        activeSpendLimit &&
+        !activeSpendLimit.unavailable &&
+        breakdown &&
+        breakdown.otherMicros > 0
+      ) {
+        section.append(
+          spendOtherRow(
+            breakdown.otherMicros,
+            activeSpendLimit.period,
+            breakdown.otherColor,
+            setSpendHighlight,
+          ),
+        );
+      }
       return section;
     }
-    const count = el('span', String(granted.length));
-    count.className = 'route-access-count';
-    heading.append(' ', count);
-    const suffixes = duplicateSuffixes(current.callers);
     const list = el('ul');
     list.className = 'route-access-clients';
+    const showSpend = Boolean(activeSpendLimit && !activeSpendLimit.unavailable && breakdown);
+    const spendWhen = activeSpendLimit?.period === 'month' ? 'this month' : 'today';
     for (const caller of granted) {
-      const label = clientLabel(caller, suffixes);
+      const label = labelFor(caller);
       const name = el('span', el('strong', label));
       name.className = 'route-access-name';
       const partial = providerApproval(group, caller) === 'partial';
@@ -227,8 +274,34 @@ export function providerAccess(
       // Client-wide activity: the token's last use on any provider.
       const seen = el('small', `Last seen ${lastSeen(caller.last_used)}`);
       seen.title = caller.last_used ? dateTime(caller.last_used) : 'Never used';
-      const item = el('li', name, seen, actions(removeAccess(caller, label)));
-      item.className = 'route-access-client';
+      let item: HTMLLIElement;
+      if (showSpend && breakdown) {
+        const entry = breakdown.perClient.get(caller.id);
+        const dot = el('span');
+        dot.className = 'spend-series';
+        dot.setAttribute('aria-hidden', 'true');
+        name.prepend(dot);
+        const who = el('div', name, seen);
+        who.className = 'spend-client-who';
+        const spentMicros = entry?.spentMicros ?? 0;
+        const spentText = formatUSD(spentMicros);
+        const when = el('span', ` ${spendWhen}`);
+        when.className = 'spend-when';
+        const price = el('div', el('b', spentText), when);
+        price.className = 'spend-client-amount';
+        price.setAttribute('aria-label', `${label}: ${spentText} spent ${spendWhen}`);
+        item = el('li', who, price, actions(removeAccess(caller, label)));
+        item.className = 'route-access-client cost-row';
+        if (entry) item.style.setProperty('--series', entry.color);
+        if (spentMicros > 0) {
+          item.dataset.spendSeries = caller.id;
+          item.addEventListener('mouseenter', () => setSpendHighlight(caller.id));
+          item.addEventListener('mouseleave', () => setSpendHighlight(undefined));
+        }
+      } else {
+        item = el('li', name, seen, actions(removeAccess(caller, label)));
+        item.className = 'route-access-client';
+      }
       if (relay) {
         const instructions = disclosure(
           'Connection instructions',
@@ -248,6 +321,16 @@ export function providerAccess(
       list.append(item);
     }
     section.append(list);
+    if (showSpend && activeSpendLimit && breakdown && breakdown.otherMicros > 0) {
+      section.append(
+        spendOtherRow(
+          breakdown.otherMicros,
+          activeSpendLimit.period,
+          breakdown.otherColor,
+          setSpendHighlight,
+        ),
+      );
+    }
     return section;
   }
 
@@ -377,6 +460,7 @@ export function providerAccess(
     });
     const footer = actions(dismiss);
     footer.classList.add('client-token-footer');
+    disposeView(panel);
     panel.replaceChildren(
       heading,
       el(
@@ -409,7 +493,11 @@ export function providerAccess(
 
   // Creating a client is rare once any exist, so it stays behind New client
   // unless there is nothing to approve yet.
-  function createClient(open: boolean): HTMLElement {
+  function createClient(open: boolean): {
+    section: HTMLElement;
+    toggle: HTMLButtonElement;
+    form: HTMLFormElement;
+  } {
     const name = input();
     name.required = true;
     name.maxLength = 80;
@@ -485,22 +573,65 @@ export function providerAccess(
     ready = true;
     const section = el('div', toggle, form);
     section.className = 'route-access-create';
-    return section;
+    return { section, toggle, form };
   }
 
   function renderBody() {
     if (tokenShown) return;
+    disposeView(panel);
     const parts: HTMLElement[] = [];
-    if (canApprove()) {
-      // Adding is the action; it stays above a list that can grow long.
-      const add = el('div');
-      add.className = 'route-access-add';
-      const existing = grantExisting();
-      if (existing) add.append(existing);
-      if (!native) add.append(createClient(!current.callers.some((caller) => !caller.revoked)));
-      if (add.childElementCount) parts.push(add);
+    const granted = sortCallers(clients());
+    const suffixes = duplicateSuffixes(current.callers);
+    const labelFor = (caller: ProxyCaller) => clientLabel(caller, suffixes);
+    const breakdown =
+      activeSpendLimit && !activeSpendLimit.unavailable
+        ? computeSpendBreakdown(activeSpendLimit, granted, labelFor)
+        : undefined;
+
+    if (spendEligible) {
+      parts.push(
+        createSpendLimitSection({
+          group,
+          state: current,
+          getRevision: () => current.revision,
+          api,
+          context,
+          readonly: current.mode === 'file',
+          granted,
+          labelFor,
+          breakdown,
+          tokenGuard,
+          mutate,
+          focusKey,
+          onHighlight: setSpendHighlight,
+        }),
+      );
     }
-    parts.push(currentAccess());
+
+    let inlineCreate: { toggle: HTMLButtonElement; container: HTMLElement } | undefined;
+    if (canApprove()) {
+      const existing = grantExisting();
+      const hasActiveCallers = current.callers.some((caller) => !caller.revoked);
+      const created = !native ? createClient(!hasActiveCallers) : undefined;
+      if (spendEligible && !existing && created && hasActiveCallers) {
+        // When every existing client is already approved, tuck the collapsed New client
+        // trigger onto the Clients with access heading so the spend card stays primary.
+        const container = el('div', created.form);
+        container.className = 'route-access-create spend-inline-create';
+        inlineCreate = { toggle: created.toggle, container };
+      } else {
+        // Adding is the action; it stays above a list that can grow long.
+        const add = el('div');
+        add.className = 'route-access-add';
+        if (existing) add.append(existing);
+        if (created) add.append(created.section);
+        if (add.childElementCount) parts.push(add);
+      }
+    }
+    parts.push(currentAccess(granted, labelFor, breakdown, inlineCreate));
+    if (spendEligible) {
+      parts.push(spendLimitFootnote(group, current));
+    }
     const scope = el(
       'p',
       'Approval covers every current route of this provider. Tokens and access to other providers are unchanged.',
@@ -518,7 +649,9 @@ export function providerAccess(
     if (current.mode === 'file') {
       const note = el(
         'p',
-        'Routes are file-managed. Approvals are editable, but a configuration reload may drop incompatible grants.',
+        spendEligible
+          ? 'Routes and spending limits are file-managed. Approvals are editable, but a configuration reload may drop incompatible grants.'
+          : 'Routes are file-managed. Approvals are editable, but a configuration reload may drop incompatible grants.',
       );
       note.className = 'provider-note';
       parts.push(note);

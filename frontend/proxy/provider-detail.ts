@@ -13,7 +13,19 @@ import {
   routeSharedNativeAccount,
   type NativeProvider,
 } from './native';
-import { actions, badge, button, dateTime, el, field, input, submit, type UIContext } from './dom';
+import {
+  actions,
+  badge,
+  button,
+  dateTime,
+  disposeView,
+  el,
+  field,
+  input,
+  registerViewCleanup,
+  submit,
+  type UIContext,
+} from './dom';
 import {
   providerFamilies,
   providerName,
@@ -21,6 +33,7 @@ import {
   type ProviderGroup,
 } from './provider-groups';
 import { approvalCounts, providerDot, syncProviderStatus } from './provider-list';
+import { spendLimitHeaderBadge } from './provider-spend-format';
 import { providerRouteAction } from './provider-onboarding';
 import { providerAccess } from './provider-access';
 import { createProviderConfigSection } from './provider-config';
@@ -181,6 +194,14 @@ export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): 
   if (group.reason) {
     const status = el('span', group.reason);
     status.className = `provider-status provider-status-${group.status}`;
+    status.dataset.statusKind = 'health';
+    title.append(status);
+  }
+  const spendBadge = spendLimitHeaderBadge(group);
+  if (spendBadge) {
+    const status = el('span', spendBadge.text);
+    status.className = `provider-status provider-spend-status provider-status-${spendBadge.tone}`;
+    status.dataset.statusKind = 'spend';
     title.append(status);
   }
   const family = providerFamilies.find(([id]) => id === group.family)?.[1] ?? group.family;
@@ -200,7 +221,8 @@ export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): 
   if (relay) meta.append(el('span', group.routes[0].upstream));
 
   // ------------------------------------------------------------- access
-  const access = el('div', providerAccess(group, state, api, componentContext()));
+  const accessView = providerAccess(group, state, api, componentContext());
+  const access = el('div', accessView);
   const seenNative = new Set<NativeProvider>();
   if (!readonly) {
     for (const { route } of routes) {
@@ -647,5 +669,6 @@ export function providerDetail(group: ProviderGroup, deps: ProviderDetailDeps): 
   const native = group.routes.map((route) => routeNativeProvider(route, state)).find(Boolean);
   if (native) view.dataset.focus = `native:${native.launcher}`;
   view.setAttribute('aria-label', providerTitle(group));
+  registerViewCleanup(view, () => disposeView(accessView));
   return view;
 }

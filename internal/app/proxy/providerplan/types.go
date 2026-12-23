@@ -51,10 +51,18 @@ type Route struct {
 	SetHeaders         map[string]HeaderRule `json:"set_headers" yaml:"set_headers"`
 	RequestIDHeader    string                `json:"request_id_header,omitempty" yaml:"request_id_header,omitempty"`
 }
+
+// SpendLimit is a provider-wide admission limit in millionths of a US dollar.
+type SpendLimit struct {
+	Period      string `json:"period" yaml:"period"`
+	LimitMicros int64  `json:"limit_micros" yaml:"limit_micros"`
+}
+
 type Provider struct {
-	Label  string                             `json:"label" yaml:"label"`
-	Family string                             `json:"family,omitempty" yaml:"family,omitempty"`
-	Client *proxyprofile.ClientProviderConfig `json:"client,omitempty" yaml:"client,omitempty"`
+	SpendLimit *SpendLimit                        `json:"spend_limit,omitempty" yaml:"spend_limit,omitempty"`
+	Label      string                             `json:"label" yaml:"label"`
+	Family     string                             `json:"family,omitempty" yaml:"family,omitempty"`
+	Client     *proxyprofile.ClientProviderConfig `json:"client,omitempty" yaml:"client,omitempty"`
 }
 
 // Plan contains only the parts of configuration changed by adding a provider.

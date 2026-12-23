@@ -3,6 +3,7 @@ package costs
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -138,24 +139,31 @@ func (b *usageObserverBody) Close() error {
 
 // ResponsesWebSocket returns the tap observing a Responses WebSocket body that
 // NewUsageObserver installed. It reports false when its turns cannot be observed.
-func ResponsesWebSocket(body io.ReadCloser) (*usagetap.WebSocket, bool) {
+// Install the optional new-message check before the first read or write.
+func ResponsesWebSocket(body io.ReadCloser, allowMessage func() bool) (*usagetap.WebSocket, bool) {
 	duplex, ok := body.(*usageObserverDuplex)
 	if !ok || duplex.disabled || duplex.protocol != usagetap.Responses {
 		return nil, false
 	}
 	tap, ok := duplex.tap.(*usagetap.WebSocket)
+	if ok {
+		duplex.allowMessage = allowMessage
+	}
 	return tap, ok
 }
 
 type usageObserverDuplex struct {
 	*usageObserverBody
-	writer io.Writer
+	writer       io.Writer
+	allowMessage func() bool
 }
 
 func (b *usageObserverDuplex) Write(p []byte) (int, error) {
 	// Feed before forwarding, so a fast provider cannot reply before the
 	// request's metadata is visible to the concurrent reader. No I/O under mu.
-	b.observeClientWrite(p, false)
+	if b.observeClientWrite(p, false) && b.allowMessage != nil && !b.allowMessage() {
+		return 0, net.ErrClosed
+	}
 	n, err := b.writer.Write(p)
 	if err != nil || n != len(p) {
 		b.observeClientWrite(nil, true)
@@ -163,7 +171,8 @@ func (b *usageObserverDuplex) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (b *usageObserverDuplex) observeClientWrite(p []byte, failed bool) {
+func (b *usageObserverDuplex) observeClientWrite(p []byte, failed bool) (startsMessage bool) {
+	startsMessage = true // Fail closed if observation is unavailable.
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	tap, ok := b.tap.(*usagetap.WebSocket)
@@ -177,7 +186,7 @@ func (b *usageObserverDuplex) observeClientWrite(p []byte, failed bool) {
 	}()
 	if failed {
 		tap.LoseClientRequests()
-	} else {
-		tap.FeedClient(p)
+		return true
 	}
+	return tap.FeedClient(p)
 }

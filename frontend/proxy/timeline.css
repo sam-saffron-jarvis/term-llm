@@ -659,6 +659,52 @@
   font-size: 0.8rem;
 }
 
+.timeline-timezone {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+}
+
+.timeline-timezone button {
+  padding: 0.25rem 0.1rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.26em;
+}
+
+.timeline-timezone button + button {
+  position: relative;
+  margin-inline-start: 0.5rem;
+}
+
+.timeline-timezone button + button::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -0.5rem;
+  top: 50%;
+  height: 1em;
+  border-inline-start: 1px solid var(--border-strong);
+  transform: translateY(-50%);
+}
+
+.timeline-timezone button[aria-pressed='true'] {
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.timeline-timezone button:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  text-decoration-style: solid;
+}
+
 .timeline-status {
   display: inline-flex;
   align-items: center;
@@ -734,6 +780,10 @@
 }
 
 @media (pointer: coarse) {
+  .timeline-timezone button {
+    min-width: 44px;
+  }
+
   .timeline-pick {
     min-height: 44px;
   }

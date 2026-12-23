@@ -111,7 +111,7 @@ func observeSpeedWebSocket(t *testing.T, route Route, body, response string, sta
 	up := &speedTestDuplex{Reader: bytes.NewReader(wire)}
 	resp := &http.Response{Request: httptest.NewRequest("GET", route.Upstream+"/responses", nil), StatusCode: 101, Body: up}
 	costs.NewUsageObserver(route, resp, nil)
-	tap, ok := costs.ResponsesWebSocket(resp.Body)
+	tap, ok := costs.ResponsesWebSocket(resp.Body, nil)
 	if !ok {
 		t.Fatal("WebSocket response is not observed")
 	}

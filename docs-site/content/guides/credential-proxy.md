@@ -1380,22 +1380,27 @@ go back. Changing the metric, time range, or split keeps the active filters.
 
 **Tokens** also splits usage into input, output, cache reads, and cache writes
 for the range and each group. Hover over a bar to see its biggest contributors,
-or [click it](#explain-a-bar) to see what they paid for. The chart uses your
-browser timezone: Today starts at local midnight, and longer ranges use local
-calendar days. Currencies remain separate.
+or [click it](#explain-a-bar) to see what they paid for. Currencies remain separate.
 
-The address bar reflects the metric, range, split, and currency. Reload or
-bookmark that URL to restore those preferences; opening bare `/_proxy/` restores
-this browser’s last selection. Drill-down filters apply only while the Home view
-is open; client, provider, and model identities are not saved in the URL or in
-browser storage. **Reset view** clears the drill-down and returns to the default.
+Home starts in your browser’s timezone. Under the chart, click **UTC** beside
+**Times in** or click your local timezone to switch back. **Today** starts at
+midnight in the selected timezone. Longer ranges and the **Custom** calendar
+use the same day boundaries, so totals can change. If your browser already
+uses UTC, there’s nothing to switch.
+
+The address bar reflects the metric, range, split, currency and UTC selection.
+Reload or bookmark that URL to restore those preferences; opening bare
+`/_proxy/` restores this browser’s last selection. Drill-down filters apply only
+while the Home view is open; client, provider, and model identities are not saved
+in the URL or in browser storage. **Reset view** clears the filters and restores
+the default chart without changing your timezone.
 
 Only traffic through this proxy is counted. Missing evidence is not zero.
 Provider token semantics are normalized without counting caches/reasoning twice;
 legacy token history is recoverable only while original evidence remains.
-The chart timezone does not change plan summaries or monthly alerts. Set their
-timezone and the optional monthly alert under **Money settings**. Alerts warn;
-they never stop requests.
+The chart timezone does not change plan summaries, monthly alerts or provider
+spending-limit resets. Those use the **Billing timezone** under **Money
+settings**. Monthly alerts warn; they never stop requests.
 
 Pricing uses the shared **models.dev** catalog, with exact provider/model matches
 and published context tiers. Explicit operator rate cards override the catalog;
@@ -1479,13 +1484,13 @@ automatically repriced. Subscription fees and savings are not inferred; estimate
 exclude taxes, discounts, credits and fees.
 
 On **Home**, choose **Custom** beside Today, 7d and 30d to compare up to 400
-local calendar days. Use the quick picks, click or drag between two days,
+calendar days in the chart timezone. Use the quick picks, click or drag between two days,
 Shift-click to extend a range, or click a month name to select that month.
 Use arrow keys to move within the calendar and Enter or Space to select dates.
 You can also type `YYYY-MM-DD`, `Nov 3`, or `3 Nov` (numeric slash dates are
 ambiguous and not accepted). The calendar's spend bars and preview use the
 selected currency and active client, provider and model filters. The chart shows
-hours for one day, days for 2–62 days, and local Monday-start weeks for longer
+hours for one day, days for 2–62 days, and Monday-start weeks for longer
 ranges. Today is in progress; earlier end dates include the full day.
 
 The timeline endpoint accepts `range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD`
@@ -1496,6 +1501,54 @@ the latest 400 local days. Responses include `grain`, `history_start` (the first
 retained timestamp, or `null`), and the requested `from` and `to` for custom
 ranges. The custom prior window covers the same number of local dates immediately
 before `from` and is omitted without covering history.
+
+### Shared provider spending limits
+
+Open **Providers → Access** and set a daily or monthly USD limit. For example,
+with **$10 per day** on OpenAI, if two clients spend $6 and $4, the proxy
+rejects the next request from **either** client with **HTTP 429** and a
+`Retry-After` header. The limit covers all routes of that provider. Other
+providers keep working. The monthly alert on Home still only warns.
+
+The proxy counts recorded pay-as-you-go USD charges and estimates (including
+lower bounds), not subscription equivalents or calls made outside the proxy.
+It checks the total in memory before forwarding. **It does not reserve funds**:
+a request that takes the total over the limit finishes normally, as do other
+requests already in flight. Several concurrent requests can overshoot by more
+than one request's cost. A failed or interrupted request may still cost money
+upstream even if the proxy never receives usage for it.
+
+Spending follows the request's **start time** in `money.timezone` (UTC by
+default). A day resets at local midnight and a month on the first. Changing
+the limit or restarting the proxy counts earlier spending in the same period.
+The per-client amounts explain the total; they are not separate allowances.
+
+A completed billable call with no usable USD price pauses new requests with
+**HTTP 503** rather than counting as free. Check the price and usage settings.
+Adding a price does not reprice past requests: wait for the reset or remove the
+limit to resume. The proxy also pauses if it cannot verify the spending total.
+If history was temporarily unavailable, save the limit again to retry.
+
+Enabling a limit or changing its period or billing timezone rebuilds the total.
+While that happens, only the affected providers pause new requests. Changing
+just the amount normally reuses the current total.
+
+While a limit is active, the proxy rejects known unmetered operations such as
+embeddings, image generation, audio transcription and unmetered live sockets
+with **HTTP 503** before forwarding them. That refusal does not pause other
+requests. WebSockets require metered Responses turns.
+
+Limits are available for pay-as-you-go providers with automatic usage tracking.
+In operator YAML, add `spend_limit` to the provider, not to a route. Use `day`
+or `month` and a positive integer in millionths of a US dollar. Omit the field
+for no limit. For example, on an existing provider:
+
+```yaml
+providers:
+  openai:
+    label: OpenAI
+    spend_limit: {period: day, limit_micros: 10000000}
+```
 
 ### Explain a bar
 
@@ -2009,6 +2062,15 @@ stops admission, drains for 20 seconds, then cancels remaining work.
 A response has to start within the request timeout. After that it can take as long
 as it likes, but is cut off if it sends nothing for that long. A client that stops
 reading is dropped after the same time. MCP requests have to finish within it.
+
+### Provider spending limits (schemas v16–17)
+
+The upgrade leaves existing providers uncapped. It adds a record of future
+provider renames so a spending limit follows a rename in the UI without
+rewriting request history or repricing past calls. The proxy builds compact
+spending summaries alongside the existing 15-minute timeline summaries.
+The first read after upgrading can take longer while those summaries rebuild.
+Back up proxy state first: older binaries cannot open the upgraded store.
 
 ### Structured signing secrets (schema v14)
 

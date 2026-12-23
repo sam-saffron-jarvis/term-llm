@@ -70,6 +70,18 @@ func (s Selection) Calendar(now time.Time, loc *time.Location) (Response, error)
 	}
 }
 
+// BillingPeriod returns the half-open calendar day or month containing local.
+// Advance civil dates, not elapsed hours, including when midnight is skipped.
+func BillingPeriod(local time.Time, period string) (start, end time.Time) {
+	y, m, d := local.Date()
+	months, days := 0, 1
+	if period == "month" {
+		d, months, days = 1, 1, 0
+	}
+	civil := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	return localBoundary(civil, local.Location()), localBoundary(civil.AddDate(0, months, days), local.Location())
+}
+
 // time.Date may move midnight backward on a DST gap. Use the first instant
 // of that date (or the next available date when a civil day was skipped).
 func localBoundary(civil time.Time, loc *time.Location) time.Time {

@@ -160,6 +160,11 @@ func TestMoneyModelsDevProviderIdentity(t *testing.T) {
 		{"https://api.anthropic.com", "", "anthropic"},
 		{"https://api.anthropic.com/v1/", "", "anthropic"},
 		{"https://api.venice.ai/api/v1", "", "venice"},
+		{"https://OPENROUTER.ai:443/api/v1/", "", "openrouter"},
+		{"https://opencode.ai/zen/go", "", "opencode-go"},
+		{"https://opencode.ai/inference/go/v1", "", "opencode-go"},
+		{"https://cli-chat-proxy.grok.com/v1", "work", "xai"},
+		{"https://cli-chat-proxy.grok.com/v1", "", ""},
 		{"https://generativelanguage.googleapis.com/v1beta", "", "google"},
 		{"https://chatgpt.com/backend-api/codex", "family", "openai"},
 		{"https://daily-cloudcode-pa.googleapis.com", "agy", "google"},
@@ -174,6 +179,12 @@ func TestMoneyModelsDevProviderIdentity(t *testing.T) {
 		if got != test.want {
 			t.Errorf("%s: %q, want %q", test.upstream, got, test.want)
 		}
+	}
+	// Only built-in profile metadata is fixed. The same custom endpoint
+	// must follow the active catalog, not a previous lookup.
+	other := proxyCatalog(t, `{"changed":{"api":"https://independent.example/v1","models":{"fixture":{}}}}`)
+	if got := catalogProvider(providerplan.Route{Upstream: "https://independent.example/v1"}, other); got != "changed" {
+		t.Fatalf("stale catalog provider: %q", got)
 	}
 }
 

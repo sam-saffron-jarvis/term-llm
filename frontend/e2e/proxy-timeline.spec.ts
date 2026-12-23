@@ -100,18 +100,20 @@ function timeline(
   group: ChartGroup,
   scope: TimelineScope = {},
   dates?: TimelineDates,
+  zone = timezone,
 ): MoneyTimeline {
   const slots = dates
     ? (Date.parse(dates.to) - Date.parse(dates.from)) / 86400000 + 1
     : { today: 12, '7d': 7, '30d': 30 }[range as Exclude<ChartRange, 'custom'>];
   const interval = range === 'today' ? 3600000 : 86400000;
+  const offset = zone === 'UTC' ? 'Z' : '+11:00';
   const end =
     Date.parse(
       dates
-        ? `${dates.to}T00:00:00+11:00`
+        ? `${dates.to}T00:00:00${offset}`
         : range === 'today'
-          ? '2026-11-20T12:00:00+11:00'
-          : '2026-11-21T00:00:00+11:00',
+          ? `2026-11-20T12:00:00${offset}`
+          : `2026-11-21T00:00:00${offset}`,
     ) + (dates ? interval : 0);
   function usage(i: number, grouping: ChartGroup): TimelineSeries[] {
     return models.flatMap((model, j): TimelineSeries[] => {
@@ -178,10 +180,10 @@ function timeline(
     };
   });
   return {
-    timezone: 'Australia/Sydney',
+    timezone: zone,
     range,
     grain: range === 'today' ? 'hour' : 'day',
-    history_start: '2026-07-01T00:00:00+10:00',
+    history_start: zone === 'UTC' ? '2026-07-01T00:00:00Z' : '2026-07-01T00:00:00+10:00',
     from: dates?.from,
     to: dates?.to,
     start: buckets[0]!.start,
@@ -233,7 +235,9 @@ test.beforeEach(async ({ page }) => {
           range === 'custom'
             ? { from: url.searchParams.get('from')!, to: url.searchParams.get('to')! }
             : undefined;
-        return route.fulfill({ json: timeline(range, group, scope, dates) });
+        return route.fulfill({
+          json: timeline(range, group, scope, dates, url.searchParams.get('timezone') ?? timezone),
+        });
       }
       case `${timelinePath}/interval`: {
         const start = Date.parse(url.searchParams.get('start')!);
@@ -334,6 +338,44 @@ test('Home filter controls persist across reload and bare URLs; a shared query w
   await chart.getByRole('button', { name: 'Reset view', exact: true }).click();
   await expect(chart.locator('[data-bucket]')).toHaveCount(30);
   await expectQuery(page, defaultQuery);
+});
+
+test('Home remembers the chart timezone for bare URLs and calendar spend', async ({ page }) => {
+  // Already November 21 in Sydney, but still November 20 in UTC.
+  await page.clock.setFixedTime(new Date('2026-11-20T16:00:00Z'));
+  const group = page.locator('.timeline-footer').getByRole('group', { name: 'Chart timezone' });
+  const local = group.getByRole('button', { name: timezone, exact: true });
+  const utc = group.getByRole('button', { name: 'UTC', exact: true });
+  const request = { range: '30d', group: 'model' };
+  const expectZone = async (isUTC: boolean) => {
+    await expectQuery(page, isUTC ? { ...defaultQuery, timezone: 'UTC' } : defaultQuery);
+    await expect(local).toHaveAttribute('aria-pressed', String(!isUTC));
+    await expect(utc).toHaveAttribute('aria-pressed', String(isUTC));
+  };
+
+  await expectTimelineRequest(page, request, () => page.goto(home));
+  await expectZone(false);
+  for (const action of [() => utc.click(), () => page.goto(home)]) {
+    await expectTimelineRequest(page, { ...request, timezone: 'UTC' }, action);
+    await expectZone(true);
+  }
+
+  await expectTimelineRequest(
+    page,
+    {
+      range: 'custom',
+      group: 'total',
+      timezone: 'UTC',
+      from: '2026-07-01',
+      to: '2026-11-20',
+      grain: 'day',
+    },
+    () => page.getByRole('button', { name: 'Custom', exact: true }).click(),
+  );
+  const popup = page.getByRole('dialog', { name: 'Choose a date range' });
+  await popup.getByRole('button', { name: 'Cancel' }).click();
+  await expectTimelineRequest(page, request, () => local.click());
+  await expectZone(false);
 });
 
 test('Home opens and saves money settings without losing the selected timeline view', async ({

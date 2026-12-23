@@ -11,16 +11,20 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 )
 
-func ValidateMoneySettings(s routeconfig.MoneySettings) error {
-	if s.Timezone != "" {
-		if _, err := time.LoadLocation(s.Timezone); err != nil {
-			return fmt.Errorf("money timezone: %w", err)
-		}
+// ValidateMoneySettings returns the billing location so a published policy can
+// keep using the exact calendar that passed validation, without reloading tzdata.
+func ValidateMoneySettings(s routeconfig.MoneySettings) (*time.Location, error) {
+	loc, err := time.LoadLocation(s.Timezone) // empty means UTC
+	if err != nil {
+		return nil, fmt.Errorf("money timezone: %w", err)
 	}
 	if b := s.Budget; b != nil && (!pricing.ValidCurrency(b.Currency) || b.LimitMicros < 0 || b.LimitMicros > pricing.MaxMoneyMicros) {
-		return fmt.Errorf("invalid warning budget")
+		return nil, fmt.Errorf("invalid warning budget")
 	}
-	return pricing.ValidateMoneyRates(s.Rates)
+	if err := pricing.ValidateMoneyRates(s.Rates); err != nil {
+		return nil, err
+	}
+	return loc, nil
 }
 
 type MoneyTotal struct {
@@ -106,22 +110,18 @@ type MoneySummaryBuilder struct {
 
 // NewMoneySummaryBuilder starts a summary of the calendar month containing now.
 func NewMoneySummaryBuilder(now time.Time, settings routeconfig.MoneySettings) (*MoneySummaryBuilder, error) {
-	if err := ValidateMoneySettings(settings); err != nil {
-		return nil, err
-	}
-	zone := settings.Timezone
-	if zone == "" {
-		zone = "UTC"
-	}
-	loc, err := time.LoadLocation(zone)
+	loc, err := ValidateMoneySettings(settings)
 	if err != nil {
 		return nil, err
 	}
+	zone := loc.String()
 	local := now.In(loc)
+	month, _ := moneytimeline.BillingPeriod(local, "month")
+	today, _ := moneytimeline.BillingPeriod(local, "day")
 	return &MoneySummaryBuilder{
 		now: now, settings: settings,
-		month:   time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, loc),
-		today:   time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc),
+		month:   month,
+		today:   today,
 		summary: MoneySummary{AsOf: now, Timezone: zone, MonthLabel: local.Format("January 2006"), Month: emptyMoneyPeriod(), Today: emptyMoneyPeriod(), Devices: []MoneyBreakdown{}, Apps: []MoneyBreakdown{}, Providers: []MoneyBreakdown{}},
 		groups:  []map[string]*MoneyBreakdown{{}, {}, {}},
 	}, nil

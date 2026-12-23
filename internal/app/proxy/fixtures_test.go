@@ -31,7 +31,7 @@ func assertPlanActualUnchanged(t *testing.T, m Money, kind string) {
 	}
 }
 
-func proxyCatalog(t *testing.T, body string) *modelsdev.Client {
+func proxyCatalog(t testing.TB, body string) *modelsdev.Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
 	defer server.Close()

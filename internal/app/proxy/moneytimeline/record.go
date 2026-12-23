@@ -1,9 +1,10 @@
 package moneytimeline
 
 import (
+	"time"
+
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
-	"time"
 )
 
 // MoneyRecord is a frozen finish-time snapshot mapped by the owner from request
@@ -13,6 +14,11 @@ type MoneyRecord struct {
 	DeviceID, Device, App, Provider string
 	Tag                             string `json:"tag,omitempty"`
 	Paused                          bool
-	Money                           pricing.Money
-	Usage                           *usagetap.ObservedUsage `json:"usage,omitempty"`
+	// Admission evidence is separate from the historical route label. A
+	// successful call without usage must not look like a pending request.
+	Revision   int64  `json:"revision,omitempty"`
+	ProviderID string `json:"provider_id,omitempty"`
+	Unmetered  bool   `json:"unmetered,omitempty"`
+	Money      pricing.Money
+	Usage      *usagetap.ObservedUsage `json:"usage,omitempty"`
 }

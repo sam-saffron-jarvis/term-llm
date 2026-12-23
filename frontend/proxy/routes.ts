@@ -270,9 +270,11 @@ export function routesView(
     },
   };
 
+  let disposeDetailSlot: (() => void) | undefined;
   registerViewCleanup(view, () => {
     poller.dispose();
     disposeView(composer);
+    disposeDetailSlot?.();
   });
 
   if (readonly) {
@@ -448,9 +450,11 @@ export function routesView(
   if (groups.length) {
     const detailSlot = el('div');
     detailSlot.className = 'provider-detail-slot';
+    disposeDetailSlot = () => disposeView(detailSlot);
     const renderDetail = () => {
       const group = groups.find((entry) => entry.id === prefs.selected);
       if (!group) return;
+      disposeView(detailSlot);
       const detail = group.mcp
         ? mcpProviderDetail(group, {
             state,

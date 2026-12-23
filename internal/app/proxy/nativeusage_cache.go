@@ -15,12 +15,19 @@ func (s *Service) openNativeUsage() {
 	s.reconcileNativeUsageLocked()
 }
 
-// Every committed snapshot edit publishes its source changes together. Startup
-// calls this before sharing the service; otherwise the caller holds s.mu.
+// Publish all snapshot-dependent state together under s.mu. A policy change
+// requiring a history read drops the lock only after publication. Callers
+// must complete any live cancellation before publishing and reply using next.
 func (s *Service) publishSnapshotLocked(next *snapshot) {
+	previous := s.snap
 	s.snap = next
 	s.reconcileHealthLocked()
 	s.reconcileNativeUsageLocked()
+	if finish := s.prepareSpendingLocked(previous); finish != nil {
+		s.mu.Unlock()
+		defer s.mu.Lock()
+		finish()
+	}
 }
 
 func (s *Service) reconcileNativeUsageLocked() {

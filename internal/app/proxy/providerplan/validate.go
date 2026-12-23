@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/grantscope"
 	"github.com/term-llm/term-llm/internal/app/proxy/pathpolicy"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
 	"golang.org/x/net/http/httpguts"
@@ -101,6 +102,11 @@ func (c Plan) Validate(defaults map[string]string, secretCount int) error {
 }
 
 func validateProvider(id string, p Provider, routes []Route) error {
+	if limit := p.SpendLimit; limit != nil {
+		if limit.Period != "day" && limit.Period != "month" || limit.LimitMicros <= 0 || limit.LimitMicros > pricing.MaxMoneyMicros {
+			return fmt.Errorf("spend_limit requires period day or month and a positive USD limit_micros up to %d", pricing.MaxMoneyMicros)
+		}
+	}
 	if p.Family == RelayFamily {
 		return validateRelay(p, routes)
 	}

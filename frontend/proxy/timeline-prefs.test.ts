@@ -16,6 +16,7 @@ it('keeps a bookmark self-contained without adding history entries or losing nav
     range: 'today',
     currency: 'AUD',
     detail: 'trace',
+    timezone: 'UTC',
   } as const;
   writeTimelinePrefs(prefs);
   expect(window.history.length).toBe(length);
@@ -28,7 +29,13 @@ it('keeps a bookmark self-contained without adding history entries or losing nav
 });
 
 it('uses saved filters on bare Home but not for fields omitted by a shared link', () => {
-  const prefs = { metric: 'tokens', group: 'client', range: 'today', currency: 'CAD' } as const;
+  const prefs = {
+    metric: 'tokens',
+    group: 'client',
+    range: 'today',
+    currency: 'CAD',
+    timezone: 'UTC',
+  } as const;
   writeTimelinePrefs(prefs);
   window.history.replaceState(null, '', '/_proxy/');
   expect(readTimelinePrefs()).toEqual(prefs);
@@ -36,6 +43,7 @@ it('uses saved filters on bare Home but not for fields omitted by a shared link'
   expect(readTimelinePrefs()).toEqual({ ...defaultTimelinePrefs, range: '7d' });
   writeTimelinePrefs(defaultTimelinePrefs);
   expect(new URL(window.location.href).searchParams.has('currency')).toBe(false);
+  expect(new URL(window.location.href).searchParams.has('timezone')).toBe(false);
   window.history.replaceState(null, '', '/_proxy/');
   expect(readTimelinePrefs()).toEqual(defaultTimelinePrefs);
 });
@@ -47,7 +55,7 @@ it('validates URL filters and still restores from the URL when storage is unavai
   window.history.replaceState(
     null,
     '',
-    '/_proxy/?group=wrong&range=6m&metric=counts&currency=123&detail=explain',
+    '/_proxy/?group=wrong&range=6m&metric=counts&currency=123&detail=explain&timezone=Europe/London',
   );
   expect(readTimelinePrefs()).toEqual(defaultTimelinePrefs);
   window.history.replaceState(null, '', '/_proxy/');

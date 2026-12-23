@@ -24,6 +24,7 @@ type Record struct {
 	Money                 *pricing.Money             `json:"money,omitempty"`
 	SpeedTierBasis        string                     `json:"speed_tier_basis,omitempty"`
 	Provider              string                     `json:"provider,omitempty"`
+	ProviderID            string                     `json:"provider_id,omitempty"` // Configured owner when different from the route.
 	App                   string                     `json:"app,omitempty"`
 	ID                    string                     `json:"id"`
 	Seq                   int64                      `json:"seq"`

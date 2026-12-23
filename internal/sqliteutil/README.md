@@ -146,6 +146,17 @@ Unknown unversioned schemas fail closed with a structural description and recove
   rejects v14 for read-write use. Stop older writers before upgrading and restore
   a protected v13 backup to downgrade.
 
+- Proxy v16 adds `spend_renames` to attribute existing spending to renamed
+  providers by configuration revision. There is no backfill or change to frozen
+  money evidence. The v15 binary rejects v16 for read-write use. Stop older
+  writers before upgrading and restore a protected v15 backup to downgrade.
+
+- Proxy v17 adds the indexed `spend_rollup` alongside the existing timeline
+  summaries. The migration marks recent (33 days) summarized slots for the
+  existing warmer to rebuild, without changing frozen request evidence. The
+  v16 binary rejects v17 for writes. Stop older writers before upgrading and
+  restore a protected backup from the previous version to downgrade.
+
 - Session v82 adds `session_code_cells` to reserve issued script cell IDs per
   session. It does not backfill legacy IDs or retain cells. The v81 binary
   rejects v82 for writes; stop older writers before upgrading and restore a

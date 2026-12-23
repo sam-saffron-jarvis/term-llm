@@ -348,7 +348,6 @@ func (s *Service) clearNativeSetup(w http.ResponseWriter, r *http.Request, provi
 		return
 	}
 	// Publication and live cancellation are strictly after the durable commit.
-	s.publishSnapshotLocked(next)
 	s.reconcileSockets(next)
 	for name := range accounts {
 		s.cancelAccountSockets(name)
@@ -356,5 +355,6 @@ func (s *Service) clearNativeSetup(w http.ResponseWriter, r *http.Request, provi
 	for _, id := range revoked {
 		s.cancelCallerSockets(id)
 	}
+	s.publishSnapshotLocked(next)
 	jsonReply(w, 200, map[string]int64{"revision": next.revision})
 }

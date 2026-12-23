@@ -123,6 +123,21 @@ proxy-only upstream headers). Only explicit **Clean pasted YAML** uses
 unsaved drafts in memory only and discard them on sign-out. New model fields
 must be capability-gated for clients whose strict decoder predates them.
 
+**Providers → Access** renders a shared daily or monthly USD spending limit
+above client approvals only when `GET /_proxy/api/state` marks the provider
+`spend_limit_eligible: true` (pay-as-you-go providers with automatic metering;
+plans, relays, MCP and local-only providers never show spend controls). Writes
+use revisioned `PUT /_proxy/api/providers/{id}/spend-limit` with `{revision,
+spend_limit}`. Removal requires confirmation and sends `{revision, spend_limit:
+null}`. File mode renders read-only.
+`GET /_proxy/api/providers/{id}/spend-limit?period=day|month` runs
+only on demand when opening the editor from off or switching periods, never on
+routine visits, and preview failures never default to zero. Blocked (`429`) and
+paused (`503` for unpriced or unavailable totals) states surface a persistent
+header badge and sidebar note separate from provider health. `/config`
+roundtrips omit live spend fields and the route-form config diff ignores
+volatile spend counters.
+
 **Admin → Request headers** edits the proxy-wide `strip_request_headers` list
 with a revisioned `PUT /_proxy/api/strip-request-headers`. The optional quick-add
 buttons only insert editable names into the draft. Never save preset IDs or send

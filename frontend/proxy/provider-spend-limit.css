@@ -1,0 +1,632 @@
+/* Shared provider spending limit inside Providers → Access. */
+.provider-detail-slot {
+  min-width: 0;
+}
+
+.provider-list-note-red,
+.provider-list-note-orange {
+  font-weight: 550;
+}
+
+.route-access-panel:has(.spend-limit-slot) {
+  --spend-quiet: #606976;
+  --spend-error-ink: #b41e1e;
+  --spend-warn-ink: #88520b;
+  --spend-sub: 0.81rem;
+  --spend-ink: #303642;
+
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.spend-limit-summary,
+.spend-limit-editor {
+  min-width: 0;
+  margin: 0 0 0.95rem;
+  padding: 0.72rem 1rem 0.85rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.spend-limit-summary p,
+.spend-limit-editor p {
+  margin: 0.18rem 0 0;
+  color: var(--spend-quiet);
+  font-size: var(--spend-sub);
+}
+
+.spend-limit-head,
+.spend-limit-amounts,
+.spend-limit-sub,
+.spend-editor-status,
+.spend-limit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 0.75rem;
+}
+
+.spend-limit-head h3,
+.spend-limit-editor > h3 {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+.spend-limit-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  vertical-align: 0.08rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.spend-limit-head button,
+.route-access-current > h3 button {
+  min-height: 30px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.spend-limit-head button:not(.primary, .spend-remove-limit),
+.route-access-current > h3 button {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 3%);
+}
+
+.spend-limit-head button:not(.primary, .spend-remove-limit):hover,
+.route-access-current > h3 button:hover {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+.route-access-current > h3 button {
+  margin-left: auto;
+}
+
+.spend-inline-create:has(form:not([hidden])) {
+  margin: 0.45rem 0 0.7rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.spend-limit-amounts {
+  align-items: baseline;
+  margin: 0.14rem 0 0.56rem;
+  line-height: 1.25;
+}
+
+.spend-amount {
+  color: var(--spend-quiet);
+  font-size: 0.94rem;
+  letter-spacing: 0.003em;
+  white-space: nowrap;
+}
+
+.spend-amount strong {
+  margin-right: 0.08rem;
+  color: var(--text);
+  font-size: 1.64rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.spend-balance {
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.spend-balance.exhausted {
+  color: var(--spend-error-ink);
+}
+
+.spend-balance.uncertain {
+  color: var(--warn);
+}
+
+.spend-bar {
+  position: relative;
+  display: flex;
+  height: 0.57rem;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 10%, white);
+  border-radius: var(--radius-full);
+}
+
+.spend-bar-part {
+  display: block;
+  height: 100%;
+  background: var(--series);
+  cursor: default;
+  transition: opacity 0.15s;
+}
+
+.spend-bar-part + .spend-bar-part {
+  box-shadow: inset 2px 0 var(--surface-2);
+}
+
+.spend-bar:has(.lit) .spend-bar-part:not(.lit) {
+  opacity: 0.54;
+}
+
+.spend-limit-sub,
+.spend-editor-status {
+  margin-top: 0.62rem;
+  color: var(--spend-quiet);
+  font-size: var(--spend-sub);
+  line-height: 1.46;
+  letter-spacing: 0.002em;
+}
+
+.spend-limit-sub .spend-limit-hint {
+  color: var(--spend-ink);
+}
+
+.spend-reset-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.spend-clock {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 0.83rem;
+  height: 0.83rem;
+  border: 1.4px solid currentcolor;
+  border-radius: 50%;
+  opacity: 0.86;
+}
+
+.spend-clock::before,
+.spend-clock::after {
+  position: absolute;
+  bottom: 50%;
+  left: calc(50% - 0.6px);
+  width: 1.2px;
+  height: 35%;
+  background: currentcolor;
+  border-radius: var(--radius-full);
+  transform-origin: bottom center;
+  content: '';
+}
+
+.spend-clock::after {
+  height: 29%;
+  transform: rotate(121deg);
+}
+
+/* Only the spending decision is red/orange; provider health remains independent. */
+.spend-denial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem 0.7rem;
+  margin: -0.45rem 0 1rem;
+  padding: 0.6rem 0.85rem;
+  background: var(--state-error-bg);
+  border: 1px solid var(--state-error-border);
+  border-radius: var(--radius-md);
+  color: var(--spend-error-ink);
+  font-size: 0.807rem;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.spend-denial.uncertain {
+  background: color-mix(in srgb, var(--warn) 6%, white);
+  border-color: color-mix(in srgb, var(--warn) 35%, white);
+  color: var(--spend-warn-ink);
+}
+
+.spend-denial-copy {
+  color: var(--spend-ink);
+}
+
+.spend-denial-copy strong {
+  color: var(--spend-error-ink);
+  font-weight: 600;
+}
+
+.spend-denial.uncertain .spend-denial-copy strong {
+  color: var(--spend-warn-ink);
+}
+
+.spend-denial details {
+  margin: 0;
+}
+
+.spend-denial details[open] {
+  width: 100%;
+}
+
+.spend-denial summary {
+  min-height: 0;
+  padding: 0.15rem 0;
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.spend-http-code {
+  margin-right: 0.24rem;
+  font: 600 0.74rem var(--font-mono);
+}
+
+.spend-denial pre {
+  margin: 0.2rem 0 0;
+  background: white;
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+/* Inline editor uses existing proxy fields, focus and button treatments. */
+.route-access-panel form.spend-limit-editor {
+  display: block;
+  scroll-margin-block: 5rem;
+}
+
+.spend-limit-head .spend-remove-limit {
+  padding-inline: 0.3rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--spend-error-ink);
+  font-weight: 500;
+}
+
+.spend-limit-fields {
+  display: grid;
+  grid-template-columns: minmax(6.4rem, 1fr) minmax(6.6rem, 1.15fr) auto;
+  align-items: end;
+  gap: 0.68rem;
+  margin-top: 0.36rem;
+}
+
+.spend-limit-fields .field {
+  margin: 0;
+}
+
+.spend-limit-fields .field label {
+  font-size: 0.8rem;
+}
+
+.spend-limit-fields .actions {
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.spend-limit-fields .actions button {
+  min-height: 2.15rem;
+}
+
+.spend-limit-fields .spend-dollars {
+  position: relative;
+}
+
+.spend-limit-fields .spend-dollars::before {
+  position: absolute;
+  bottom: 0.405rem;
+  left: 0.65rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+  pointer-events: none;
+  content: '$';
+}
+
+.spend-limit-fields .spend-dollars input {
+  padding-left: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.spend-limit-fields .spend-dollars input[aria-invalid='true'] {
+  border-color: var(--down);
+}
+
+.spend-editor-status.warn > span:first-child {
+  color: var(--spend-warn-ink);
+  font-weight: 550;
+}
+
+.spend-editor-status.invalid {
+  color: var(--spend-error-ink);
+}
+
+.spend-editor-status:has(.spend-reset-time) {
+  align-items: baseline;
+}
+
+.spend-preview-retry {
+  min-height: 28px;
+  padding: 0.2rem 0.6rem;
+  background: var(--surface);
+  border-color: var(--border-strong);
+  font-size: 0.78rem;
+}
+
+.spend-limit-editor > .actions {
+  margin-top: 0.65rem;
+}
+
+/* Per-client spend rows & optional nonvisible "Other" spend row. */
+.route-access-client.cost-row,
+.spend-other-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) minmax(8.5rem, 0.66fr) auto;
+  align-items: center;
+  gap: 0.1rem 1.3rem;
+  min-height: 3.5rem;
+  padding: 0.38rem 0.15rem 0.38rem 0.4rem;
+}
+
+.spend-other-row {
+  grid-template-columns: minmax(6rem, 1fr) auto;
+  padding-right: 0.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.route-access-empty + .spend-other-row {
+  border-top: 1px solid var(--border);
+}
+
+.route-access-client.cost-row.lit,
+.spend-other-row.lit,
+.spend-other-row:hover {
+  background: var(--surface-2);
+}
+
+.spend-client-who {
+  display: grid;
+  align-content: center;
+  gap: 0.05rem;
+  min-width: 0;
+  line-height: 1.42;
+}
+
+.spend-client-who .route-access-name {
+  font-size: 0.85rem;
+  letter-spacing: 0;
+}
+
+.spend-client-who .route-access-name strong {
+  font-weight: 600;
+}
+
+.spend-series {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  background: var(--series);
+  border-radius: var(--radius-xs);
+}
+
+.spend-client-who small {
+  color: var(--spend-quiet);
+  font-size: 0.76rem;
+  letter-spacing: 0.003em;
+}
+
+.spend-client-who:has(.spend-series) small {
+  margin-left: 1.1rem;
+}
+
+.spend-client-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: end;
+  gap: 0.18rem 0.25rem;
+  color: var(--spend-quiet);
+  font-size: 0.82rem;
+  letter-spacing: 0;
+  text-align: right;
+}
+
+.spend-client-amount b {
+  color: var(--text);
+  font-size: 0.87rem;
+  font-weight: 600;
+}
+
+.spend-when {
+  white-space: nowrap;
+}
+
+.spend-limit-foot {
+  align-items: baseline;
+  gap: 0 0.65rem;
+  margin-top: 0.65rem;
+  color: var(--spend-quiet);
+  font-size: 0.774rem;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.spend-limit-foot details {
+  margin: 0;
+}
+
+.spend-limit-foot details[open] {
+  flex-basis: 100%;
+  margin-top: 0.2rem;
+}
+
+.spend-limit-foot summary {
+  min-height: 1.4rem;
+  padding: 0.12rem 0;
+  color: var(--spend-quiet);
+  font-size: 0.774rem;
+}
+
+.spend-limit-foot summary:hover {
+  color: var(--text);
+}
+
+.spend-limit-foot p {
+  max-width: 88ch;
+  margin: 0.32rem 0;
+  font-size: 0.8rem;
+}
+
+@container (width < 43rem) {
+  .spend-limit-sub,
+  .spend-editor-status {
+    gap: 0.22rem 0.75rem;
+  }
+
+  .spend-limit-foot {
+    row-gap: 0.3rem;
+  }
+
+  .route-access-client.cost-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.4rem 0.5rem;
+  }
+}
+
+@container (width < 35rem) {
+  .spend-limit-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .spend-limit-fields > .actions {
+    grid-column: 1 / -1;
+  }
+
+  .spend-limit-head {
+    gap: 0.25rem 0.3rem;
+  }
+
+  .spend-limit-head h3 {
+    font-size: 0.84rem;
+  }
+
+  .route-access-current > h3 {
+    flex-wrap: wrap;
+  }
+
+  .route-access-client.cost-row,
+  .spend-other-row {
+    padding-inline: 0.1rem;
+  }
+
+  .spend-limit-amounts {
+    gap: 0.35rem 0.5rem;
+  }
+
+  .spend-limit-head button,
+  .route-access-current > h3 button {
+    padding-inline: 0.5rem;
+  }
+
+  .spend-limit-summary,
+  .spend-limit-editor {
+    padding: 0.65rem 0.75rem 0.75rem;
+  }
+}
+
+@container (width < 27rem) {
+  .spend-amount strong {
+    font-size: 1.4rem;
+  }
+
+  .spend-amount {
+    font-size: 0.84rem;
+  }
+
+  .spend-balance {
+    font-size: 0.8rem;
+  }
+
+  .route-access-client.cost-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.15rem 0.6rem;
+    padding-block: 0.52rem;
+  }
+
+  .route-access-client.cost-row > .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
+  .spend-client-amount,
+  .spend-client-who small {
+    font-size: 0.74rem;
+  }
+
+  .spend-client-who .route-access-name {
+    gap: 0.15rem 0.36rem;
+  }
+
+  .spend-client-who:has(.spend-series) small {
+    margin-left: 0.96rem;
+  }
+
+  .spend-series {
+    width: 0.54rem;
+    height: 0.54rem;
+  }
+
+  .spend-denial {
+    padding: 0.5rem 0.7rem;
+  }
+
+  .spend-reset-time {
+    white-space: normal;
+  }
+}
+
+@media (width <= 40rem) {
+  .route-access-client.cost-row small {
+    grid-row: auto;
+  }
+}
+
+@media (width <= 40rem), (pointer: coarse) {
+  .spend-limit-head button,
+  .route-access-current > h3 button,
+  .spend-limit-fields .actions button,
+  .spend-preview-retry {
+    min-height: 44px;
+  }
+
+  .spend-limit-fields .spend-dollars::before {
+    bottom: 0.64rem;
+    font-size: 1rem;
+  }
+
+  .spend-limit-foot summary,
+  .spend-denial summary {
+    display: list-item;
+    min-height: 44px;
+    line-height: 2.6rem;
+  }
+
+  .spend-limit-foot {
+    margin-top: 0.55rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spend-bar-part {
+    transition: none;
+  }
+}

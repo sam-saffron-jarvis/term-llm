@@ -205,3 +205,120 @@ it('sends exact POST/GET requests for every Remote MCP admin contract action', a
     });
   }
 });
+
+it('reads provider spend-limit previews, updates or clears limits, and omits live spend on /config roundtrips', async () => {
+  const preview = {
+    period: 'month' as const,
+    spent_micros: 4_250_000,
+    timezone: 'Australia/Sydney',
+    resets_at: '2027-01-01T00:00:00+11:00',
+    clients: { c_ci: 4_250_000 },
+  };
+  const statePayload = {
+    revision: 12,
+    csrf: 'spend-csrf',
+    mode: 'ui' as const,
+    auth: 'bearer' as const,
+    defaults: null,
+    routes: [
+      {
+        provider: 'openai',
+        profile: 'openai',
+        serves: ['openai'],
+        name: 'openai',
+        local_prefix: '/openai/',
+        upstream: 'https://api.openai.com/v1',
+        enabled: true,
+        allow_insecure_http: false,
+        caller_auth: { header: 'Authorization', prefix: 'Bearer ' },
+        set_headers: {},
+      },
+    ],
+    providers: [
+      {
+        id: 'openai',
+        label: 'OpenAI',
+        family: 'inference' as const,
+        status: 'green' as const,
+        reason: '',
+        routes: ['openai'],
+        spend_limit_eligible: true,
+        spend_limit: {
+          period: 'day' as const,
+          limit_micros: 10_000_000,
+          spent_micros: 8_400_000,
+          timezone: 'Australia/Sydney',
+          resets_at: '2026-12-24T00:00:00+11:00',
+          clients: { c_ci: 8_400_000 },
+        },
+      },
+    ],
+    secrets: [],
+    callers: [],
+    admin_keys: [],
+  };
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(statePayload))
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ revision: 13 }))
+    .mockResolvedValueOnce(Response.json({ revision: 14 }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(
+      Response.json({ error: 'Configuration changed in another tab' }, { status: 409 }),
+    );
+
+  const api = new ProxyClient(fetcher);
+  const loaded = await api.state();
+  expect(loaded.providers[0]?.spend_limit_eligible).toBe(true);
+  expect(loaded.providers[0]?.spend_limit).toEqual(statePayload.providers[0].spend_limit);
+
+  const controller = new AbortController();
+  await expect(api.providerSpendLimit('team/openai', 'month', controller.signal)).resolves.toEqual(
+    preview,
+  );
+  expect(fetcher.mock.calls[1][0]).toBe(
+    '/_proxy/api/providers/team%2Fopenai/spend-limit?period=month',
+  );
+  expect(fetcher.mock.calls[1][1]).toMatchObject({
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: controller.signal,
+  });
+
+  await expect(
+    api.updateProviderSpendLimit(12, 'team/openai', { period: 'day', limit_micros: 25_000_000 }),
+  ).resolves.toEqual({ revision: 13 });
+  expect(fetcher.mock.calls[2][0]).toBe('/_proxy/api/providers/team%2Fopenai/spend-limit');
+  expect(fetcher.mock.calls[2][1]).toMatchObject({
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'spend-csrf' },
+    body: JSON.stringify({
+      revision: 12,
+      spend_limit: { period: 'day', limit_micros: 25_000_000 },
+    }),
+  });
+
+  await expect(api.updateProviderSpendLimit(13, 'team/openai', null)).resolves.toEqual({
+    revision: 14,
+  });
+  expect(fetcher.mock.calls[3][1]).toMatchObject({
+    method: 'PUT',
+    body: JSON.stringify({ revision: 13, spend_limit: null }),
+  });
+
+  await api.config(loaded, loaded.routes);
+  const configBody = JSON.parse(String(fetcher.mock.calls[4][1]?.body)) as {
+    providers: Record<string, Record<string, unknown>>;
+  };
+  expect(configBody.providers.openai).toEqual({ label: 'OpenAI' });
+  expect(configBody.providers.openai).not.toHaveProperty('spend_limit');
+  expect(configBody.providers.openai).not.toHaveProperty('spend_limit_eligible');
+
+  await expect(
+    api.updateProviderSpendLimit(14, 'openai', { period: 'day', limit_micros: 1_000_000 }),
+  ).rejects.toMatchObject({ status: 409, message: 'Configuration changed in another tab' });
+  expect(fetcher).toHaveBeenCalledTimes(6);
+});

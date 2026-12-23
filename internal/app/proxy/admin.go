@@ -270,6 +270,8 @@ func (s *Service) adminAPI(w http.ResponseWriter, r *http.Request, path string, 
 		s.createProvider(w, r)
 	case strings.HasPrefix(path, "providers/") && strings.HasSuffix(path, "/test") && r.Method == http.MethodPost:
 		s.providerCheckAPI(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "providers/"), "/test"))
+	case strings.HasPrefix(path, "providers/") && strings.HasSuffix(path, "/spend-limit"):
+		s.spendLimitAPI(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "providers/"), "/spend-limit"))
 	case strings.HasPrefix(path, "providers/") && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 		s.changeProvider(w, r, strings.TrimPrefix(path, "providers/"))
 	case path == "defaults" && r.Method == http.MethodPut:
@@ -418,6 +420,7 @@ func (s *Service) state(w http.ResponseWriter, sess session) {
 		return
 	}
 	providers, routes := s.snap.adminProvidersWithHealth(accounts, identities, s.health)
+	s.addSpendStatusLocked(providers, time.Now())
 	mcp, err := s.mcp.Views()
 	if err != nil {
 		fail(w, 503, "Could not read MCP providers")
@@ -445,7 +448,11 @@ func (s *Service) commitConfig(w http.ResponseWriter, c Config, revision int64, 
 	if !s.checkConfigEdit(w, revision) {
 		return
 	}
-	// The route editor does not own exchange definitions or header rules.
+	// The route editor does not own spending limits, exchanges or header rules.
+	for id, p := range c.Providers {
+		p.SpendLimit = s.snap.config.Providers[id].SpendLimit
+		c.Providers[id] = p
+	}
 	c.Exchanges = s.snap.config.Exchanges
 	c.StripRequestHeaders = s.snap.config.StripRequestHeaders
 	pruneDeletedRoutes(&c, s.snap.config.Routes)

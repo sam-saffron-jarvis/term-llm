@@ -71,6 +71,7 @@ export function timelineView(
   prefs?: TimelinePrefs,
   onChange?: (prefs: TimelinePrefs) => void,
   details?: HTMLElement[],
+  localTimezone = initial.timezone,
 ): HTMLElement {
   const defaults = prefs
     ? defaultTimelinePrefs
@@ -135,16 +136,21 @@ export function timelineView(
   const planNote = el('small', 'Plan estimates aren’t charges.');
   const summary = el('div', title, totalRow, planNote);
   summary.className = 'timeline-summary';
-  const controls = timelineControls(change, reset, () => {
-    const calendarCurrency = currency;
-    return calendarContext(
-      data,
-      calendarCurrency,
-      (micros) => moneyAmount(micros, calendarCurrency),
-      load,
-      scopeQuery(steps),
-    );
-  });
+  const controls = timelineControls(
+    change,
+    reset,
+    () => {
+      const calendarCurrency = currency;
+      return calendarContext(
+        { ...data, timezone: settings.timezone ?? localTimezone },
+        calendarCurrency,
+        (micros) => moneyAmount(micros, calendarCurrency),
+        load,
+        scopeQuery(steps),
+      );
+    },
+    localTimezone,
+  );
   const heading = el('div', summary, controls.view);
   heading.className = 'timeline-heading';
   const plot = el('div');
@@ -163,15 +169,13 @@ export function timelineView(
   main.className = 'timeline-main';
   const body = el('div', main);
   body.className = 'timeline-body';
-  const timezone = el('span');
-  timezone.className = 'timeline-timezone';
   const status = el('span');
   status.role = 'status';
   status.className = 'timeline-status';
   const disclosures = el('div', ...(details ?? []));
   disclosures.className = 'timeline-details';
   disclosures.hidden = !details?.length;
-  const footer = el('div', timezone, status, disclosures);
+  const footer = el('div', controls.timezone, status, disclosures);
   footer.className = 'timeline-footer';
   const mixSlot = el('div');
   view.append(heading, mixSlot, body, footer);
@@ -486,7 +490,6 @@ export function timelineView(
     const summary = summarize(all, value, unknown, estimated);
     const invalidCurrency = settings.metric === 'cost' && !/^[A-Z]{3}$/.test(currency);
     const unsafe = summary.unsafe || invalidCurrency;
-    timezone.textContent = ready ? `Times in ${data.timezone}` : '';
     status.textContent = ready && summary.unknown ? incompleteData(summary.unknown) : '';
     status.hidden = !status.textContent;
     delta.hidden = true;
@@ -706,12 +709,12 @@ export function timelineView(
     view.setAttribute('aria-busy', 'true');
     draw();
     try {
-      const { range, group, from, to } = settings;
+      const { range, group, from, to, timezone } = settings;
       const scope = scopeQuery(steps);
       const dates = range === 'custom' && from && to ? { from, to } : undefined;
       const next = await retryTimeline(
         signal,
-        () => load(range, group, scope, dates, signal),
+        () => load(range, group, timezone ?? localTimezone, scope, dates, signal),
         () => {
           if (!view.isConnected) return;
           warming = true;
@@ -739,19 +742,15 @@ export function timelineView(
   function apply(next: TimelinePrefs, options: { reload?: boolean; retry?: boolean } = {}) {
     const rangeChanged =
       next.range !== settings.range || next.from !== settings.from || next.to !== settings.to;
-    // A calendar spend series is scoped to the drill path at open time.
-    if (options.reload) controls.closeCalendar();
-    const needsData = options.reload || rangeChanged || next.group !== settings.group;
-    if (
-      rangeChanged ||
-      next.group !== settings.group ||
-      next.metric !== settings.metric ||
-      next.currency !== settings.currency
-    ) {
+    const timezoneChanged = next.timezone !== settings.timezone;
+    // A calendar spend series is scoped to the timezone and drill path at open time.
+    if (options.reload || timezoneChanged) controls.closeCalendar();
+    const queryChanged = rangeChanged || timezoneChanged || next.group !== settings.group;
+    if (queryChanged || next.metric !== settings.metric || next.currency !== settings.currency) {
       settings = next;
       onChange?.({ ...settings });
     }
-    if (needsData || (phase === 'failed' && options.retry)) void reload();
+    if (options.reload || queryChanged || (phase === 'failed' && options.retry)) void reload();
     else draw();
   }
   function change(part: Partial<TimelinePrefs>) {
@@ -763,7 +762,10 @@ export function timelineView(
     steps = [];
     returnFocus = undefined;
     renderScope(false);
-    apply({ ...defaults, detail: settings.detail }, { reload: hadScope, retry: true });
+    apply(
+      { ...defaults, detail: settings.detail, timezone: settings.timezone },
+      { reload: hadScope, retry: true },
+    );
   }
   draw();
   queueMicrotask(() => {

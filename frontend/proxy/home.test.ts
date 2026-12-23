@@ -104,6 +104,77 @@ it('defaults to a time bar chart, cost and 30 days, with native top controls', (
   expect(view.querySelector('.timeline-footer')).toHaveTextContent('Australia/Sydney');
   expect(view.querySelector('table')).toBeNull();
 });
+it('switches a scoped chart to UTC and keeps that preference on reset', async () => {
+  const utc = { ...data(), timezone: 'UTC' };
+  const load = vi.fn().mockResolvedValueOnce(data()).mockResolvedValue(utc);
+  const { view, onChange } = mount(data(), load);
+  const local = getByRole(view, 'button', { name: 'Australia/Sydney', pressed: true });
+  const universal = getByRole(view, 'button', { name: 'UTC', pressed: false });
+  fireEvent.click(local);
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.click(getByRole(view, 'button', { name: /^Kitchen Mac:/ }));
+  await waitFor(() => expect(view).toHaveAttribute('aria-busy', 'false'));
+  fireEvent.click(view.querySelector('[data-bucket="0"]')!);
+  fireEvent.click(universal);
+  await waitFor(() => expect(view).toHaveAttribute('aria-busy', 'false'));
+  expect(load).toHaveBeenLastCalledWith(
+    '30d',
+    'model',
+    'UTC',
+    { model: 'client-a' },
+    undefined,
+    expect.any(AbortSignal),
+  );
+  expect(view.querySelector('.timeline-detail')).not.toBeVisible();
+  expect(view.querySelector('.timeline-plot svg')).toHaveAccessibleName(/over time · UTC/);
+  expect(universal).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(getByRole(view, 'button', { name: 'Reset view' }));
+  await waitFor(() => expect(view).toHaveAttribute('aria-busy', 'false'));
+  expect(load).toHaveBeenLastCalledWith(
+    '30d',
+    'model',
+    'UTC',
+    undefined,
+    undefined,
+    expect.any(AbortSignal),
+  );
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timezone: 'UTC' }));
+  expect(universal).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('keeps the footer read-only when the browser already uses UTC', () => {
+  const { view } = mount({ ...data(), timezone: 'UTC' });
+  expect(view.querySelector('.timeline-footer')).toHaveTextContent('Times in UTC');
+  expect(view.querySelector('.timeline-footer button')).toBeNull();
+});
+
+it('does not request tomorrow when a custom range switches behind local midnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-16T15:00:00Z')); // Nov 17 in Sydney, Nov 16 UTC.
+  const dates = { from: '2026-11-12', to: '2026-11-17' };
+  const initial = { ...data(), ...dates, range: 'custom' } as const;
+  const load = vi.fn().mockResolvedValue({ ...initial, timezone: 'UTC', to: '2026-11-16' });
+  const { view, onChange } = mount(initial, load, {
+    ...dates,
+    metric: 'cost',
+    group: 'model',
+    range: 'custom',
+  });
+  fireEvent.click(getByRole(view, 'button', { name: 'UTC' }));
+  await waitFor(() => expect(view).toHaveAttribute('aria-busy', 'false'));
+  expect(load).toHaveBeenCalledWith(
+    'custom',
+    'model',
+    'UTC',
+    undefined,
+    { from: dates.from, to: '2026-11-16' },
+    expect.any(AbortSignal),
+  );
+  expect(onChange).toHaveBeenCalledWith(
+    expect.objectContaining({ from: dates.from, to: '2026-11-16', timezone: 'UTC' }),
+  );
+});
+
 it('shows a compact empty state with working controls instead of empty chart targets', async () => {
   const { view } = mount(data([]));
   expect(view.querySelector('.timeline-plot')).toHaveTextContent('No proxy activity');
@@ -440,6 +511,7 @@ it('offers model grouping for both cost and token metrics', async () => {
     expect(load).toHaveBeenCalledWith(
       '30d',
       'model',
+      'Australia/Sydney',
       undefined,
       undefined,
       expect.any(AbortSignal),
@@ -499,7 +571,14 @@ it('requests real range/group changes instead of reshaping month summaries', asy
   const { view, load } = mount();
   fireEvent.click(getByRole(view, 'button', { name: '7d' }));
   await waitFor(() =>
-    expect(load).toHaveBeenCalledWith('7d', 'model', undefined, undefined, expect.any(AbortSignal)),
+    expect(load).toHaveBeenCalledWith(
+      '7d',
+      'model',
+      'Australia/Sydney',
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
+    ),
   );
   fireEvent.change(getByRole(view, 'combobox', { name: 'Grouping' }), {
     target: { value: 'client' },
@@ -508,6 +587,7 @@ it('requests real range/group changes instead of reshaping month summaries', asy
     expect(load).toHaveBeenCalledWith(
       '7d',
       'client',
+      'Australia/Sydney',
       undefined,
       undefined,
       expect.any(AbortSignal),
@@ -528,7 +608,14 @@ it('retains stable distinct colours when range/metric changes within the dashboa
   expect(new Set(before.map(([, colour]) => colour)).size).toBe(2);
   fireEvent.click(getByRole(view, 'button', { name: '7d' }));
   await waitFor(() => expect(view).toHaveAttribute('aria-busy', 'false'));
-  expect(load).toHaveBeenCalledWith('7d', 'model', undefined, undefined, expect.any(AbortSignal));
+  expect(load).toHaveBeenCalledWith(
+    '7d',
+    'model',
+    'Australia/Sydney',
+    undefined,
+    undefined,
+    expect.any(AbortSignal),
+  );
   expect(colours()).toEqual(before);
   fireEvent.click(getByRole(view, 'button', { name: 'Tokens' }));
   expect(colours()).toEqual(before);
@@ -611,11 +698,11 @@ it('cancels a warming chart retry on range change and then on unmount', async ()
   fireEvent.click(getByRole(view, 'button', { name: 'Use 7 days' }));
   await vi.advanceTimersByTimeAsync(1000);
   expect(load.mock.calls.map(([range]) => range)).toEqual(['today', '7d']);
-  expect(load.mock.calls[0]![4].aborted).toBe(true);
+  expect(load.mock.calls[0]![5].aborted).toBe(true);
   view.remove();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(load).toHaveBeenCalledTimes(2);
-  expect(load.mock.calls[1]![4].aborted).toBe(true);
+  expect(load.mock.calls[1]![5].aborted).toBe(true);
 });
 
 it('uses the existing authenticated no-store transport for timeline and money settings', async () => {

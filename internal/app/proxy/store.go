@@ -35,8 +35,8 @@ CREATE TABLE requests (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT
 CREATE INDEX requests_time ON requests(started,seq);
 CREATE INDEX requests_caller ON requests(caller,seq);
 CREATE INDEX requests_route ON requests(route,seq);
-` + requestFilterIndexesV10 + accountSchema + moneySchema + adminKeySchemaV6 + claudeSharedSchema + moneytimeline.RollupSchemaV12 + secretbox.SchemaV14 + mcpbridge.SchemaV15 + `
-PRAGMA user_version=15;`
+` + requestFilterIndexesV10 + accountSchema + moneySchema + adminKeySchemaV6 + claudeSharedSchema + moneytimeline.RollupSchemaV12 + secretbox.SchemaV14 + mcpbridge.SchemaV15 + spendSchemaV16 + moneytimeline.SpendSchemaV17 + `
+PRAGMA user_version=17;`
 
 func openStore(dir string, fileConfig ...*Config) (*store, error) {
 	if err := fileprivacy.MkdirAll(dir); err != nil {
@@ -89,12 +89,22 @@ func openStore(dir string, fileConfig ...*Config) (*store, error) {
 	}
 	// WAL readers can observe the latest committed grants and prices without
 	// queuing behind a ledger write. They cannot change custody PRAGMAs or write.
-	s.readDB, err = sql.Open("sqlite", sqliteutil.FileURI(path)+"?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(3000)")
+	readDSN := sqliteutil.FileURI(path) + "?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(3000)"
+	s.readDB, err = sql.Open("sqlite", readDSN)
 	if err != nil {
 		return nil, errors.Join(err, s.close())
 	}
 	s.readDB.SetMaxOpenConns(8)
 	s.readDB.SetMaxIdleConns(8)
+	// History snapshots can live for seconds on a cold database. Keep them
+	// entirely off the authentication pool. Open connections only on demand.
+	s.spendDB, err = sql.Open("sqlite", readDSN)
+	if err != nil {
+		return nil, errors.Join(err, s.close())
+	}
+	s.spendDB.SetMaxIdleConns(1)
+	s.spendPreviews = make(chan struct{}, 2)
+	s.spendRebuilds = make(chan struct{}, 4)
 	if err = s.prepareStatements(); err != nil {
 		return nil, err
 	}

@@ -9,7 +9,6 @@ import { moneySettingsView } from './money-settings';
 import { badge, button, card, disclosure, el, type UIContext } from './dom';
 import { mcpStatusSummary } from './provider-groups';
 import { timelineView } from './timeline';
-import type { TimelineLoad } from './timeline-calendar-data';
 import { isTimelineWarming, retryTimeline, timelineWork } from './timeline-retry';
 import { readTimelinePrefs, writeTimelinePrefs, type TimelinePrefs } from './timeline-prefs';
 
@@ -207,8 +206,6 @@ export function homeView(
         })();
         const prefs = readTimelinePrefs();
         remember(prefs);
-        const fetchTimeline: TimelineLoad = (range, group, scope, dates, signal) =>
-          api.timeline(range, group, browserTimezone, scope, dates, signal);
         const dates =
           prefs.range === 'custom' && prefs.from && prefs.to
             ? { from: prefs.from, to: prefs.to }
@@ -216,7 +213,15 @@ export function homeView(
         try {
           const timeline = await retryTimeline(
             signal,
-            () => fetchTimeline(prefs.range, prefs.group, undefined, dates, signal),
+            () =>
+              api.timeline(
+                prefs.range,
+                prefs.group,
+                prefs.timezone ?? browserTimezone,
+                undefined,
+                dates,
+                signal,
+              ),
             () => {
               if (!view.isConnected) return;
               view.setAttribute('aria-busy', 'false');
@@ -227,11 +232,12 @@ export function homeView(
           chartSlot.replaceChildren(
             timelineView(
               timeline,
-              fetchTimeline,
+              api.timeline.bind(api),
               (query, signal) => api.timelineInterval(query, signal),
               prefs,
               remember,
               [planEstimatesView(api, context), moneySettingsView(state, api, context)],
+              browserTimezone,
             ),
           );
         } catch (error) {

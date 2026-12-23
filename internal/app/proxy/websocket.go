@@ -98,6 +98,7 @@ type countingSocket struct {
 	closed         bool // protected by ioMu
 	inFlight       sync.WaitGroup
 	stop           func() bool
+	allowWrite     func() bool
 	closeOnce      sync.Once
 	closeErr       error
 }
@@ -129,6 +130,9 @@ func (b *countingSocket) Write(p []byte) (int, error) {
 		return 0, net.ErrClosed
 	}
 	defer b.inFlight.Done()
+	if b.allowWrite != nil && !b.allowWrite() {
+		return 0, net.ErrClosed
+	}
 	n, e := b.ReadWriteCloser.Write(p)
 	b.sent.Add(int64(n))
 	return n, e

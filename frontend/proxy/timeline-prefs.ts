@@ -9,6 +9,8 @@ export interface TimelinePrefs {
   from?: string;
   to?: string;
   group: ChartGroup;
+  /** Omit for browser-local time; don't persist the browser's IANA zone. */
+  timezone?: 'UTC';
   /** Preferred currency; ignored when the data has none of it. */
   currency?: string;
   /** Tab that interval details open on, unless it is the default. */
@@ -20,6 +22,7 @@ export const timelineQueryKeys = [
   'metric',
   'range',
   'group',
+  'timezone',
   'currency',
   'from',
   'to',
@@ -39,8 +42,9 @@ function parse(source: Record<string, unknown>): TimelinePrefs {
     range: pick(ranges, source.range, defaultTimelinePrefs.range),
     group: pick(groups, source.group, defaultTimelinePrefs.group),
   };
+  if (source.timezone === 'UTC') prefs.timezone = 'UTC';
   if (source.range === 'custom') {
-    const today = localDay(new Date());
+    const today = localDay(new Date(), prefs.timezone);
     const from = typeof source.from === 'string' ? source.from : undefined;
     const to = typeof source.to === 'string' ? source.to : undefined;
     const span = validDates({ from, to }, today);

@@ -30,7 +30,7 @@ func rollupFixtureAt(t *testing.T, path string) *sql.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	execRollup(t, db, `CREATE TABLE money_history(request_id TEXT PRIMARY KEY,started INTEGER NOT NULL,caller TEXT NOT NULL,route TEXT NOT NULL,data TEXT NOT NULL);
- CREATE INDEX money_history_started ON money_history(started,request_id);`+RollupSchemaV12)
+ CREATE INDEX money_history_started ON money_history(started,request_id);`+RollupSchemaV12+SpendSchemaV17)
 	return db
 }
 func execRollup(t *testing.T, db *sql.DB, q string, args ...any) {

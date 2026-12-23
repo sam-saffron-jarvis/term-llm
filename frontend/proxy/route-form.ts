@@ -469,7 +469,25 @@ export function routeForm(
         const config = (snapshot: ProxyState) =>
           JSON.stringify({
             routes: snapshot.routes.map(({ serves: _serves, ...r }) => r),
-            providers: snapshot.providers.map(({ status: _status, reason: _reason, ...p }) => p),
+            providers: snapshot.providers.map(
+              ({
+                status: _status,
+                reason: _reason,
+                spend_limit_eligible: _spendLimitEligible,
+                spend_limit: spendLimit,
+                ...p
+              }) => ({
+                ...p,
+                ...(spendLimit
+                  ? {
+                      spend_limit: {
+                        period: spendLimit.period,
+                        limit_micros: spendLimit.limit_micros,
+                      },
+                    }
+                  : {}),
+              }),
+            ),
             defaults: snapshot.defaults,
           });
         const unchanged = config(latest) === config(state);

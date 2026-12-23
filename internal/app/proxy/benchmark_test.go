@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
 // BenchmarkForward compares the same local upstream and payload over real HTTP.
@@ -195,6 +197,50 @@ func BenchmarkAuditedShortChat(b *testing.B) {
 			b.ReportMetric(float64(latencies[(b.N-1)*99/100].Nanoseconds())/1e3, "us/p99")
 			b.ReportMetric(float64((writeAfter.WaitDuration-writeBefore.WaitDuration+readAfter.WaitDuration-readBefore.WaitDuration).Nanoseconds())/1e3/float64(b.N), "db-wait-us/op")
 			b.ReportMetric(float64(writeAfter.WaitCount-writeBefore.WaitCount+readAfter.WaitCount-readBefore.WaitCount)/float64(b.N), "db-waits/op")
+		})
+	}
+}
+
+// BenchmarkFinalizeMoney isolates finish-time pricing, including the real WAL
+// read, from HTTP, upstream latency and the terminal ledger write.
+func BenchmarkFinalizeMoney(b *testing.B) {
+	for _, tc := range []struct {
+		name, timezone string
+		cards          int
+	}{
+		{"catalog", "", 0},
+		{"one", "UTC", 1},
+		{"one-local", "Australia/Sydney", 1},
+		{"many", "UTC", 32},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			s := testService(b)
+			settings := MoneySettings{Timezone: tc.timezone}
+			for i := range tc.cards {
+				rate := testMoneyRate()
+				rate.Model = fmt.Sprintf("model-%d", i)
+				settings.Rates = append(settings.Rates, rate)
+			}
+			configure(b, s, Config{Money: settings}, nil)
+			if err := s.store.saveConfigAndMoney(s.snap); err != nil {
+				b.Fatal(err)
+			}
+			if tc.cards == 0 {
+				s.pricing = proxyCatalog(b, `{"openrouter":{"models":{"model-0":{"cost":{"input":2,"output":6,"cache_read":0.5,"cache_write":3}}}}}`)
+			}
+			r := Route{Name: "fixture", Billing: "pay_as_you_go", Upstream: "https://openrouter.ai/api/v1"}
+			usage := usagetap.Usage{Model: "model-0", Input: 25, Output: 35, Source: usagetap.Reported, Turns: 1}
+			rec := Record{
+				Route: r.Name, Started: time.Now().UnixMilli(), Status: 200, Outcome: "complete",
+				Usage: &ObservedUsage{Protocol: usagetap.ChatCompletions, Usage: usage},
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				s.finalizeMoney(&rec, r)
+			}
+			if rec.Money.Amount == nil || *rec.Money.Amount != 25*2+35*6 {
+				b.Fatalf("unexpected price: %+v", rec.Money)
+			}
 		})
 	}
 }

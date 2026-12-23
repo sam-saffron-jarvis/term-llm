@@ -387,8 +387,11 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Explaining a Home bar in two tabs (itemized cost and cache losses, and
 		// a trace of its conversations) replaces the contributor table. It takes
 		// JS to ~434.4/147.7 kB and CSS from 105.3/21.6 to 111.9/23.0 kB.
-		"dist/proxy.js":  {raw: 438_500, gzip: 149_100},
-		"dist/proxy.css": {raw: 113_000, gzip: 23_200},
+		// Shared provider limits add the Access editor, client spend breakdown,
+		// reset and refusal states: JS 452.51/154.25 and CSS 120.94/24.83 kB.
+		// Keep under 1% headroom, with no extra assets or runtime dependencies.
+		"dist/proxy.js":  {raw: 455_000, gzip: 155_200},
+		"dist/proxy.css": {raw: 122_000, gzip: 25_000},
 	}
 	for name, budget := range budgets {
 		body, err := testBuildAsset(name)

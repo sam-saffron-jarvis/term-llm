@@ -16,7 +16,7 @@ import (
 // Frame observation only enqueues small metadata. It would wait on SQLite only
 // if that fell a whole channel of turns behind on one socket.
 func (s *Service) logWebSocketTurns(resp *http.Response, connection Record, route Route, snap *snapshot, custody *accountTransport) (finish func() bool, activity func() (time.Time, bool, bool)) {
-	tap, ok := costs.ResponsesWebSocket(resp.Body)
+	tap, ok := costs.ResponsesWebSocket(resp.Body, s.socketSpendCheck(route.Provider, connection.Revision, true))
 	if !ok {
 		return nil, nil
 	}
@@ -29,7 +29,9 @@ func (s *Service) logWebSocketTurns(resp *http.Response, connection Record, rout
 			record := webSocketTurnRecord(connection, turn)
 			s.finalizeMoney(&record, route)
 			s.recordWebSocketTurnHealth(snap, route.Name, custody, record)
-			if err := s.store.insertWebSocketTurn(record, !persisted); err != nil {
+			if err := s.finishWithSpending(&record, route.Provider, func() error {
+				return s.store.insertWebSocketTurn(record, !persisted)
+			}); err != nil {
 				log.Print("proxy: WebSocket turn ledger write failed")
 				continue
 			}
@@ -78,7 +80,7 @@ func (s *Service) finishDispatchRecord(rec *Record, route Route) {
 		money := pricing.CalculateMoney(pricing.MoneyInput{Billing: route.Billing, RefusedBeforeDispatch: true}, nil)
 		rec.Money = &money
 	}
-	if err := s.store.finish(*rec); err != nil {
+	if err := s.finishWithSpending(rec, route.Provider, func() error { return s.store.finish(*rec) }); err != nil {
 		log.Print("proxy: terminal ledger write failed; outcome remains unknown")
 	}
 }

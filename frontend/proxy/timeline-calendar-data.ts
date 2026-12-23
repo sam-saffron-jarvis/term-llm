@@ -10,6 +10,7 @@ import { dateISO, isoDay, localDay, maxRangeDays, type DayRange } from './timeli
 export type TimelineLoad = (
   range: ChartRange,
   group: ChartGroup,
+  timezone: string,
   scope?: TimelineScope,
   dates?: TimelineDates,
   signal?: AbortSignal,
@@ -71,7 +72,7 @@ function dailyHistory(
   if (cached && (cached.fetchedAt === undefined || Date.now() - cached.fetchedAt < spendTTL))
     return cached.chart;
   const entry: NonNullable<typeof cached> = {
-    chart: load('custom', 'total', scope, {
+    chart: load('custom', 'total', zone, scope, {
       from: dateISO(first),
       to: dateISO(last),
       grain: 'day',

@@ -9,7 +9,11 @@ import (
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
 
-const removeProxyV15 = `DROP TRIGGER mcp_revoke; DROP TABLE mcp_approvals; DROP TABLE mcp_servers; `
+const removeProxyV17 = `DROP TABLE spend_rollup; `
+
+const removeProxyV16 = removeProxyV17 + `DROP TABLE spend_renames; `
+
+const removeProxyV15 = removeProxyV16 + `DROP TRIGGER mcp_revoke; DROP TABLE mcp_approvals; DROP TABLE mcp_servers; `
 
 const removeProxyV14 = removeProxyV15 + `DROP TABLE structured_secrets; `
 

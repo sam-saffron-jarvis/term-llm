@@ -223,13 +223,15 @@ func routeServes(r Route, family string) []string {
 }
 
 type adminProviderInfo struct {
-	ID         string                             `json:"id"`
-	Label      string                             `json:"label"`
-	Family     string                             `json:"family"`
-	Routes     []string                           `json:"routes"`
-	Config     *proxyprofile.ClientProviderConfig `json:"config,omitempty"`
-	ConfigYAML string                             `json:"config_yaml,omitempty"`
-	Testable   bool                               `json:"testable,omitempty"`
+	SpendLimitEligible bool                               `json:"spend_limit_eligible,omitempty"`
+	SpendLimit         *spendStatus                       `json:"spend_limit,omitempty"`
+	ID                 string                             `json:"id"`
+	Label              string                             `json:"label"`
+	Family             string                             `json:"family"`
+	Routes             []string                           `json:"routes"`
+	Config             *proxyprofile.ClientProviderConfig `json:"config,omitempty"`
+	ConfigYAML         string                             `json:"config_yaml,omitempty"`
+	Testable           bool                               `json:"testable,omitempty"`
 	providerhealth.Summary
 }
 
@@ -249,6 +251,7 @@ func (s *snapshot) adminProvidersWithHealth(accounts []AccountInfo, identities m
 		families[id] = family
 		sum := providerhealth.Evaluate(health, providerRouteSpecs(id, s.routes, s.secrets, byName, identities), accountStates)
 		info := adminProviderInfo{ID: id, Label: p.Label, Family: family, Summary: sum, Config: p.Client}
+		info.SpendLimitEligible = s.spendLimitEligible(id)
 		_, _, info.Testable = probeRoute(id, s.routes)
 		for _, r := range groups[id] {
 			info.Routes = append(info.Routes, r.Name)

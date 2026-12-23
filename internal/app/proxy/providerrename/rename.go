@@ -20,7 +20,9 @@ import (
 // Rename holds the old and new names of a provider's routes. The zero value
 // renames nothing.
 type Rename struct {
-	routes map[string]string
+	from, to string
+	previous []string
+	routes   map[string]string
 }
 
 // Apply renames a provider and the routes named after it. It replaces, rather
@@ -41,11 +43,15 @@ func Apply(c *routeconfig.Config, from, to string) (Rename, error) {
 	for _, r := range c.Routes {
 		used[r.Name] = true
 	}
+	previous := []string{from}
 	renamed := make(map[string]string)
 	routes := slices.Clone(c.Routes)
 	for i, r := range routes {
 		if r.Provider != from {
 			continue
+		}
+		if r.Name != from {
+			previous = append(previous, r.Name)
 		}
 		routes[i].Provider = to
 		suffix, ok := strings.CutPrefix(r.Name, from)
@@ -75,7 +81,7 @@ func Apply(c *routeconfig.Config, from, to string) (Rename, error) {
 		}
 	}
 	c.Routes, c.Providers, c.Defaults = routes, providers, defaults
-	return Rename{routes: renamed}, nil
+	return Rename{routes: renamed, from: from, to: to, previous: previous}, nil
 }
 
 // Rates moves price cards, which match route names. Cards left behind by a
@@ -101,7 +107,19 @@ func (r Rename) Rates(rates []pricing.MoneyRate) ([]pricing.MoneyRate, error) {
 // Save moves grants and pending native sign-ins to the new route names. Call it
 // before stale grants are removed, in the transaction that saves the
 // configuration. Request and spending history keeps the name it was recorded under.
-func (r Rename) Save(ctx context.Context, tx *sql.Tx, money routeconfig.MoneySettings) error {
+func (r Rename) Save(ctx context.Context, tx *sql.Tx, money routeconfig.MoneySettings, revision int64) error {
+	if r.from != "" {
+		// Older money rows only identify the route. A later reuse of the old
+		// name must never inherit that provider's spending or its identity.
+		if _, err := tx.ExecContext(ctx, "UPDATE spend_renames SET provider=? WHERE provider=?", r.to, r.from); err != nil {
+			return fmt.Errorf("carry previous spending: %w", err)
+		}
+		for _, name := range r.previous {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO spend_renames(previous,through_revision,provider) VALUES(?,?,?)", name, revision-1, r.to); err != nil {
+				return fmt.Errorf("carry spending for %s: %w", name, err)
+			}
+		}
+	}
 	if len(r.routes) == 0 {
 		return nil
 	}

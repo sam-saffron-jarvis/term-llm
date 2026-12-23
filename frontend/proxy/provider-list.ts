@@ -12,6 +12,7 @@ import {
   providerTitle,
   type ProviderGroup,
 } from './provider-groups';
+import { spendLimitSidebarInfo } from './provider-spend-format';
 
 /** Lists stay scannable without a filter until they outgrow one screen. */
 export const FILTER_THRESHOLD = 8;
@@ -145,7 +146,7 @@ export function providerDot(group: ProviderGroup): HTMLElement {
   return dot;
 }
 
-function listItemNote(
+function baseListItemNote(
   group: ProviderGroup,
   partial: number,
 ): { text: string; tone: string } | undefined {
@@ -164,10 +165,30 @@ function listItemNote(
   return undefined;
 }
 
+function listItemNote(
+  group: ProviderGroup,
+  partial: number,
+): { text: string; tone: string } | undefined {
+  const base = baseListItemNote(group, partial);
+  const spend = spendLimitSidebarInfo(group);
+  if (!spend) return base;
+  if (!base) return { text: spend.text, tone: spend.tone };
+  if (base.tone && !spend.urgent) return base;
+  const tone =
+    base.tone === 'red' || spend.tone === 'red'
+      ? 'red'
+      : base.tone === 'orange' || spend.tone === 'orange'
+        ? 'orange'
+        : base.tone || spend.tone;
+  return { text: `${base.text} · ${spend.text}`, tone };
+}
+
 function listItemLabel(group: ProviderGroup, access: number, partial: number): string {
+  const spend = spendLimitSidebarInfo(group);
   return [
     providerTitle(group),
     group.reason,
+    spend?.text,
     `${clientCount(access)} with access`,
     partial ? `${partial} ${partial === 1 ? 'needs' : 'need'} approval` : '',
   ]
@@ -188,12 +209,19 @@ export function syncProviderStatus(
   if (title) {
     const detailDot = title.querySelector<HTMLElement>('.provider-dot');
     if (detailDot) applyProviderDot(detailDot, group, false);
-    const existingPill = title.querySelector<HTMLElement>('.provider-status');
+    const existingPill = title.querySelector<HTMLElement>(
+      '.provider-status:not(.provider-spend-status)',
+    );
     if (group.reason) {
       const pill = existingPill ?? el('span');
       pill.textContent = group.reason;
       pill.className = `provider-status provider-status-${group.status}`;
-      if (!existingPill) title.append(pill);
+      pill.dataset.statusKind = 'health';
+      if (!existingPill) {
+        const spendPill = title.querySelector<HTMLElement>('.provider-spend-status');
+        if (spendPill) spendPill.before(pill);
+        else title.append(pill);
+      }
     } else {
       existingPill?.remove();
     }

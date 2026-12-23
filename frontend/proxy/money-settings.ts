@@ -13,7 +13,7 @@ export function budgetMicros(value: string): number | undefined {
     throw new Error('Use a non-negative amount with up to six decimals.');
   const [whole, fraction = ''] = text.split('.');
   const amount = BigInt(whole!) * 1000000n + BigInt(fraction.padEnd(6, '0'));
-  if (amount > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Budget is too large.');
+  if (amount > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Budget is too large.');
   return Number(amount);
 }
 function budgetDecimal(micros: number): string {

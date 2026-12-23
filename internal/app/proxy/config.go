@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
@@ -49,6 +50,7 @@ type activeRoute struct {
 	credentialHeaders  []string
 }
 type snapshot struct {
+	billingLocation     *time.Location
 	exchanges           map[string]*exchange.Source
 	config              Config
 	revision            int64
@@ -107,7 +109,8 @@ func compileWithDiscovery(c Config, revision int64, secrets map[string]material,
 	if err := validateConfigStructure(c); err != nil {
 		return nil, err
 	}
-	if err := costs.ValidateMoneySettings(c.Money); err != nil {
+	billingLocation, err := costs.ValidateMoneySettings(c.Money)
+	if err != nil {
 		return nil, err
 	}
 	for _, r := range c.Routes {
@@ -132,7 +135,7 @@ func compileWithDiscovery(c Config, revision int64, secrets map[string]material,
 	if err != nil {
 		return nil, err
 	}
-	s := &snapshot{config: c, revision: revision, secrets: secrets, stripRequestHeaders: filter, exchanges: sources}
+	s := &snapshot{config: c, billingLocation: billingLocation, revision: revision, secrets: secrets, stripRequestHeaders: filter, exchanges: sources}
 	for i := range s.config.Routes {
 		r := &s.config.Routes[i]
 		if err := validatePrefix(*r, s.routes); err != nil {
@@ -153,6 +156,11 @@ func compileWithDiscovery(c Config, revision int64, secrets map[string]material,
 		}
 		ar.healthFingerprint = routeHealthFingerprint(ar, secrets)
 		s.routes = append(s.routes, ar)
+	}
+	for id, p := range s.config.Providers {
+		if p.SpendLimit != nil && !s.spendLimitEligible(id) {
+			return nil, fmt.Errorf("provider %s: spend_limit requires pay-as-you-go billing and automatic usage tracking", id)
+		}
 	}
 	s.upstreams = discovery.resolved
 	return s, nil

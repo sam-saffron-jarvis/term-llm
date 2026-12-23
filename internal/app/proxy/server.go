@@ -61,6 +61,7 @@ type Service struct {
 	closeErr          error
 	mu                sync.RWMutex
 	store             *store
+	spending          providerSpending
 	snap              *snapshot
 	opts              Options
 	adminHash         string
@@ -191,6 +192,7 @@ func Open(opts Options) (*Service, error) {
 		s.Close()
 		return nil, fmt.Errorf("recover retained money history: %w", err)
 	}
+	s.initializeSpending()
 	s.pricing = modelsdev.NewClient(filepath.Join(opts.StateDir, "pricing"), nil)
 	_ = s.pricing.Load() // Cached-only startup; a missing catalog never blocks serving.
 	s.ResponseTap = costs.ObserveResponseUsage
@@ -385,14 +387,25 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	ar := *route
 	snap := s.snap
+	started := time.Now()
+	spend := s.spendStatusLocked(ar.Provider, started, false)
+	// Refuse after authentication and grants, but before creating ledger
+	// rows. Retrying a reached limit must not generate more spending history.
+	if spend.blocked() {
+		s.mu.RUnlock()
+		spend.refuse(w, ar.Provider, started)
+		return
+	}
 	id := randomToken("px_")[:35]
 	peer, _, _ := net.SplitHostPort(r.RemoteAddr)
 	path := strings.TrimPrefix(r.URL.EscapedPath(), ar.LocalPrefix)
-	started := time.Now()
 	rec := Record{App: s.redactPath(boundedAttribution(r.Header.Get("X-Term-LLM-Proxy-App")), token, snap), ID: id, Started: started.UnixMilli(), CallerID: caller.ID, CallerName: caller.Name, Tag: caller.Tag, Route: ar.Name, Revision: snap.revision, Method: r.Method, Path: s.redactPath("/"+path, token, snap), LocalPrefix: ar.LocalPrefix, Peer: peer, Outcome: "unknown"}
 	var entry string
 	if ar.Relay {
 		entry = rec.SetRelayMatch(ar.origin, "/"+path, ar.Allow, s.relayHistoryRedactor(token, snap))
+	}
+	if ar.Provider != ar.Name {
+		rec.ProviderID = ar.Provider
 	}
 	rec.Money = pendingRequestMoney(ar.Route.Billing)
 	if err = s.store.start(r.Context(), &rec); err != nil {
@@ -426,6 +439,10 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request) {
 		rec.SetRelayClientValues(values, s.relayHistoryRedactor(token, snap))
 	} else if !s.routePolicyAllows(ar, r.Method, "/"+path) {
 		s.finishRefusal(w, ar, &rec, started, 403, "denied", "route policy denied request")
+		return
+	}
+	if spend.LimitMicros > 0 && !spendMetered(ar, r.Method, "/"+path, upgrade) {
+		s.finishRefusal(w, ar, &rec, started, 503, "denied", "spending limit requires a metered endpoint; this endpoint cannot be priced")
 		return
 	}
 	if ar.SetsModel(r.Method, "/"+path) {
@@ -653,6 +670,10 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, ar activeRout
 				capture.wrapResponse(resp)
 				duplex = resp.Body.(io.ReadWriteCloser)
 				socket = &countingSocket{ReadWriteCloser: lifetime.Connected(duplex)}
+				if finishTurns == nil {
+					// An opaque socket cannot distinguish new turns if a limit is enabled later.
+					socket.allowWrite = s.socketSpendCheck(ar.Provider, rec.Revision, false)
+				}
 				socket.stop = context.AfterFunc(ctx, func() { _ = socket.closeBody() })
 				resp.Body = socket
 			} else {

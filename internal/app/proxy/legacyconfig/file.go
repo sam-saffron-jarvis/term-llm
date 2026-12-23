@@ -75,7 +75,7 @@ func checkLegacyFile(raw []byte, fragment bool) error {
 func oldHintFields(entry map[string]yaml.Node) bool {
 	for key := range entry {
 		switch key {
-		case "label", "family", "client":
+		case "label", "family", "client", "spend_limit":
 		default:
 			return true
 		}

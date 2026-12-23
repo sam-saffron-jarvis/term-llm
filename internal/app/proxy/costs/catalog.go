@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
@@ -123,8 +124,27 @@ func catalogProvider(route providerplan.Route, catalog *modelsdev.Client) string
 	if endpoint == "" {
 		return ""
 	}
+	for _, profile := range catalogProfiles()[endpoint] {
+		if !profile.requiresAccount || route.Account != "" {
+			return profile.provider
+		}
+	}
+	provider, _ := catalog.ProviderForAPI(route.Upstream)
+	return provider
+}
+
+type catalogProfile struct {
+	provider        string
+	requiresAccount bool
+}
+
+// Normalize the built-in endpoints once, preserving profile order for shared
+// endpoints. Never cache routes, account decisions or the refreshable catalog.
+var catalogProfiles = sync.OnceValue(func() map[string][]catalogProfile {
+	profiles := make(map[string][]catalogProfile)
 	for _, profile := range proxyprofile.All() {
-		if profile.Upstream == "" || endpoint != priceEndpoint(profile.Upstream) || profile.Account != "" && route.Account == "" {
+		endpoint := priceEndpoint(profile.Upstream)
+		if endpoint == "" {
 			continue
 		}
 		provider := string(profile.Provider)
@@ -146,12 +166,11 @@ func catalogProvider(route providerplan.Route, catalog *modelsdev.Client) string
 			provider = "openai"
 		}
 		if provider != "" {
-			return provider
+			profiles[endpoint] = append(profiles[endpoint], catalogProfile{provider, profile.Account != ""})
 		}
 	}
-	provider, _ := catalog.ProviderForAPI(route.Upstream)
-	return provider
-}
+	return profiles
+})
 
 func priceEndpoint(raw string) string {
 	u, err := url.Parse(raw)

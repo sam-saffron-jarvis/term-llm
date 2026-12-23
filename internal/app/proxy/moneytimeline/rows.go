@@ -32,6 +32,7 @@ type rawRow struct {
 	ms                int64
 	id, caller, route string
 	rec               MoneyRecord
+	corrupt           bool
 }
 
 func rawRows(ctx context.Context, q querier, b bounds, visit func(rawRow) error) error {
@@ -51,6 +52,7 @@ func consumeRaw(rows *sql.Rows, visit func(rawRow) error) error {
 			return err
 		}
 		if json.Unmarshal(data, &r.rec) != nil {
+			r.corrupt = true
 			r.rec.Money = pricing.Money{Kind: "unmeasured", Billing: "unspecified"}
 		}
 		if err := visit(r); err != nil {

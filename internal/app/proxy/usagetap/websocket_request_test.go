@@ -80,3 +80,25 @@ func TestWebSocketRequestTierUnavailableDoesNotGuess(t *testing.T) {
 		})
 	}
 }
+
+func TestWebSocketMessageAdmissionTracksFrameBoundaries(t *testing.T) {
+	w := NewWebSocket(New(Responses, JSON))
+	w.SetTurnObserver(func(WebSocketTurn) {})
+	create := maskedRequestFrame(1, false, `{"type":"response.`)
+	ping := maskedRequestFrame(9, true, "ping")
+	continuation := maskedRequestFrame(0, true, `create"}`)
+	// Arbitrary splits must not let a control frame start a turn, or allow
+	// a second data message to hide behind a pong in the same write.
+	checks := 0
+	for _, b := range bytes.Join([][]byte{create, ping, continuation}, nil) {
+		if w.FeedClient([]byte{b}) {
+			checks++
+		}
+	}
+	if checks != 1 {
+		t.Fatalf("got %d admissions, want one", checks)
+	}
+	if !w.FeedClient(append(maskedRequestFrame(10, true, "pong"), create...)) {
+		t.Fatal("missed a new turn after a control frame")
+	}
+}

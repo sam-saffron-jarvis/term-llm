@@ -32,8 +32,8 @@ rates:
 	if err := decoder.Decode(&s); err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateMoneySettings(s); err != nil {
-		t.Fatal(err)
+	if loc, err := ValidateMoneySettings(s); err != nil || loc.String() != "Australia/Sydney" {
+		t.Fatalf("billing location: %v, %v", loc, err)
 	}
 	if s.Budget.LimitMicros != 40000000 || s.Rates[0].Input == nil || *s.Rates[0].Input != 2000000 || s.Rates[0].CacheRead == nil || *s.Rates[0].CacheRead != 0 {
 		t.Fatalf("YAML prices lost: %+v", s)

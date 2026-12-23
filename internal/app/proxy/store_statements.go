@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/ledger"
 	"github.com/term-llm/term-llm/internal/app/proxy/mcpbridge"
@@ -15,6 +16,8 @@ type store struct {
 	lease                         *mcpbridge.Lease
 	db                            *sql.DB
 	readDB                        *sql.DB
+	spendDB                       *sql.DB
+	spendPreviews, spendRebuilds  chan struct{}
 	secretBox                     *secretbox.Box
 	settingsStmt, streamGrantStmt *sql.Stmt
 	authorizeStmt                 *sql.Stmt
@@ -22,6 +25,7 @@ type store struct {
 	finishStmt                    *sql.Stmt
 	finishBySeqStmt               *sql.Stmt
 	moneyStmt                     *sql.Stmt
+	validatedRates                atomic.Pointer[validatedMoneyRates]
 	ledger                        *ledger.Writer
 	closeOnce                     sync.Once
 	closeErr                      error
@@ -85,6 +89,10 @@ func (s *store) close() error {
 					s.closeErr = errors.Join(s.closeErr, fmt.Errorf("close proxy %s statement: %w", item.name, err))
 				}
 			}
+		}
+		s.validatedRates.Store(nil)
+		if s.spendDB != nil {
+			s.closeErr = errors.Join(s.closeErr, s.spendDB.Close())
 		}
 		if s.readDB != nil {
 			s.closeErr = errors.Join(s.closeErr, s.readDB.Close())

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
@@ -85,7 +86,13 @@ func requestMoneyRecord(rec Record) MoneyRecord {
 	if provider == "" {
 		provider = rec.Route
 	}
-	return MoneyRecord{Started: time.UnixMilli(rec.Started), DeviceID: rec.CallerID, Device: rec.CallerName, Tag: rec.Tag, App: rec.App, Provider: provider, Money: money, Usage: rec.Usage}
+	row := MoneyRecord{Started: time.UnixMilli(rec.Started), DeviceID: rec.CallerID, Device: rec.CallerName, Tag: rec.Tag, App: rec.App, Provider: provider, Money: money, Usage: rec.Usage}
+	if money.Billing == "pay_as_you_go" {
+		row.Revision, row.ProviderID = rec.Revision, rec.ProviderID
+		row.Unmetered = money.Kind == "unmeasured" && rec.Outcome == "complete" &&
+			(rec.WebSocketConnectionID != "" || rec.Method == http.MethodPost && rec.Status >= 200 && rec.Status < 300 && !freeUsagePost(rec.Path))
+	}
+	return row
 }
 
 func marshalMoneyRecord(rec Record) (string, error) {
@@ -282,17 +289,52 @@ func prepareUsageBackfill(rows interface{ Scan(...any) error }) (usageBackfill, 
 	updated = append(updated, '}')
 	return usageBackfill{id, string(updated)}, nil
 }
+
+// validatedMoneyRates is a single immutable rate snapshot parsed and validated
+// from the exact raw JSON stored in money_settings.data. Only finalizeMoney
+// consumes it; general settings readers decode a fresh MoneySettings every time.
+type validatedMoneyRates struct {
+	raw   string
+	rates []MoneyRate
+}
+
+func parseMoneySettings(data string) (MoneySettings, error) {
+	var settings MoneySettings
+	if err := json.Unmarshal([]byte(data), &settings); err != nil {
+		return settings, err
+	}
+	_, err := costs.ValidateMoneySettings(settings)
+	return settings, err
+}
+
 func (s *store) loadMoneySettings(ctx context.Context) (MoneySettings, error) {
 	var data string
 	if err := s.settingsStmt.QueryRowContext(ctx).Scan(&data); err != nil {
 		return MoneySettings{}, err
 	}
-	var settings MoneySettings
-	if err := json.Unmarshal([]byte(data), &settings); err != nil {
-		return settings, err
-	}
-	return settings, costs.ValidateMoneySettings(settings)
+	return parseMoneySettings(data)
 }
+
+// loadMoneyRates reads the canonical money_settings row on every lookup and
+// reuses the previously validated read-only rate slice only when the raw JSON
+// matches byte-for-byte. Callers must not mutate the slice or its rate pointers.
+func (s *store) loadMoneyRates(ctx context.Context) ([]MoneyRate, error) {
+	var data string
+	if err := s.settingsStmt.QueryRowContext(ctx).Scan(&data); err != nil {
+		return nil, err
+	}
+	if cached := s.validatedRates.Load(); cached != nil && cached.raw == data {
+		return cached.rates, nil
+	}
+	settings, err := parseMoneySettings(data)
+	if err != nil {
+		return nil, err
+	}
+	rates := slices.Clip(settings.Rates)
+	s.validatedRates.Store(&validatedMoneyRates{raw: data, rates: rates})
+	return rates, nil
+}
+
 func (s *Service) currentMoneySettings(ctx context.Context) (MoneySettings, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -443,15 +485,17 @@ func (s *Service) moneyAPI(w http.ResponseWriter, r *http.Request, path string) 
 		if !readJSON(w, r, &settings) {
 			return true
 		}
-		if err := costs.ValidateMoneySettings(settings); err != nil {
+		loc, err := costs.ValidateMoneySettings(settings)
+		if err != nil {
 			fail(w, 400, "Check the currency, warning budget, timezone and exact dated price entries")
 			return true
 		}
 		s.mu.Lock()
 		next := *s.snap
 		next.config.Money = settings
+		next.billingLocation = loc
 		next.revision++
-		err := s.store.saveConfigAndMoney(&next)
+		err = s.store.saveConfigAndMoney(&next)
 		if err == nil {
 			s.publishSnapshotLocked(&next)
 		}
@@ -469,12 +513,18 @@ func (s *Service) moneyAPI(w http.ResponseWriter, r *http.Request, path string) 
 
 // finalizeMoney prices a finished request from the active catalog and settings.
 func (s *Service) finalizeMoney(rec *Record, route Route) {
-	costs.Finalize(rec, route, s.pricing, func() ([]MoneyRate, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		settings, err := s.currentMoneySettings(ctx)
-		return settings.Rates, err
-	})
+	costs.Finalize(rec, route, s.pricing, s.finalizeMoneyRates)
+}
+
+func (s *Service) finalizeMoneyRates() ([]MoneyRate, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.opts.ConfigFile != "" {
+		return s.snap.config.Money.Rates, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return s.store.loadMoneyRates(ctx)
 }
 
 // Retain financial evidence separately from short-lived technical request logs.

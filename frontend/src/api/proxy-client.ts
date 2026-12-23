@@ -415,6 +415,27 @@ export interface ProxyRelayPreview {
   managed_headers: Record<string, string>;
 }
 
+export type ProxySpendLimitPeriod = 'day' | 'month';
+
+export interface ProxySpendLimitInput {
+  period: ProxySpendLimitPeriod;
+  limit_micros: number;
+}
+
+export interface ProxySpendLimitPreview {
+  period: ProxySpendLimitPeriod;
+  spent_micros: number;
+  timezone: string;
+  resets_at: string;
+  clients?: Record<string, number>;
+  unpriced?: number;
+  unavailable?: boolean;
+}
+
+export interface ProxySpendLimitStatus extends ProxySpendLimitPreview {
+  limit_micros: number;
+}
+
 export interface ProxyProvider {
   id: string;
   label: string;
@@ -430,6 +451,10 @@ export interface ProxyProvider {
   last_success_source?: 'request' | 'test';
   last_test_ms?: number;
   last_test_ok?: boolean;
+  /** Pay-as-you-go provider eligible for a shared USD spending limit. */
+  spend_limit_eligible?: boolean;
+  /** Active shared USD spending limit and current period spend status. */
+  spend_limit?: ProxySpendLimitStatus;
 }
 
 export interface ProxyProviderTestOptions {
@@ -1140,6 +1165,31 @@ export class ProxyClient {
     label: string,
   ): Promise<{ revision: number }> {
     return this.request(`providers/${encodeURIComponent(name)}`, 'PUT', { revision, label });
+  }
+  providerSpendLimit(
+    id: string,
+    period: ProxySpendLimitPeriod,
+    signal?: AbortSignal,
+  ): Promise<ProxySpendLimitPreview> {
+    const params = new URLSearchParams({ period });
+    return this.request<ProxySpendLimitPreview>(
+      `providers/${encodeURIComponent(id)}/spend-limit?${params.toString()}`,
+      'GET',
+      undefined,
+      false,
+      true,
+      signal,
+    );
+  }
+  updateProviderSpendLimit(
+    revision: number,
+    id: string,
+    spend_limit: ProxySpendLimitInput | null,
+  ): Promise<{ revision: number }> {
+    return this.request(`providers/${encodeURIComponent(id)}/spend-limit`, 'PUT', {
+      revision,
+      spend_limit,
+    });
   }
   testProvider(name: string, options: ProxyProviderTestOptions = {}): Promise<ProxyProviderCheck> {
     return this.request(`providers/${encodeURIComponent(name)}/test`, 'POST', options);

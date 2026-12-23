@@ -12,7 +12,14 @@ import (
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
 
-const schemaVersion = 15
+const schemaVersion = 17
+
+// Preserve spend across provider renames without rewriting frozen history.
+const spendSchemaV16 = `
+CREATE TABLE spend_renames (
+ previous TEXT NOT NULL, through_revision INTEGER NOT NULL, provider TEXT NOT NULL,
+ PRIMARY KEY(previous, through_revision)
+);`
 
 // SQLite secondary indexes already carry the rowid (seq) as a tie-breaker.
 const requestFilterIndexesV10 = `
@@ -86,6 +93,11 @@ var migrations = []sqliteutil.Migration{{
 	{Version: 13, Description: "store relay header values with their grants", Up: migrateRelayValuesV13},
 	{Version: 14, Description: "encrypted custody table for structured signing secrets", Up: migrateStructuredSecretsV14},
 	{Version: 15, Description: "isolated remote MCP registrations and approvals", Up: func(tx sqliteutil.Executor) error { _, err := tx.Exec(mcpbridge.SchemaV15); return err }},
+	{Version: 16, Description: "carry current spending across provider renames", Up: func(tx sqliteutil.Executor) error { _, err := tx.Exec(spendSchemaV16); return err }},
+	{Version: 17, Description: "summarize spending in timeline slots", Up: func(tx sqliteutil.Executor) error {
+		_, err := tx.Exec(moneytimeline.SpendSchemaV17 + moneytimeline.SeedSpendV17)
+		return err
+	}},
 }
 
 func migrateAdminKeys(tx sqliteutil.Executor) error {

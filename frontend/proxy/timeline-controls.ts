@@ -1,7 +1,16 @@
 import type { ChartGroup, ChartRange } from '../src/api/proxy-timeline';
 import { calendarIcon, openCalendar } from './timeline-calendar';
 import type { CalendarContext } from './timeline-calendar-data';
-import { dateISO, mappedPreset, presetDays, rangeLabel, validDates } from './timeline-dates';
+import {
+  dateISO,
+  isoDay,
+  localDay,
+  mappedPreset,
+  presetDays,
+  rangeLabel,
+  validDates,
+  type DayRange,
+} from './timeline-dates';
 import { button, el, select } from './dom';
 import type { Metric, TimelinePrefs } from './timeline-prefs';
 
@@ -47,10 +56,20 @@ function pick(caption: string, name: string, control: HTMLSelectElement): HTMLLa
   return view;
 }
 
+function rangeSelection(span: DayRange, today: number) {
+  const range = mappedPreset(span, today);
+  return {
+    range,
+    from: range === 'custom' ? dateISO(span.from) : undefined,
+    to: range === 'custom' ? dateISO(span.to) : undefined,
+  };
+}
+
 export function timelineControls(
   change: (prefs: Partial<TimelinePrefs>) => void,
   resetView: () => void,
   calendar: () => CalendarContext,
+  localTimezone: string,
 ) {
   const metric = segmented<Metric>(
     'Metric',
@@ -70,6 +89,29 @@ export function timelineControls(
     (range) => change({ range, from: undefined, to: undefined }),
   );
   let settings: TimelinePrefs;
+  function chooseTimezone(choice: 'local' | 'UTC') {
+    const timezone = choice === 'UTC' ? choice : undefined;
+    if (timezone === settings.timezone) return;
+    if (settings.range !== 'custom') return change({ timezone });
+    // A date that's already started locally can still be tomorrow in UTC (or vice versa).
+    const today = localDay(new Date(), timezone ?? localTimezone);
+    const from = Math.min(isoDay(settings.from) ?? today, today);
+    const to = Math.min(isoDay(settings.to) ?? today, today);
+    change({ timezone, ...rangeSelection({ from, to }, today) });
+  }
+  const zones = ['UTC', 'Etc/UTC', 'GMT', 'Etc/GMT'].includes(localTimezone)
+    ? undefined
+    : segmented(
+        'Chart timezone',
+        [
+          ['local', localTimezone],
+          ['UTC', 'UTC'],
+        ],
+        chooseTimezone,
+      );
+  const timezone = zones?.view ?? el('span', `Times in ${localTimezone}`);
+  if (zones) timezone.prepend('Times in ');
+  timezone.className = 'timeline-timezone';
   let dismiss: (() => void) | undefined;
   const rangeText = el('span', 'Custom');
   const custom = button('');
@@ -87,14 +129,7 @@ export function timelineControls(
       custom,
       context,
       selection,
-      (span) => {
-        const preset = mappedPreset(span, context.today);
-        change({
-          range: preset,
-          from: preset === 'custom' ? dateISO(span.from) : undefined,
-          to: preset === 'custom' ? dateISO(span.to) : undefined,
-        });
-      },
+      (span) => change(rangeSelection(span, context.today)),
       'pointerType' in event && event.pointerType === 'touch',
     );
   });
@@ -134,6 +169,7 @@ export function timelineControls(
   currency.addEventListener('change', () => change({ currency: currency.value }));
   return {
     view,
+    timezone,
     closeCalendar: () => dismiss?.(),
     update(
       prefs: TimelinePrefs,
@@ -150,6 +186,7 @@ export function timelineControls(
       reset.hidden = isDefault;
       metric.update(prefs.metric);
       range.update(prefs.range);
+      zones?.update(prefs.timezone ?? 'local');
       group.value = prefs.group;
       if (
         currency.options.length !== currencies.length ||

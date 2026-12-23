@@ -136,6 +136,7 @@ type StagedSlot struct {
 	slot  int64
 	rev   []byte
 	units []slotUnit
+	spend []spendUnit
 }
 
 // StageSlot selects the newest dirty interval that ended at least 3 minutes ago.
@@ -154,8 +155,10 @@ func StageSlot(ctx context.Context, read *sql.DB, now time.Time) (*StagedSlot, e
 		return nil, err
 	}
 	groups := map[identity]*Aggregate{}
+	spend := spendGroups{}
 	total := NewAggregate("")
 	if err = rawRows(ctx, tx, slotBounds(w.slot), func(r rawRow) error {
+		spend.add(r.spendUnit())
 		key, label := r.identity()
 		a := groups[key]
 		if a == nil {
@@ -168,6 +171,10 @@ func StageSlot(ctx context.Context, read *sql.DB, now time.Time) (*StagedSlot, e
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	w.spend = make([]spendUnit, 0, len(spend))
+	for key, amount := range spend {
+		w.spend = append(w.spend, spendUnit{key, amount})
 	}
 	for key, a := range groups {
 		w.addUnits(key, a, 0)
@@ -218,13 +225,16 @@ func (w *StagedSlot) persist(ctx context.Context, db *sql.DB, txBudget time.Dura
 	var longest time.Duration
 	cleanup := true
 	for offset := 0; ; {
-		// Form arguments before acquiring the write lock.
+		// Each projection advances by at most one chunk per transaction.
+		// Form both sets of arguments before acquiring the write lock.
+		spendQuery, spendArgs := w.spendChunk(offset)
+		startUnit := min(offset, len(w.units))
 		end := min(len(w.units), offset+writeChunk)
-		args := make([]any, 0, (end-offset)*24)
-		for _, unit := range w.units[offset:end] {
+		args := make([]any, 0, (end-startUnit)*24)
+		for _, unit := range w.units[startUnit:end] {
 			args = unit.args(args, w.slot)
 		}
-		query := "INSERT OR REPLACE INTO money_rollup VALUES " + strings.TrimSuffix(strings.Repeat(placeUnit+",", end-offset), ",")
+		query := "INSERT OR REPLACE INTO money_rollup VALUES " + strings.TrimSuffix(strings.Repeat(placeUnit+",", end-startUnit), ",")
 		txnCtx, cancel := ctx, func() {}
 		if txBudget > 0 {
 			txnCtx, cancel = context.WithTimeout(ctx, txBudget)
@@ -253,7 +263,12 @@ func (w *StagedSlot) persist(ctx context.Context, db *sql.DB, txBudget time.Dura
 					return err
 				}
 			}
-			done = end == len(w.units)
+			if len(spendArgs) > 0 {
+				if _, err = tx.Exec(spendQuery, spendArgs...); err != nil {
+					return err
+				}
+			}
+			done = offset+writeChunk >= max(len(w.units), len(w.spend))
 			if done {
 				_, err = tx.Exec(`DELETE FROM money_rollup_dirty WHERE slot=?`, w.slot)
 			}
@@ -265,7 +280,7 @@ func (w *StagedSlot) persist(ctx context.Context, db *sql.DB, txBudget time.Dura
 			return longest, err
 		}
 		if !cleanup {
-			offset = end
+			offset += writeChunk
 		}
 		if !wait(ctx, time.Millisecond) {
 			return longest, ctx.Err()
@@ -280,7 +295,17 @@ func deleteRollupChunk(tx sqliteutil.Executor, slot int64) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("replace timeline rollup: %w", err)
 	}
-	return r.RowsAffected()
+	n, err := r.RowsAffected()
+	if err != nil || n == writeChunk {
+		return n, err
+	}
+	r, err = tx.Exec(`DELETE FROM spend_rollup WHERE (slot,owner,revision,caller) IN
+ (SELECT slot,owner,revision,caller FROM spend_rollup WHERE slot=? LIMIT ?)`, slot, writeChunk-n)
+	if err != nil {
+		return 0, fmt.Errorf("replace spend rollup: %w", err)
+	}
+	deleted, err := r.RowsAffected()
+	return n + deleted, err
 }
 
 func (u slotUnit) args(out []any, slot int64) []any {
