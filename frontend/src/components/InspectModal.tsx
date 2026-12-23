@@ -21,6 +21,7 @@ import {
 } from '../domain/inspect';
 import { errorMessage } from '../domain/text';
 import { copyText } from '../platform/clipboard';
+import { InspectKeepalive } from './InspectKeepalive';
 import { Overlay } from './Overlay';
 
 type BodyState = { body: InspectBody } | { error: string };
@@ -341,11 +342,13 @@ function InspectContent({
   const store = useStore();
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState<SessionInspect>();
+  const [loadedAt, setLoadedAt] = useState(0);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [hidden, setHidden] = useState<ReadonlySet<InspectCategory>>(new Set());
   const [limit, setLimit] = useState(200);
   const bottom = useRef<HTMLDivElement>(null);
+  const keepalive = useRef<HTMLElement>(null);
   const opened = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -354,7 +357,9 @@ function InspectContent({
     store.endpoints
       .sessionInspect(sessionId, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setData(result);
+        if (controller.signal.aborted) return;
+        setLoadedAt(Date.now());
+        setData(result);
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(reason));
@@ -364,11 +369,16 @@ function InspectContent({
   useEffect(() => {
     if (!data || opened.current) return;
     const frame = requestAnimationFrame(() => {
-      bottom.current?.scrollIntoView?.({ block: 'end' });
+      if (store.modal.peek() === 'inspect-cache' && keepalive.current) {
+        keepalive.current.scrollIntoView?.({ block: 'start' });
+        keepalive.current.focus({ preventScroll: true });
+      } else {
+        bottom.current?.scrollIntoView?.({ block: 'end' });
+      }
       opened.current = true;
     });
     return () => cancelAnimationFrame(frame);
-  }, [data]);
+  }, [data, store]);
   const bodies = useInspectBodies(data, expanded);
   const toggle = (id: string) =>
     setExpanded((current) => {
@@ -449,6 +459,13 @@ function InspectContent({
                 {data.transcript_rev < 0 ? 'unavailable' : data.transcript_rev}
               </p>
             </section>
+            {data.header.cache_keepalive && (
+              <InspectKeepalive
+                rows={data.header.cache_keepalive}
+                loadedAt={loadedAt}
+                section={keepalive}
+              />
+            )}
             <section aria-label="Current runtime" class="inspect-runtime">
               <h3>Current runtime</h3>
               {runtime?.loaded && !runtime.unavailable_reason ? (

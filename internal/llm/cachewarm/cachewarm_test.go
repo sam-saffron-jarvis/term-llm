@@ -1,6 +1,7 @@
 package cachewarm
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/usage"
 )
 
 const interval = 270 * time.Second
@@ -21,8 +23,20 @@ type recorded struct {
 }
 
 type fakeRecords struct {
-	core.SessionRecordStore
 	entries []recorded
+	stats   []byte
+	saves   int
+	loadErr error
+}
+
+func (r *fakeRecords) LoadSessionRecord(context.Context, string, string) ([]byte, error) {
+	return r.stats, r.loadErr
+}
+
+func (r *fakeRecords) SaveSessionRecord(_ context.Context, _, _ string, record []byte) error {
+	r.stats = record
+	r.saves++
+	return nil
 }
 
 func (r *fakeRecords) RecordPromptWarm(ctx context.Context, sessionID, model string, usage core.Usage) error {
@@ -40,6 +54,10 @@ func (d *fakeDebug) LogDiagnostic(name string, fields map[string]any) {
 type batch struct {
 	t        *testing.T
 	settings Settings
+	model    string // on the wire; "wire" has no price
+	expect   core.Usage
+	tracker  Tracker
+	lookup   func(output int, models ...string) *usage.ModelPricing
 	optIn    bool // the provider leaves it to the user
 	requests int  // the provider's default limit
 	max      time.Duration
@@ -50,17 +68,23 @@ type batch struct {
 	sent     []time.Duration // when each request went out
 	respond  func(ctx context.Context, request int) (core.Usage, error)
 	final    bool
+	runs     int
 }
 
 func (b *batch) run(tool func(ctx context.Context)) {
 	b.t.Helper()
 	synctest.Test(b.t, func(t *testing.T) {
 		if b.turn == nil {
-			b.turn = NewTurn(b.settings, &core.Request{SessionID: "chat", Model: "before the switch"}, Host{Provider: "test", Records: &b.records, Debug: &b.debug})
+			b.turn = NewTurn(b.settings, &core.Request{SessionID: "chat", Model: "before the switch"}, Host{Provider: "test", Records: &b.records, Debug: &b.debug, Tracker: &b.tracker})
+			if b.lookup != nil {
+				b.turn.lookup = b.lookup
+			}
 		}
+		b.runs++ // fake time starts over with every synctest.Test
+		time.Sleep(time.Duration(b.runs) * 24 * time.Hour)
 		b.begin = time.Now()
 		if capture := core.PromptWarmCapture(b.turn.Capture(t.Context())); capture != nil {
-			capture(core.PromptWarm{Model: "wire", Started: b.begin, Interval: interval, MaxInterval: b.max, DefaultOn: !b.optIn, DefaultMaxRequests: b.requests, Send: func(ctx context.Context) (core.Usage, error) {
+			capture(core.PromptWarm{Model: cmp.Or(b.model, "wire"), Expect: b.expect, Started: b.begin, Interval: interval, MaxInterval: b.max, DefaultOn: !b.optIn, DefaultMaxRequests: b.requests, Send: func(ctx context.Context) (core.Usage, error) {
 				b.sent = append(b.sent, time.Since(b.begin))
 				if b.respond == nil {
 					return hit, nil

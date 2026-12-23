@@ -123,6 +123,7 @@ type Engine struct {
 	// text-only models can call view_image instead of receiving image bytes.
 	indirectVision atomic.Bool
 	cacheKeepalive func(providerKey string) cachewarm.Settings // guarded by callbackMu
+	keepalives     cachewarm.Tracker
 
 	// allowedTools filters which tools can be executed. A nil map means no
 	// filter; a non-nil empty map is an explicit filter allowing no tools.
@@ -420,6 +421,12 @@ func (e *Engine) CacheKeepalive() func(providerKey string) cachewarm.Settings {
 	e.callbackMu.RLock()
 	defer e.callbackMu.RUnlock()
 	return e.cacheKeepalive
+}
+
+// CurrentKeepalive returns the keepalive of the tools the session waits for now,
+// or nil. It is safe to call during a run.
+func (e *Engine) CurrentKeepalive(sessionID string) *cachewarm.Batch {
+	return e.keepalives.Current(sessionID)
 }
 
 // RegisterTool adds a tool to the engine's registry. It reports a provenance

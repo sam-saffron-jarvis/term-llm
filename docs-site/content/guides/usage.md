@@ -190,7 +190,7 @@ Set `TERM_LLM_AT_MENTIONS=0` to disable `@` autocomplete and submit-time textual
 | `/ultrafast` | Toggle the Ultrafast service tier when the current ChatGPT model advertises it |
 | `/mcp` | Manage MCP servers |
 | `/goal` | Set, edit, pause, resume, clear, or show the persistent session goal |
-| `/cache [auto\|5m\|1h]` | Show or set how long [Claude's prompt cache](/reference/providers-and-models/#prompt-cache-lifetime) lasts in this chat |
+| `/cache [auto\|5m\|1h\|stats]` | Set [Claude's prompt cache lifetime](/reference/providers-and-models/#prompt-cache-lifetime), or show [keepalive](/reference/providers-and-models/#prompt-cache-keepalive) costs |
 | `/side <question>` | Ask a private question about the current conversation; the web overlay also offers explicit side actions |
 | `/commit [intent]` | Review, stage, draft, and create a Git commit in the active checkout |
 | `/share [new] [raw] [noimages] [notools] [public\|unlisted\|private]` | Share the complete session through the configured provider; `raw` explicitly opts into privacy-sensitive raw reasoning, `noimages` omits images, and `notools` omits tool calls and output |

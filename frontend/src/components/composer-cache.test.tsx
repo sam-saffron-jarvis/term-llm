@@ -53,14 +53,43 @@ it('shows and changes the cache lifetime', async () => {
   expect(store.send).not.toHaveBeenCalled();
 });
 
+it('opens the keepalive statistics without a request, even during a run', () => {
+  const { store, promptCache, submit } = setup();
+  store.sessions.value = [testSession({ activeRun: true, activeResponseId: 'r1' })];
+  expect(store.runActive.value).toBe(true);
+  submit('/cache stats');
+  expect(store.modal.value).toBe('inspect-cache');
+  expect(store.prompt.value).toBe('');
+  expect(promptCache).not.toHaveBeenCalled();
+  expect(store.send).not.toHaveBeenCalled();
+});
+
+it('offers the statistics neither to unsent drafts nor to linked devices', () => {
+  const { store, submit } = setup();
+  store.draftActive.value = true;
+  submit('/cache stats');
+  expect(store.toast).toHaveBeenLastCalledWith(
+    'Start the conversation before using /cache.',
+    'error',
+  );
+  store.draftActive.value = false;
+  store.linkedDevicesMode.value = true;
+  submit('/cache stats');
+  expect(store.toast).toHaveBeenLastCalledWith(
+    '/cache is unavailable on this linked device.',
+    'error',
+  );
+  expect(store.modal.value).toBe('');
+});
+
 it('rejects bad values, unsent drafts and linked devices without a request', () => {
   const { store, promptCache, submit, type } = setup();
   submit('/cache 2h');
-  expect(store.toast).toHaveBeenLastCalledWith('Usage: /cache [auto|5m|1h]', 'error');
+  expect(store.toast).toHaveBeenLastCalledWith('Usage: /cache [auto|5m|1h|stats]', 'error');
   store.draftActive.value = true;
   submit('/cache 1h');
   expect(store.toast).toHaveBeenLastCalledWith(
-    'Start the conversation before changing its cache lifetime.',
+    'Start the conversation before using /cache.',
     'error',
   );
   store.draftActive.value = false;
@@ -82,6 +111,7 @@ it('completes the lifetimes, including during a run', () => {
   const values = (input: string) =>
     composerCompletions(input, [], [], true).map((entry) => entry.value);
   expect(values('/cac')).toEqual(['/cache']);
-  expect(values('/cache ')).toEqual(['auto', '5m', '1h']);
+  expect(values('/cache ')).toEqual(['auto', '5m', '1h', 'stats']);
   expect(values('/cache 1')).toEqual(['1h']);
+  expect(values('/cache s')).toEqual(['stats']);
 });

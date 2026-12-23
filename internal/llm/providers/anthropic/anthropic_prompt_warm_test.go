@@ -176,6 +176,27 @@ func TestPromptWarmingRepeatsTheRequestWithoutOutput(t *testing.T) {
 	}
 }
 
+// A repeat reads what the turn read or wrote, and pays for the rest again.
+func TestPromptWarmingExpectsTheFinishedPrompt(t *testing.T) {
+	for name, tc := range map[string]struct{ usage, want core.Usage }{
+		"read and wrote": {core.Usage{InputTokens: 700, CachedInputTokens: 6000, CacheWriteTokens: 500, OutputTokens: 900}, core.Usage{InputTokens: 700, CachedInputTokens: 6500}},
+		"first write":    {core.Usage{CacheWriteTokens: 9000}, core.Usage{CachedInputTokens: 9000}},
+	} {
+		client, err := newAnthropicClient("test-key", anthropicDefaultBaseURL, http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got core.Usage
+		var call anthropicCall
+		ctx := core.WithPromptWarmCapture(t.Context(), func(warm core.PromptWarm) { got = warm.Expect })
+		(&AnthropicProvider{client: client}).offerPromptWarm(ctx, &anthropicMessagesRequest{}, &call, core.Request{})
+		call.completed(&tc.usage)
+		if got != tc.want {
+			t.Errorf("%s: expects %+v, want %+v", name, got, tc.want)
+		}
+	}
+}
+
 func TestPromptKeepaliveSettings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		settings cachewarm.Settings

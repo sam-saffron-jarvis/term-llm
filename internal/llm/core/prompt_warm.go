@@ -21,6 +21,9 @@ type PromptWarm struct {
 	// DefaultMaxRequests limits one tool batch unless the user sets a limit; 0
 	// leaves it to the scheduler.
 	DefaultMaxRequests int
+	// Expect is what one repeat should use, judging by the finished request:
+	// the prompt that is cached now, the rest of it, and the most output.
+	Expect Usage
 	// Send makes exactly one attempt. It must not refresh credentials, follow
 	// redirects or change conversation state. Usage can accompany an error.
 	Send func(context.Context) (Usage, error)

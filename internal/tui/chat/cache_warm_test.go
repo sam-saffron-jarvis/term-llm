@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -151,7 +152,7 @@ func testReturningToARun(t *testing.T, rebuild bool) {
 		first := open()
 		first.streaming = true
 		first.mainRunViewComplete = true
-		if _, err := manager.Start("chat", MainRunExecution{Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
+		if _, err := manager.Start("chat", MainRunExecution{Engine: eng, Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
 			stream, err := eng.Stream(ctx, core.Request{
 				SessionID: "chat", Model: "mock-model", MaxTurns: 5,
 				Messages: []core.Message{core.UserText("go")}, Tools: []core.ToolSpec{slowTool{}.Spec()},
@@ -190,6 +191,12 @@ func testReturningToARun(t *testing.T, rebuild bool) {
 		}
 		second.drain()
 		check(second, "after returning", 2)
+		// The timer belongs to the engine of the run, not to the model's own.
+		_, _ = second.ExecuteCommand("/cache stats")
+		if view := ui.StripANSI(second.View().Content); !strings.Contains(view, "Waiting for tools") || !strings.Contains(view, "2 of at most 3") {
+			t.Errorf("after returning, /cache stats shows\n%s", view)
+		}
+		second.inspectorMode, second.inspectorModel = false, nil
 
 		time.Sleep(60 * time.Second)
 		second.drain()

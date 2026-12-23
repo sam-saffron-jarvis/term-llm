@@ -48,18 +48,31 @@ func (c *ResponsesClient) offerPromptWarm(ctx context.Context, opened *Stream, r
 	if c.GetAuthHeader != nil {
 		auth = c.GetAuthHeader()
 	}
-	*opened = &promptWarmStream{Stream: *opened, started: started, completed: func(started time.Time) {
-		capture(core.PromptWarm{Model: req.Model, Started: started, Interval: policy.Interval, Send: func(ctx context.Context) (Usage, error) {
+	*opened = &promptWarmStream{Stream: *opened, started: started, completed: func(started time.Time, used Usage) {
+		capture(core.PromptWarm{Model: req.Model, Started: started, Interval: policy.Interval, Expect: expectedRepeat(used, policy.Prewarm), Send: func(ctx context.Context) (Usage, error) {
 			return c.warmPrompt(ctx, req, auth, policy.Prewarm)
 		}})
 	}}
+}
+
+// expectedRepeat treats the whole prompt as cached unless the backend reports
+// what it wrote. ChatGPT doesn't, even for a prompt that hits a moment later.
+func expectedRepeat(used Usage, prewarm bool) Usage {
+	expect := Usage{CachedInputTokens: used.PromptTokens()}
+	if used.CacheWriteTokens > 0 {
+		expect = Usage{CachedInputTokens: used.CachedInputTokens + used.CacheWriteTokens, InputTokens: used.InputTokens}
+	}
+	if !prewarm {
+		expect.OutputTokens = warmOutputTokens
+	}
+	return expect
 }
 
 // promptWarmStream calls completed after a successful response.
 type promptWarmStream struct {
 	Stream
 	started   time.Time
-	completed func(started time.Time)
+	completed func(started time.Time, used Usage)
 	usage     Usage
 	done      bool
 }
@@ -68,7 +81,7 @@ func (s *promptWarmStream) Recv() (Event, error) {
 	event, err := s.Stream.Recv()
 	switch {
 	case err == io.EOF && s.done && s.completed != nil && s.usage.PromptTokens() >= core.MinPromptWarmTokens:
-		s.completed(s.started)
+		s.completed(s.started, s.usage)
 		s.completed = nil
 	case err != nil:
 	case event.Type == core.EventRetry:

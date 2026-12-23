@@ -21,7 +21,7 @@ import (
 )
 
 // Usage is the /cache command syntax.
-const Usage = "Usage: /cache [auto|5m|1h]"
+const Usage = "Usage: /cache [auto|5m|1h|stats]"
 
 // ErrUnsupported reports a model without a selectable cache lifetime.
 var ErrUnsupported = errors.New("cache lifetime only applies to Claude models on Anthropic's own API")

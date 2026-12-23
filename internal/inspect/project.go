@@ -20,6 +20,7 @@ func Project(messages []session.Message, opts Options) *Document {
 		d.Scope = "persisted_history"
 	}
 	d.Header = headerForSession(opts.Session)
+	d.Header.CacheKeepalive = opts.CacheKeepalive
 	d.setInitialModel(messages)
 	d.addRuntime(messages, opts.Runtime)
 	boundary := -1

@@ -13,6 +13,7 @@ export type Modal =
   | 'settings'
   | 'stats'
   | 'inspect'
+  | 'inspect-cache' // Inspect, scrolled to the keepalive statistics
   | 'rename'
   | 'ask-user'
   | 'approval'

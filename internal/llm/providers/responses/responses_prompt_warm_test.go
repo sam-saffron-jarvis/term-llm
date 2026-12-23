@@ -106,6 +106,25 @@ func (s *doneStream) Recv() (Event, error) {
 	return event, nil
 }
 
+// ChatGPT reports no writes, and no reads for a new prompt that is nevertheless
+// cached. Assuming a worthless cache would then stop the keepalive at once.
+func TestExpectedRepeat(t *testing.T) {
+	for name, tc := range map[string]struct {
+		used    Usage
+		prewarm bool
+		want    Usage
+	}{
+		"nothing reported":          {Usage{InputTokens: 9772, OutputTokens: 300}, false, Usage{CachedInputTokens: 9772, OutputTokens: 16}},
+		"reads only":                {Usage{InputTokens: 100, CachedInputTokens: 5000}, false, Usage{CachedInputTokens: 5100, OutputTokens: 16}},
+		"writes reported":           {Usage{InputTokens: 100, CachedInputTokens: 5000, CacheWriteTokens: 900}, false, Usage{InputTokens: 100, CachedInputTokens: 5900, OutputTokens: 16}},
+		"prewarm generates nothing": {Usage{InputTokens: 100, CacheWriteTokens: 5000}, true, Usage{InputTokens: 100, CachedInputTokens: 5000}},
+	} {
+		if got := expectedRepeat(tc.used, tc.prewarm); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
+	}
+}
+
 func TestPromptWarmIsOfferedOnlyForPlainCompletedRequests(t *testing.T) {
 	done := []Event{{Type: EventUsage, Use: &Usage{InputTokens: 100, CachedInputTokens: 5000}}, {Type: EventDone}}
 	for name, tc := range map[string]struct {

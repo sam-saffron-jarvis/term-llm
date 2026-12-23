@@ -24,6 +24,7 @@ type Config struct {
 	ModelInfo     inspect.ModelInfo
 	ToolSpecs     []core.ToolSpec
 	ToolDiscovery *core.ToolDiscoveryDiagnostics
+	Keepalive     []inspect.StatRow
 
 	// Compaction boundary metadata lets the inspector mark where the active
 	// compacted context begins while still showing the full preserved scrollback.
@@ -67,6 +68,7 @@ type Model struct {
 	modelInfo       inspect.ModelInfo
 	toolSpecs       []core.ToolSpec
 	toolDiscovery   *core.ToolDiscoveryDiagnostics
+	keepalive       []inspect.StatRow
 	reasoningConfig appconfig.ReasoningConfig
 
 	// Compaction boundary metadata for rendering debug markers in Ctrl+O.
@@ -110,6 +112,7 @@ func NewWithConfig(messages []session.Message, width, height int, styles *ui.Sty
 		m.modelName = cfg.ModelName
 		m.modelInfo = cfg.ModelInfo
 		m.toolSpecs = cfg.ToolSpecs
+		m.keepalive = cfg.Keepalive
 		if cfg.ToolDiscovery != nil {
 			diagnostics := *cfg.ToolDiscovery
 			diagnostics.Recent = append([]core.ToolActivationDiagnostic(nil), cfg.ToolDiscovery.Recent...)
@@ -138,6 +141,7 @@ func (m *Model) renderContent() {
 	renderer := NewContentRenderer(m.width-2, m.styles, m.expandedItems, m.store, m.providerName, m.modelName, m.toolSpecs, m.reasoningConfig) // -2 for padding
 	renderer.applyModelInfo(m.modelInfo)
 	renderer.SetToolDiscovery(m.toolDiscovery)
+	renderer.keepalive = m.keepalive
 	renderer.SetCompactionBoundary(m.hasCompactionBoundary, m.compactionBoundaryIndex, m.compactionBoundarySeq, m.compactionCount)
 	content, items := renderer.RenderMessages(m.messages)
 	m.contentLines = strings.Split(content, "\n")

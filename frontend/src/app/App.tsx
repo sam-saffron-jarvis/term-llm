@@ -264,7 +264,7 @@ export function App({ store }: { store: AppStore }) {
         store.activeSession.peek()
       ) {
         event.preventDefault();
-        store.modal.value = store.modal.peek() === 'inspect' ? '' : 'inspect';
+        store.modal.value = store.modal.peek().startsWith('inspect') ? '' : 'inspect';
       }
       if (
         (event.key === 'k' || event.key === 'K') &&

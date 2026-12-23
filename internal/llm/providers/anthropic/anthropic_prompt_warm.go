@@ -38,7 +38,9 @@ func (p *AnthropicProvider) offerPromptWarm(ctx context.Context, params *anthrop
 		if usage == nil || usage.PromptTokens() < core.MinPromptWarmTokens || usage.CachedInputTokens+usage.CacheWriteTokens == 0 {
 			return
 		}
-		capture(core.PromptWarm{Model: params.Model, Started: started, Interval: anthropicWarmInterval, MaxInterval: anthropicMaxWarmInterval, DefaultOn: true, DefaultMaxRequests: anthropicWarmRequests, Send: func(ctx context.Context) (core.Usage, error) {
+		capture(core.PromptWarm{Model: params.Model, Started: started, Interval: anthropicWarmInterval, MaxInterval: anthropicMaxWarmInterval, DefaultOn: true, DefaultMaxRequests: anthropicWarmRequests, Expect: core.Usage{
+			CachedInputTokens: usage.CachedInputTokens + usage.CacheWriteTokens, InputTokens: usage.InputTokens,
+		}, Send: func(ctx context.Context) (core.Usage, error) {
 			sent := time.Now()
 			usage, err := p.client.warmPrompt(ctx, *params, repeat)
 			if err == nil && usage.PromptCacheHit() {

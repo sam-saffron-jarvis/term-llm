@@ -468,6 +468,7 @@ export function Modals() {
         : store.modal.value;
   switch (modal) {
     case 'inspect':
+    case 'inspect-cache':
       return <LazyInspectModal />;
     case 'stats':
       return <LazyStatsModal />;

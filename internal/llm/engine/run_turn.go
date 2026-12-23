@@ -347,7 +347,7 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 	var warm *cachewarm.Turn
 	if policy := e.CacheKeepalive(); policy != nil {
 		warm = cachewarm.NewTurn(policy(configuredProviderKey(e.provider)), &run.req, cachewarm.Host{
-			Provider: e.provider.Name(), Records: e.sentTurnContext.Records.Store, Debug: e.debugLogger,
+			Provider: e.provider.Name(), Records: e.sentTurnContext.Records.Store, Debug: e.debugLogger, Tracker: &e.keepalives,
 			Report: func(model string, usage core.Usage) {
 				_ = send.Send(core.Event{Type: core.EventCacheKeepalive, Model: model, Use: &usage})
 			},

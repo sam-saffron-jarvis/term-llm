@@ -14,7 +14,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/inspect"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/inspector"
@@ -82,6 +84,7 @@ type askStreamModel struct {
 	// Session for inspector (to fetch messages)
 	store session.Store
 	sess  *session.Session
+	eng   *engine.Engine // running this turn
 
 	// Inspector mode
 	inspectorMode  bool
@@ -208,14 +211,18 @@ func newAskStreamModel() askStreamModel {
 	}
 }
 
-func NewRendererProgram(cfg *config.Config, toolMgr *tools.ToolManager, store session.Store, sess *session.Session, events <-chan ui.StreamEvent) (askStreamModel, *tea.Program) {
+func newSessionStreamModel(cfg *config.Config, eng *engine.Engine, store session.Store, sess *session.Session, events <-chan ui.StreamEvent) askStreamModel {
 	model := newAskStreamModel()
-	model.store = store
-	model.sess = sess
+	model.store, model.sess, model.eng = store, sess, eng
 	model.streamChan = events
 	if cfg != nil {
 		model.reasoningConfig = cfg.ResolveReasoning("ask")
 	}
+	return model
+}
+
+func NewRendererProgram(cfg *config.Config, toolMgr *tools.ToolManager, eng *engine.Engine, store session.Store, sess *session.Session, events <-chan ui.StreamEvent) (askStreamModel, *tea.Program) {
+	model := newSessionStreamModel(cfg, eng, store, sess, events)
 
 	mainModelName := ""
 	if providerCfg := cfg.GetActiveProviderConfig(); providerCfg != nil {
@@ -489,7 +496,7 @@ func (m askStreamModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if len(messages) > 0 {
 				m.inspectorMode = true
-				m.inspectorModel = inspector.NewWithStore(messages, m.width, m.height, m.styles, m.store)
+				m.inspectorModel = inspector.NewWithConfig(messages, m.width, m.height, m.styles, m.store, &inspector.Config{Keepalive: inspect.CacheKeepalive(m.store, m.eng, m.sess.ID)})
 				return m, nil
 			}
 		}
@@ -940,14 +947,8 @@ func (m askStreamModel) View() tea.View {
 
 // StreamWithRenderer renders markdown progressively as content streams in.
 // It creates an ask stream program wired to read from events itself.
-func StreamWithRenderer(ctx context.Context, cfg *config.Config, events <-chan ui.StreamEvent, store session.Store, sess *session.Session) error {
-	model := newAskStreamModel()
-	model.store = store
-	model.sess = sess
-	model.streamChan = events
-	if cfg != nil {
-		model.reasoningConfig = cfg.ResolveReasoning("ask")
-	}
+func StreamWithRenderer(ctx context.Context, cfg *config.Config, events <-chan ui.StreamEvent, eng *engine.Engine, store session.Store, sess *session.Session) error {
+	model := newSessionStreamModel(cfg, eng, store, sess, events)
 	return RunStreamProgram(ctx, tea.NewProgram(model, tea.WithoutSignalHandler()))
 }
 

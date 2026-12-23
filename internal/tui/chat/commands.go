@@ -237,12 +237,13 @@ func AllCommands() []Command {
 		},
 		{
 			Name:        "cache",
-			Description: "Show or set how long Claude's prompt cache lasts in this chat",
-			Usage:       "/cache [auto|5m|1h]",
+			Description: "Show prompt cache keepalive, or set how long Claude's cache lasts",
+			Usage:       "/cache [auto|5m|1h|stats]",
 			Subcommands: []Subcommand{
 				{Name: "auto", Description: "5 minutes, then 1 hour after the first longer pause"},
 				{Name: "5m", Description: "Always 5 minutes"},
 				{Name: "1h", Description: "Always 1 hour; cache writes cost more"},
+				{Name: "stats", Description: "Show keepalive requests and what they cost"},
 			},
 		},
 		{

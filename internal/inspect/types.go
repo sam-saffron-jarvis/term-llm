@@ -13,6 +13,7 @@ type Options struct {
 	Scope           string
 	Session         *session.Session
 	Runtime         RuntimeOptions
+	CacheKeepalive  []StatRow
 	ChildSessionIDs func(name, content string) []string
 }
 
@@ -67,6 +68,7 @@ type Header struct {
 	CompactionSeq   int       `json:"compaction_seq"`
 	CompactionCount int       `json:"compaction_count"`
 	Runtime         Runtime   `json:"runtime"`
+	CacheKeepalive  []StatRow `json:"cache_keepalive,omitempty"`
 }
 
 type Runtime struct {

@@ -37,6 +37,7 @@ type ContentRenderer struct {
 	modelName       string
 	toolSpecs       []core.ToolSpec
 	toolDiscovery   *core.ToolDiscoveryDiagnostics
+	keepalive       []inspect.StatRow
 	reasoningConfig appconfig.ReasoningConfig
 
 	hasCompactionBoundary   bool
@@ -110,6 +111,10 @@ func (r *ContentRenderer) renderHeader(messages []session.Message) (string, []Co
 		b.WriteString("\n")
 		currentLine++
 	}
+
+	keepalive, keepaliveLines := r.renderCacheKeepalive(r.keepalive)
+	b.WriteString(keepalive)
+	currentLine += keepaliveLines
 
 	if discovery := r.toolDiscovery; discovery != nil {
 		headerStyle := lipgloss.NewStyle().Bold(true).Foreground(theme.Secondary)

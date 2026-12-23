@@ -129,6 +129,7 @@ type MainRunStatus struct {
 	RunID     string
 	Active    bool
 	Unvisited bool
+	engine    *engine.Engine
 }
 
 // MainRunManager owns all process-lifetime TUI main runs. It is independent of
@@ -577,7 +578,7 @@ func (m *MainRunManager) Status(sessionID string) MainRunStatus {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	return MainRunStatus{
-		RunID: run.id, Active: run.active, Unvisited: !run.active && !run.visited,
+		RunID: run.id, Active: run.active, Unvisited: !run.active && !run.visited, engine: run.engine,
 	}
 }
 

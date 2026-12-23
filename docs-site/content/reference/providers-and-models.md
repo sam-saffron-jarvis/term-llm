@@ -1096,9 +1096,9 @@ providers:
 Booleans set `enabled`; unset provider fields inherit global ones.
 
 - `interval` after the last request: 30s–24h, default 27m for GPT-5.6+, otherwise 4m30s. Claude's maximum: 4m45s; longer global intervals skip it. OpenAI/ChatGPT caches may expire sooner.
-- `max_requests` per tool wait: 1–24, default 6 (Claude) or 3. Misses or errors stop it.
+- `max_requests` per tool wait: 1–24, default 6 (Claude) or 3. Stops after misses or errors, and before break-even if prices are known.
 
-Hits cost cache reads; misses can cost writes. ChatGPT, proxied and older OpenAI models may add 16 discarded output tokens. Repeats never run tools.
+Repeats never run tools. ChatGPT, proxied and older OpenAI models discard up to 16 tokens. `/cache stats` opens Inspect's estimates.
 
 An active `wait_agent` counts whatever its sub-agent does. Skipped: questions, approvals, responses outlasting the interval, prompts under 2,048 tokens, custom gateways, ChatGPT's native tool discovery, and Claude turns with web search, thinking budgets or forced tools.
 
