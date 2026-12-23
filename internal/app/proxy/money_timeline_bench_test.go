@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
@@ -32,7 +33,7 @@ func benchMoneyRecord(ms int64, slot, row int) MoneyRecord {
 	switch row % 7 {
 	case 0, 1:
 		money.Kind = "estimated"
-		equivalent := &APIEquivalent{Kind: money.Kind, Model: model, Amount: &amount, Currency: currency, Source: money.Source, AsOf: money.AsOf, Reason: money.Reason}
+		equivalent := &pricing.APIEquivalent{Kind: money.Kind, Model: model, Amount: &amount, Currency: currency, Source: money.Source, AsOf: money.AsOf, Reason: money.Reason}
 		money = Money{Billing: "plan", Kind: "plan", APIEquivalent: equivalent, Reason: money.Reason}
 	case 2:
 		money.Kind = "estimated"

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,11 +90,11 @@ func TestSizeBaselineRoundTrip(t *testing.T) {
 	if err := writeSizeBase(p, rep); err != nil {
 		t.Fatal(err)
 	}
-	violations, _, err := checkSizes(p, rep)
+	violations, _, _, err := checkSizes(p, rep)
 	if err != nil || len(violations) != 0 {
 		t.Fatalf("violations = %v, err = %v", violations, err)
 	}
-	if _, _, err := checkSizes(filepath.Join(t.TempDir(), "missing.json"), rep); err == nil {
+	if _, _, _, err := checkSizes(filepath.Join(t.TempDir(), "missing.json"), rep); err == nil {
 		t.Fatal("missing baseline must be an error")
 	}
 }
@@ -177,5 +178,34 @@ func TestSizePackageMoveNote(t *testing.T) {
 	}
 	if v, _ := compareSizes(b, sizeReport(renamed...)); !strings.Contains(strings.Join(v, "\n"), "new package over") {
 		t.Fatalf("bigger package with other name must violate, got %v", v)
+	}
+}
+
+func TestSizeLowRoom(t *testing.T) {
+	// 20000 recorded lines may grow to 20400, and 1% of that is 204.
+	b := sizeBaseline{Packages: []sizePackage{{Dir: "recorded", Lines: 20000}}}
+	for _, tc := range []struct {
+		name string
+		rep  complexity.Report
+		want []string
+	}{
+		{"recorded with exactly 1% left", sizeReport(file("recorded/a.go", 20196)), nil},
+		{"recorded with less", sizeReport(file("recorded/a.go", 20197)), []string{"package nearly full: recorded has 203 of 20400 lines left"}},
+		{"unrecorded with exactly 1% left", sizeReport(file("small/a.go", 14850)), nil},
+		{"unrecorded with less", sizeReport(file("small/a.go", 14851)), []string{"package nearly full: small has 149 of 15000 lines left"}},
+		{"full", sizeReport(file("small/a.go", 15000)), []string{"package nearly full: small has 0 of 15000 lines left"}},
+		{"over the limit is a violation instead", sizeReport(file("small/a.go", 15001)), nil},
+		{"tests do not count", sizeReport(file("small/a.go", 14000), complexity.File{Path: "small/a_test.go", Lines: 1000, Test: true}), nil},
+		{"fullest first, then by name", sizeReport(file("b/a.go", 14950), file("a/a.go", 14950), file("recorded/a.go", 20390)), []string{
+			"package nearly full: recorded has 10 of 20400 lines left",
+			"package nearly full: a has 50 of 15000 lines left",
+			"package nearly full: b has 50 of 15000 lines left",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := lowRoom(b, tc.rep); !slices.Equal(got, tc.want) {
+				t.Fatalf("lowRoom = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

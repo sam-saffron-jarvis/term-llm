@@ -19,7 +19,7 @@ func (p *Parser) mistralUsage(o object, u *Usage) {
 		return
 	}
 	if raw, exists := m["service_tier"]; exists && !isJSONNull(raw) {
-		p.observeTier(m)
+		p.observeTier(m, "service_tier")
 	}
 	if u.CachedInput >= 0 || u.Input < 0 {
 		return

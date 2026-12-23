@@ -142,3 +142,23 @@ func DropLeadingSystem(messages []core.Message) []core.Message {
 	}
 	return messages[start:]
 }
+
+// WithSystemPrompt puts prompt ahead of a history that doesn't start with a
+// system message, as a compacted one doesn't. Any later system messages in it
+// are copies of the prompt that were saved after the compaction. They are left
+// out, because each of them would lose the provider's cache of the conversation.
+func WithSystemPrompt(messages []core.Message, prompt string) []core.Message {
+	if len(messages) > 0 && messages[0].Role == core.RoleSystem {
+		return messages
+	}
+	out := make([]core.Message, 0, len(messages)+1)
+	if strings.TrimSpace(prompt) != "" {
+		out = append(out, core.SystemText(prompt))
+	}
+	for _, message := range messages {
+		if message.Role != core.RoleSystem {
+			out = append(out, message)
+		}
+	}
+	return out
+}

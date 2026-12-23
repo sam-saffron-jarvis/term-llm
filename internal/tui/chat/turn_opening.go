@@ -19,6 +19,7 @@ import (
 // deferred model-switch marker and a pending skill activation stay pending.
 type turnOpening struct {
 	system      *session.Message   // shown ahead of the loaded history
+	saveSystem  bool               // unless it was saved before a compaction
 	context     []*session.Message // conversation start and platform context
 	modelSwitch *session.Message
 	skill       *session.Message
@@ -28,7 +29,7 @@ type turnOpening struct {
 
 func (o turnOpening) rows() []*session.Message {
 	rows := make([]*session.Message, 0, 6)
-	if o.system != nil {
+	if o.saveSystem {
 		rows = append(rows, o.system)
 	}
 	rows = append(rows, o.context...)
@@ -47,6 +48,9 @@ func (m *Model) planTurnOpening(user *session.Message) turnOpening {
 	opening := turnOpening{user: user}
 	if instructions := m.config.Chat.Instructions; instructions != "" && !m.hasSystemMessage() {
 		opening.system = session.NewMessage(m.sess.ID, core.SystemText(instructions), -1)
+		// A copy saved after the summary of a compacted chat would be sent along
+		// with the prompt that every request to it starts with.
+		opening.saveSystem = !session.HasCompactionBoundary(m.sess)
 	}
 	existing := m.conversationMessages()
 	if _, hasStart := llm.ConversationStartFrom(existing); !hasStart && !hasConversationTurn(existing) && m.currentAgent.TimeGroundingEnabled() {

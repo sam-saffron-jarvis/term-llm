@@ -36,6 +36,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/proxy` — runs a standalone configuration-driven credential proxy and private administration UI.
 - `internal/app/proxy/adminauth` — authenticates credential-proxy operators: the admin secret and its bearer header, host enrollment secrets, and invalid-secret throttling.
 - `internal/app/proxy/copybuf` — provides the credential proxy's bounded, clearing response-copy buffer pool.
+- `internal/app/proxy/costs` — observes response usage, freezes what each proxied request cost, and summarizes monthly spending.
 - `internal/app/proxy/debugheaders` — produces bounded, redacted proxy HTTP header previews.
 - `internal/app/proxy/debugws` — renders bounded previews of proxy WebSocket captures.
 - `internal/app/proxy/deviceflow` — adapts provider OAuth device grants to session-owned proxy setup attempts.
@@ -265,6 +266,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/session/codecelldb` — owns the durable, session-scoped script cell ID reservations.
 - `internal/session/compactiondb` — handles the SQLite boundary between archived and in-flight messages.
 - `internal/session/countdb` — owns the triggers that maintain sessions.message_count.
+- `internal/session/export` — renders sessions as Markdown and HTML transcripts and selects the content of transcript shares.
 - `internal/session/modelevidence` — owns SQL for a session's observed model selection and context window.
 - `internal/session/modelusagedb` — owns the per-model session usage table and its SQL.
 - `internal/session/notificationdb` — implements durable logical-turn ownership and fenced notification delivery on the session SQLite transaction.

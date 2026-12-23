@@ -52,10 +52,13 @@ Responses mode/context/multi-agent/cache-policy controls require the evidenced
 OpenAI API GPT-5.6 origin/model. Compatible thinking template flags and budgets
 are gated to the vLLM profile. Unknown endpoints/extensions are not inferred from
 provider labels. Structural validation is scoped to the wire family; unrelated
-extensions are skipped. No settings become pricing inputs or served-model fallbacks.
+extensions are skipped. No setting becomes a served-model fallback. Only the
+service tier is a pricing input: for ChatGPT plan estimates, and for Gemini
+responses that don't report theirs.
 
 Gemini matches exact endpoint-relative `/models/`, `/v1/models/` and
-`/v1beta/models/` RPC paths, splitting the final RPC colon.
+`/v1beta/models/` RPC paths, splitting the final RPC colon. The tier may be sent
+as `serviceTier` or `service_tier`; two different values are invalid.
 [Gemini Interactions](https://aistudio.google.com/api-reference/interactions-api/create-interaction)
 is separate (`gemini_interactions`): only `POST /interactions`, `POST /v1/interactions`
 and `POST /v1beta/interactions` relative to the upstream root qualify. A local

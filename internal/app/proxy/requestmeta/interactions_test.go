@@ -144,7 +144,7 @@ func TestInteractionsSettingValidationAndScope(t *testing.T) {
 	if m != (Metadata{State: "observed", Protocol: "gemini_interactions"}) {
 		t.Fatalf("alternate field locations yielded metadata: %+v", m)
 	}
-	m = observeInteractionsFixture(t, http.MethodPost, "/v1beta", "/models/gemini-test:generateContent", `{"model":"body-model","generation_config":null,"stream":null,"service_tier":null,"generationConfig":{"maxOutputTokens":7}}`)
+	m = observeInteractionsFixture(t, http.MethodPost, "/v1beta", "/models/gemini-test:generateContent", `{"model":"body-model","generation_config":null,"stream":null,"generationConfig":{"maxOutputTokens":7}}`)
 	if m.State != "observed" || m.Protocol != "gemini" || m.Model != "gemini-test" || m.OutputLimit == nil || *m.OutputLimit != 7 || m.Stream != nil || m.ServiceTier != "" {
 		t.Fatalf("Gemini RPC observation changed: %+v", m)
 	}

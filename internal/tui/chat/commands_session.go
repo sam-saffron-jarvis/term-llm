@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/promptcache"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -423,12 +424,10 @@ func (m *Model) cmdExport(args []string) (tea.Model, tea.Cmd) {
 				if part.Type != core.PartText {
 					continue
 				}
-				if rendered := session.RenderExportReasoning(part, session.ExportOptions{
+				b.WriteString(export.RenderReasoning(part, export.Options{
 					IncludeReasoningSummaries: includeReasoningSummaries,
 					IncludeRawReasoning:       includeRawReasoning,
-				}); rendered != "" {
-					b.WriteString(rendered)
-				}
+				}))
 				if part.Text != "" {
 					b.WriteString(part.Text)
 					b.WriteString("\n\n")

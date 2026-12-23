@@ -60,13 +60,15 @@ func main() {
 		}
 	}
 	if *checkSize != "" {
-		violations, notes, err := checkSizes(*checkSize, report)
+		violations, notes, warnings, err := checkSizes(*checkSize, report)
 		if err != nil {
 			fatal(err)
 		}
 		if !reportSizes(os.Stderr, violations, notes) {
 			os.Exit(1)
 		}
+		// Last, so that the long function list does not scroll it away.
+		defer reportLowRoom(os.Stderr, warnings)
 	}
 	if *checkBaseline != "" {
 		warnings, err := check(*checkBaseline, report)

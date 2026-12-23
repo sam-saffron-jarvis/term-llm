@@ -149,7 +149,7 @@ var apiKeyProviderConstructors = map[config.ProviderType]func(string, string, *c
 		return p, nil
 	},
 	config.ProviderTypeGemini: func(name, key string, cfg *config.ProviderConfig, opts Options) (Provider, error) {
-		return gemini.NewWithOptions(key, cfg.Model, gemini.Options{BaseURL: gemini.ModelsURL(cfg.BaseURL), Client: opts.HTTPClient, ClampOutputTokens: opts.ClampOutputTokens}), nil
+		return gemini.NewWithOptions(key, cfg.Model, gemini.Options{BaseURL: gemini.ModelsURL(cfg.BaseURL), Client: opts.HTTPClient, ClampOutputTokens: opts.ClampOutputTokens, ServiceTier: cfg.ServiceTier}), nil
 	},
 	config.ProviderTypeXAI: func(name, key string, cfg *config.ProviderConfig, _ Options) (Provider, error) {
 		p := opencompat.NewXAIProvider(key, cfg.Model)

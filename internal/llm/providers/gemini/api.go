@@ -38,6 +38,7 @@ type geminiGenerateContentRequest struct {
 	GenerationConfig  *geminiGenerationConfig `json:"generationConfig,omitempty"`
 	Tools             []*geminiTool           `json:"tools,omitempty"`
 	ToolConfig        *geminiToolConfig       `json:"toolConfig,omitempty"`
+	ServiceTier       string                  `json:"serviceTier,omitempty"`
 }
 
 type geminiGenerationConfig struct {
@@ -201,6 +202,11 @@ func streamGeminiResponses(ctx context.Context, client *http.Client, baseURL, ap
 	httpReq.Header.Set("Accept", "text/event-stream")
 	httpReq.Header.Set("x-goog-api-key", apiKey)
 	setNonEmptyHeaders(httpReq.Header, extraHeaders)
+	startLimit := stream.StallTimeout
+	if request.ServiceTier == serviceTierFlex {
+		startLimit = flexStartTimeout
+		httpReq.Header.Set("X-Server-Timeout", flexServerTimeout)
+	}
 
 	resp, err := proxyclient.Do(client, httpReq)
 	if err != nil {
@@ -211,7 +217,7 @@ func streamGeminiResponses(ctx context.Context, client *http.Client, baseURL, ap
 	}
 	defer resp.Body.Close()
 
-	return readGeminiSSE(stream.LimitStalls(resp.Body, "Gemini SSE"), handle)
+	return readGeminiSSE(stream.LimitStallsAfterStart(resp.Body, "Gemini SSE", startLimit), handle)
 }
 
 func readGeminiSSE(r io.Reader, handle func(*geminiGenerateContentResponse) error) error {

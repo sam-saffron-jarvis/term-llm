@@ -25,8 +25,14 @@ const SelfHostedStartTimeout = 30 * time.Minute
 // longer to read a prompt or to write a tool call, and send no pings. The wait for
 // a response to start isn't covered: every HTTP client limits that itself.
 func LimitStalls(body io.ReadCloser, transport string) io.ReadCloser {
-	b := &stallLimitedBody{ReadCloser: body, transport: transport}
-	b.timer = time.AfterFunc(StallTimeout, func() {
+	return LimitStallsAfterStart(body, transport, StallTimeout)
+}
+
+// LimitStallsAfterStart is LimitStalls for a request that may queue: its first
+// read may wait for start instead.
+func LimitStallsAfterStart(body io.ReadCloser, transport string, start time.Duration) io.ReadCloser {
+	b := &stallLimitedBody{ReadCloser: body, transport: transport, limit: start}
+	b.timer = time.AfterFunc(start, func() {
 		b.stalled.Store(true)
 		_ = body.Close()
 	})
@@ -37,16 +43,20 @@ func LimitStalls(body io.ReadCloser, transport string) io.ReadCloser {
 type stallLimitedBody struct {
 	io.ReadCloser
 	transport string
+	limit     time.Duration
 	timer     *time.Timer // runs only during a read, so a slow consumer doesn't count
 	stalled   atomic.Bool
 }
 
 func (b *stallLimitedBody) Read(p []byte) (int, error) {
-	b.timer.Reset(StallTimeout)
+	b.timer.Reset(b.limit)
 	n, err := b.ReadCloser.Read(p)
 	b.timer.Stop()
 	if err != nil && b.stalled.Load() {
-		err = &StreamIncompleteError{Transport: b.transport, Err: fmt.Errorf("nothing received for %v", StallTimeout)}
+		err = &StreamIncompleteError{Transport: b.transport, Err: fmt.Errorf("nothing received for %v", b.limit)}
+	}
+	if n > 0 {
+		b.limit = StallTimeout
 	}
 	return n, err
 }

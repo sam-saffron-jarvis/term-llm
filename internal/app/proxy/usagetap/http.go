@@ -42,6 +42,9 @@ func ForHTTPResponse(upstream string, adapters bool, resp *http.Response) (Tap, 
 		return NewEventStream(), Bedrock
 	}
 	p := ForResponse(path, ct)
+	if tier := resp.Header.Get("X-Gemini-Service-Tier"); p.protocol == Gemini && len(tier) <= 64 {
+		p.geminiHeaderTier = safeModel(tier)
+	}
 	if adapters && len(resp.Header.Values("Content-Type")) <= 1 && (p.format == JSON || p.format == SSE || p.format == missingContentType) && isCopilotResponse(upstream, resp, path) {
 		p.copilot = &copilotCharge{}
 	}

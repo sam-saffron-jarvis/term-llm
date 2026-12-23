@@ -19,6 +19,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/adminauth"
 	"github.com/term-llm/term-llm/internal/app/proxy/copybuf"
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/debugheaders"
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
 	"github.com/term-llm/term-llm/internal/app/proxy/forwardhttp"
@@ -192,7 +193,7 @@ func Open(opts Options) (*Service, error) {
 	}
 	s.pricing = modelsdev.NewClient(filepath.Join(opts.StateDir, "pricing"), nil)
 	_ = s.pricing.Load() // Cached-only startup; a missing catalog never blocks serving.
-	s.ResponseTap = ObserveResponseUsage
+	s.ResponseTap = costs.ObserveResponseUsage
 	s.openNativeUsage()
 	s.health, err = providerhealth.Open(opts.StateDir)
 	if err != nil {

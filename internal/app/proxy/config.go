@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
 	"github.com/term-llm/term-llm/internal/app/proxy/forwardhttp"
 	"github.com/term-llm/term-llm/internal/app/proxy/grantscope"
@@ -106,7 +107,7 @@ func compileWithDiscovery(c Config, revision int64, secrets map[string]material,
 	if err := validateConfigStructure(c); err != nil {
 		return nil, err
 	}
-	if err := ValidateMoneySettings(c.Money); err != nil {
+	if err := costs.ValidateMoneySettings(c.Money); err != nil {
 		return nil, err
 	}
 	for _, r := range c.Routes {

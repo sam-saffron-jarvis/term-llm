@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	"github.com/term-llm/term-llm/internal/share"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
 )
@@ -302,7 +303,7 @@ func TestSessionExportAudioFilenameSelection(t *testing.T) {
 		{"export.html", true}, {"export.HTML", true}, {"export.htm", true}, {"export.md", false}, {"export.txt", false}, {"export", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			content, result, err := renderSessionExport(&session.Session{ID: "s"}, messages, session.ExportOptions{IncludeAudio: true, Media: []core.MediaArtifact{item}}, tc.name)
+			content, result, err := renderSessionExport(&session.Session{ID: "s"}, messages, export.Options{IncludeAudio: true, Media: []core.MediaArtifact{item}}, tc.name)
 			if err != nil {
 				t.Fatal(err)
 			}

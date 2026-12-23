@@ -26,6 +26,16 @@ func reportSizes(w io.Writer, violations, notes []string) bool {
 	return false
 }
 
+// reportLowRoom prints the packages that are nearly full. It never fails.
+func reportLowRoom(w io.Writer, warnings []string) {
+	for _, warning := range warnings {
+		fmt.Fprintln(w, "size warning:", warning)
+	}
+	if len(warnings) > 0 {
+		fmt.Fprintln(w, "complexity: the check fails when a package passes its limit; put new code for these in a smaller package")
+	}
+}
+
 // writeJSONReport writes the report with only functions above threshold.
 func writeJSONReport(w io.Writer, report complexity.Report, threshold int) error {
 	filtered := report

@@ -200,21 +200,6 @@ func TestRequestInsightsEarlyResponseWithLateRead(t *testing.T) {
 	}
 }
 
-func TestRequestInsightsBedrockDiagnostics(t *testing.T) {
-	wire := usageBedrockChunk(`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5,"cache_creation":{"ephemeral_5m_input_tokens":0},"server_tool_use":{"web_search_requests":1}}}`)
-	resp := usageResponse("/model/anthropic.test/invoke-with-response-stream", "application/vnd.amazon.eventstream", io.NopCloser(strings.NewReader(string(wire))))
-	record := &Record{}
-	ObserveResponseUsage(Route{Usage: "auto"}, resp, record)
-	got, err := io.ReadAll(resp.Body)
-	if err != nil || string(got) != string(wire) {
-		t.Fatal("Bedrock bytes changed", err)
-	}
-	_ = resp.Body.Close()
-	if record.ResponseMeta == nil || record.ResponseMeta.Finish != "tool_use" || record.ResponseMeta.CacheWrite5m == nil || *record.ResponseMeta.CacheWrite5m != 0 || record.Usage.Usage.Output != 5 {
-		t.Fatal(record.ResponseMeta, record.Usage)
-	}
-}
-
 func TestReviewRequestInsightsBedrockARNFixture(t *testing.T) {
 	raw, err := os.ReadFile("../../llm/testdata/anthropic_golden/bedrock_arn_model/turn1.bedrock.request.json")
 	if err != nil {

@@ -18,7 +18,7 @@ var protocolFields = map[string]map[string]bool{
  parallel_tool_calls tool_choice tool_choice.type chat_template_kwargs chat_template_kwargs.thinking chat_template_kwargs.enable_thinking thinking_token_budget`),
 	"messages": fieldSet(messageFields + ` model stream`),
 	"bedrock":  fieldSet(messageFields + ` anthropic_version`),
-	"gemini": fieldSet(`model tools generationConfig generationConfig.thinkingConfig generationConfig.thinkingConfig.thinkingLevel
+	"gemini": fieldSet(`model tools serviceTier service_tier generationConfig generationConfig.thinkingConfig generationConfig.thinkingConfig.thinkingLevel
  generationConfig.thinkingConfig.thinkingBudget generationConfig.maxOutputTokens generationConfig.temperature generationConfig.topP
  toolConfig toolConfig.functionCallingConfig toolConfig.functionCallingConfig.mode`),
 	"gemini_interactions": fieldSet(`model stream background service_tier generation_config generation_config.thinking_level

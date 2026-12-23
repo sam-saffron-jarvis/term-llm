@@ -315,7 +315,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	sess, sessionID, settings = preparedConversation.session, preparedConversation.sessionID, preparedConversation.settings
 	ctx = sessionrecall.Bind(ctx, store, sessionID, agents.SessionHistoryIdentity(agent))
 	messages, instructions := preparedConversation.messages, preparedConversation.instructions
-	historyHasSystem, conversationStartedAt := preparedConversation.historyHasSystem, preparedConversation.startedAt
+	persistPrompt, conversationStartedAt := preparedConversation.persistPrompt, preparedConversation.startedAt
 	// Restore exact-file grants from structured parts only. On resume, scan the
 	// durable full history as well as the active prepared conversation so grants
 	// survive compaction boundaries without trusting text or escaped paths.
@@ -386,7 +386,7 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 	// override's reported window to the original provider/model on disk.
 	keepReportedWindow := !resuming || (savedEstimate.Provider == askSelected.Provider && savedEstimate.Model == askSelected.Model)
 	persistenceCallbacks, err := PrepareAskPersistenceCallbacks(
-		ctx, cfg, store, &sess, engine, &turnStartTime, instructions, historyHasSystem,
+		ctx, cfg, store, &sess, engine, &turnStartTime, instructions, persistPrompt,
 		resuming, keepReportedWindow, messages, conversationStartedAt, preparedInput.Message, question, CompactionHooks{Record: compactionUsages.add},
 	)
 	if err != nil {

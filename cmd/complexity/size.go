@@ -26,6 +26,10 @@ const packageThreshold = 15000
 // packageGrowthSlackPercent is how far a recorded package may grow.
 const packageGrowthSlackPercent = 2
 
+// lowRoomPercent is the share of its limit a package must have left. Below it,
+// the check names the package so that new code goes elsewhere in good time.
+const lowRoomPercent = 1
+
 const sizeRules = "new non-test .go files may not exceed 1000 lines; recorded oversize files may not grow; " +
 	"new packages may not exceed 15000 lines; recorded packages may grow by at most 2%; shrinking never fails"
 
@@ -58,25 +62,30 @@ func wcLines(f complexity.File) int {
 
 // measureSizes returns oversize files and oversize package totals.
 func measureSizes(report complexity.Report) (map[string]int, map[string]int) {
-	totals := map[string]int{}
 	files := map[string]int{}
 	for _, f := range report.Files {
-		if f.Test {
-			continue
-		}
-		n := wcLines(f)
-		totals[path.Dir(f.Path)] += n
-		if n > sizeThreshold {
+		if n := wcLines(f); !f.Test && n > sizeThreshold {
 			files[f.Path] = n
 		}
 	}
 	packages := map[string]int{}
-	for dir, lines := range totals {
+	for dir, lines := range packageTotals(report) {
 		if lines > packageThreshold {
 			packages[dir] = lines
 		}
 	}
 	return files, packages
+}
+
+// packageTotals returns the non-test line total of every directory.
+func packageTotals(report complexity.Report) map[string]int {
+	totals := map[string]int{}
+	for _, f := range report.Files {
+		if !f.Test {
+			totals[path.Dir(f.Path)] += wcLines(f)
+		}
+	}
+	return totals
 }
 
 func buildSizeBaseline(report complexity.Report) sizeBaseline {
@@ -101,20 +110,54 @@ func writeSizeBase(p string, report complexity.Report) error {
 	return os.WriteFile(p, append(data, '\n'), 0o644)
 }
 
-// checkSizes returns blocking violations of the size ratchet and
-// informational notes (shrinks, renames, stale entries) that only suggest
-// regenerating the baseline.
-func checkSizes(p string, report complexity.Report) (violations, notes []string, err error) {
+// checkSizes returns blocking violations of the size ratchet, informational
+// notes (shrinks, renames, stale entries) that only suggest regenerating the
+// baseline, and warnings about packages that are nearly full.
+func checkSizes(p string, report complexity.Report) (violations, notes, warnings []string, err error) {
 	data, err := os.ReadFile(p)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var b sizeBaseline
 	if err := json.Unmarshal(data, &b); err != nil {
-		return nil, nil, fmt.Errorf("parse size baseline: %w", err)
+		return nil, nil, nil, fmt.Errorf("parse size baseline: %w", err)
 	}
 	violations, notes = compareSizes(b, report)
-	return violations, notes, nil
+	return violations, notes, lowRoom(b, report), nil
+}
+
+// lowRoom describes the packages with less than lowRoomPercent of their limit
+// left, fullest first. compareSizes reports the ones already over it.
+func lowRoom(b sizeBaseline, report complexity.Report) []string {
+	limits := map[string]int{}
+	for _, p := range b.Packages {
+		limits[p.Dir] = packageAllowance(p.Lines)
+	}
+	type room struct {
+		dir         string
+		left, limit int
+	}
+	var tight []room
+	for dir, lines := range packageTotals(report) {
+		limit, ok := limits[dir]
+		if !ok {
+			limit = packageThreshold
+		}
+		if left := limit - lines; left >= 0 && left*100 < limit*lowRoomPercent {
+			tight = append(tight, room{dir, left, limit})
+		}
+	}
+	sort.Slice(tight, func(i, j int) bool {
+		if tight[i].left != tight[j].left {
+			return tight[i].left < tight[j].left
+		}
+		return tight[i].dir < tight[j].dir
+	})
+	var warnings []string
+	for _, r := range tight {
+		warnings = append(warnings, fmt.Sprintf("package nearly full: %s has %d of %d lines left", r.dir, r.left, r.limit))
+	}
+	return warnings
 }
 
 func packageAllowance(recorded int) int {

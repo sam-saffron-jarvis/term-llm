@@ -903,6 +903,10 @@ headers:
   X-Discourse-AI-Site: sam
 ```
 
+On a Gemini route, `service_tier: flex` or `service_tier: priority` selects a
+[Gemini tier](/reference/providers-and-models/#gemini-flex-and-priority) for
+clients that don’t set their own.
+
 A preset route’s profile selects the client implementation. For example, an
 `openai-compatible` route still uses the OpenAI-compatible client even if it
 advertises `type: vllm`. Use the `vllm` profile for vLLM-specific behaviour.
@@ -1414,6 +1418,16 @@ be determined or a matching tariff is unavailable, the ChatGPT comparison
 stays unpriced. If a cache-write premium cannot be fully measured, a speed
 estimate may be shown as a lower bound.
 
+Gemini API requests are priced by the tier Google reports in the response, so a
+Priority request that Google downgraded gets Standard rates. Flex and Priority
+use dated rates from [Google's price list](https://ai.google.dev/gemini-api/docs/pricing),
+because models.dev only lists Standard ones. If Google doesn't report the tier,
+a Flex request still gets Flex rates, but a Priority request is shown as **At
+least** its Standard cost. Google will charge for cache writes on Gemini 4 models
+from January 12, 2027, without reporting how many there were. Flex and Priority
+estimates for those models are lower bounds from then on. In your own price
+cards, an empty tier covers Standard; add cards for `flex` and `priority`.
+
 For account-backed Grok plans, a standard versioned Build response such as
 `grok-4.7-build` can use the matching public API model (`xai/grok-4.7`) for its
 API-equivalent estimate. Fast variants require their own published rates; they
@@ -1560,10 +1574,12 @@ and is available even when raw capture is off.
 Request settings are passively extracted only from recognized HTTP JSON inference
 bodies within a 1 MiB/depth-64 budget, without extra provider calls or tokenization.
 Unsupported/encoded/oversized/partial bodies and old history are not evidence of
-provider defaults. Zero and false remain explicit values. Settings never supply
-pricing identity or replace the served model; a conflicting observed model or
-service tier can rule out a Lyria estimate. Metadata history/export includes no
-new prompts, bodies, tool names/schemas, cache keys, or upstream identifiers.
+provider defaults. Zero and false remain explicit values. Settings never replace
+the served model. Only the service tier can affect a price: for ChatGPT plan
+estimates, and for Gemini responses that don't report theirs. A conflicting
+observed model or service tier can also rule out a Lyria estimate. Metadata
+history/export includes no new prompts, bodies, tool names/schemas, cache keys, or
+upstream identifiers.
 
 Thinking is included in OpenAI output counts, but additional to Gemini candidate
 output. Cache-write TTL subcounts are part of their parent, not added to it. Unknown counts

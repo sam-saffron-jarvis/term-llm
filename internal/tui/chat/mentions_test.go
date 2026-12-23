@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mentions"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/composer"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -446,7 +447,7 @@ func TestSuccessfulMentionPreservesExplicitFileTextContentConsumers(t *testing.T
 	if historyText, ok := memoryPromptText(last); !ok || historyText != wantText {
 		t.Fatalf("prompt history text = %q, %v", historyText, ok)
 	}
-	exported := session.ExportToMarkdown(&session.Session{Name: "mentions"}, []session.Message{last}, session.ExportOptions{})
+	exported := export.ToMarkdown(&session.Session{Name: "mentions"}, []session.Message{last}, export.Options{})
 	if !strings.Contains(exported, "explicitsearchbody") || strings.Contains(exported, "mention-only-body") {
 		t.Fatalf("export did not preserve established /file representation: %q", exported)
 	}
@@ -534,11 +535,11 @@ func TestAgentMentionSubmissionKeepsVisibleTextCleanAndOrdersProviderContext(t *
 	if historyText, ok := memoryPromptText(last); !ok || historyText != last.TextContent {
 		t.Fatalf("prompt history leaked provider context: %q, %v", historyText, ok)
 	}
-	exported := session.ExportToMarkdown(&session.Session{Name: "agent mentions"}, []session.Message{last}, session.ExportOptions{})
+	exported := export.ToMarkdown(&session.Session{Name: "agent mentions"}, []session.Message{last}, export.Options{})
 	if strings.Contains(exported, "term_llm_agent_mentions") || strings.Contains(exported, "eager-note-body") || !strings.Contains(exported, content) {
 		t.Fatalf("markdown export leaked provider-only context or lost visible text: %q", exported)
 	}
-	htmlExport, err := session.ExportToHTML(&session.Session{Name: "agent mentions"}, []session.Message{last}, session.ExportOptions{})
+	htmlExport, err := export.ToHTML(&session.Session{Name: "agent mentions"}, []session.Message{last}, export.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -969,7 +970,7 @@ func TestSteeringSessionMessageKeepsDelegationProviderOnly(t *testing.T) {
 	if !strings.Contains(providerText, "term_llm_agent_mentions") || !strings.Contains(providerText, "hidden eager body") {
 		t.Fatalf("provider parts lost = %q", providerText)
 	}
-	exported := session.ExportToMarkdown(&session.Session{Name: "mentions"}, []session.Message{*persisted}, session.ExportOptions{})
+	exported := export.ToMarkdown(&session.Session{Name: "mentions"}, []session.Message{*persisted}, export.Options{})
 	if strings.Contains(exported, "term_llm_agent_mentions") || strings.Contains(exported, "hidden eager body") {
 		t.Fatalf("provider-only context leaked into export: %q", exported)
 	}

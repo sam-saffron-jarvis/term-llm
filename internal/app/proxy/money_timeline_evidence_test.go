@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
@@ -58,7 +59,7 @@ func TestTimelineMissingTokenComponentsStayUnknown(t *testing.T) {
 		{"partial", usagetap.Messages, usagetap.Usage{Input: 100, Output: 20, Source: usagetap.Partial}},
 		{"gemini missing thoughts", usagetap.Gemini, usagetap.Usage{Input: 100, Output: 20, Reasoning: -1, Source: usagetap.Reported}},
 		{"unsupported protocol", usagetap.Inapplicable, usagetap.Usage{Input: 42, Output: 7, Source: usagetap.Reported}},
-		{"overflow", usagetap.Ollama, usagetap.Usage{Input: maxMoneyMicros, Output: 1, Source: usagetap.Reported}},
+		{"overflow", usagetap.Ollama, usagetap.Usage{Input: pricing.MaxMoneyMicros, Output: 1, Source: usagetap.Reported}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := freshTimelineAggregate()
@@ -73,15 +74,15 @@ func TestTimelineMissingTokenComponentsStayUnknown(t *testing.T) {
 func TestTimelineTokenOverflowKeepsOnlyAcceptedParts(t *testing.T) {
 	a := freshTimelineAggregate()
 	for _, usage := range []usagetap.Usage{
-		{Input: maxMoneyMicros - 10, Output: 2, CachedInput: 3, CacheWrite: 4, Source: usagetap.Reported},
+		{Input: pricing.MaxMoneyMicros - 10, Output: 2, CachedInput: 3, CacheWrite: 4, Source: usagetap.Reported},
 		{Input: 2, Output: 1, CachedInput: 1, CacheWrite: 1, Source: usagetap.Reported},
 		{Output: 1, Source: usagetap.Reported},
 	} {
 		moneytimeline.AccumulateRecord(a, MoneyRecord{Usage: &ObservedUsage{Protocol: usagetap.Messages, Usage: usage}}, nil)
 	}
 	series := moneytimeline.SeriesFromAggregate("total", a, nil)
-	want := moneytimeline.TokenParts{Input: maxMoneyMicros - 10, Output: 3, CacheRead: 3, CacheWrite: 4}
-	if series.Tokens == nil || *series.Tokens != maxMoneyMicros || series.UnknownTokens != 1 || series.TokenParts == nil || *series.TokenParts != want {
+	want := moneytimeline.TokenParts{Input: pricing.MaxMoneyMicros - 10, Output: 3, CacheRead: 3, CacheWrite: 4}
+	if series.Tokens == nil || *series.Tokens != pricing.MaxMoneyMicros || series.UnknownTokens != 1 || series.TokenParts == nil || *series.TokenParts != want {
 		t.Fatalf("overflow changed accepted evidence: %+v, parts = %+v, want %+v", series, series.TokenParts, want)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
@@ -135,11 +136,11 @@ func TestMoneyTimelineKeepsAllClientAndProviderGroups(t *testing.T) {
 func TestTimelineChargeOverflowRemainsUnknownWithoutSaturation(t *testing.T) {
 	a := moneytimeline.NewAggregate("Total")
 	currencies := map[string]bool{}
-	for _, amount := range []int64{maxMoneyMicros - 2, 10} {
+	for _, amount := range []int64{pricing.MaxMoneyMicros - 2, 10} {
 		moneytimeline.AccumulateRecord(a, timelineCharge("USD", amount), currencies)
 	}
 	series := moneytimeline.SeriesFromAggregate("total", a, moneytimeline.SortedCurrencies(currencies))
-	want := []moneytimeline.Cost{{Currency: "USD", Micros: maxMoneyMicros - 2, Estimated: true}}
+	want := []moneytimeline.Cost{{Currency: "USD", Micros: pricing.MaxMoneyMicros - 2, Estimated: true}}
 	if !reflect.DeepEqual(series.Costs, want) || series.UnknownCost != 1 {
 		t.Fatalf("overflow invented exact total: %+v", series)
 	}

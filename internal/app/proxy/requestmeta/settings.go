@@ -7,6 +7,8 @@ import (
 
 const maxSetting = 1<<31 - 1
 
+var geminiTiers = []string{"standard", "flex", "priority"}
+
 func (s *settings) extract(m *Metadata, path, profile, upstream string) {
 	m.Model = s.model("model")
 	m.Stream = s.boolean("stream")
@@ -25,7 +27,7 @@ func (s *settings) extract(m *Metadata, path, profile, upstream string) {
 		m.ReasoningEffort = s.enum("generation_config.thinking_level", "minimal", "low", "medium", "high", "xhigh")
 		m.ReasoningSummary = s.enum("generation_config.thinking_summaries", "auto", "none")
 		m.OutputLimit = s.integer("generation_config.max_output_tokens", 0, maxSetting)
-		m.ServiceTier = s.enum("service_tier", "standard", "flex", "priority")
+		m.ServiceTier = s.enum("service_tier", geminiTiers...)
 	case "ollama":
 		s.ollama(m)
 	}
@@ -145,6 +147,14 @@ func (s *settings) gemini(m *Metadata, path string) {
 	m.OutputLimit = s.integer("generationConfig.maxOutputTokens", 0, maxSetting)
 	s.sampling(m, "generationConfig.temperature", "generationConfig.topP", 2)
 	m.ToolChoice = s.enum("toolConfig.functionCallingConfig.mode", "AUTO", "NONE", "ANY")
+	// Google's SDKs send serviceTier, but its REST examples service_tier.
+	m.ServiceTier = s.enum("serviceTier", geminiTiers...)
+	if tier := s.enum("service_tier", geminiTiers...); m.ServiceTier == "" {
+		m.ServiceTier = tier
+	} else if tier != "" && tier != m.ServiceTier {
+		m.ServiceTier = ""
+		s.bad = true
+	}
 }
 func (s *settings) ollama(m *Metadata) {
 	if raw, ok := s.values["think"]; ok {

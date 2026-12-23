@@ -371,22 +371,19 @@ func IsInternalCompactionSummaryMessage(msg Message) bool {
 }
 
 // LLMActiveMessages converts the active slice of session messages into LLM
-// messages, injecting systemPrompt only when the active context doesn't already
-// include a system message, then applies provider-safe conversation filtering.
+// messages, adding systemPrompt unless a system message already comes first,
+// then applies provider-safe conversation filtering.
 func LLMActiveMessages(messages []Message, activeStart int, systemPrompt string) []core.Message {
 	if activeStart < 0 || activeStart > len(messages) {
 		activeStart = 0
 	}
 	messages = messages[activeStart:]
 
-	out := make([]core.Message, 0, len(messages)+1)
-	if (len(messages) == 0 || messages[0].Role != core.RoleSystem) && strings.TrimSpace(systemPrompt) != "" {
-		out = append(out, core.SystemText(systemPrompt))
-	}
+	out := make([]core.Message, 0, len(messages))
 	for i := range messages {
 		out = append(out, messages[i].ToLLMMessage())
 	}
-	return core.FilterConversationMessages(out)
+	return core.FilterConversationMessages(compactiondb.WithSystemPrompt(out, systemPrompt))
 }
 
 func retainedDeveloperContextKey(message Message) string {

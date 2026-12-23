@@ -321,7 +321,7 @@ type Request struct {
 	TemperatureSet          bool // If true, Temperature was explicitly provided, including zero
 	TopP                    float32
 	TopPSet                 bool              // If true, TopP was explicitly provided, including zero
-	ServiceTier             string            // Optional Responses API service tier; "priority" enables ChatGPT fast mode
+	ServiceTier             string            // Optional OpenAI or Gemini service tier; "priority" enables ChatGPT fast mode
 	ServiceTierSet          bool              // If true, ServiceTier overrides any provider-level default; empty clears it
 	MaxTurns                int               // Max agentic turns for tool execution (0 = use default)
 	ToolMap                 map[string]string // Maps client tool names to server tool names (e.g. "WebSearch" → "search")

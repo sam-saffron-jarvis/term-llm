@@ -63,11 +63,11 @@ func (p *Parser) observeModel(o object, key string) {
 	}
 	p.usage.Model = model
 }
-func (p *Parser) observeTier(o object) {
-	if _, exists := o["service_tier"]; !exists {
+func (p *Parser) observeTier(o object, key string) {
+	if _, exists := o[key]; !exists {
 		return
 	}
-	tier, invalid := responseIdentity(o, "service_tier", 64)
+	tier, invalid := responseIdentity(o, key, 64)
 	if invalid || (p.usage.Tier != "" && tier != "" && p.usage.Tier != tier) {
 		p.usage.Ambiguous = true
 	}
@@ -149,7 +149,7 @@ func (p *Parser) chatCompletion(o object) {
 		delete(o, "service_tier")
 	}
 	p.observeModel(o, "model")
-	p.observeTier(o)
+	p.observeTier(o, "service_tier")
 	u, bad := readOpenAIUsage(o, false)
 	p.bad = p.bad || bad // Invalid counters do not invalidate an independent charge.
 	if p.mistral {
@@ -371,7 +371,7 @@ func (p *Parser) message(o object) {
 		p.MarkUnknown()
 		return
 	}
-	p.observeTier(m)
+	p.observeTier(m, "service_tier")
 	u := p.usage
 	// Anthropic delta output_tokens is cumulative, not additive. Cache read/write
 	// input is separate from input_tokens; no cache arithmetic is applied.
@@ -442,6 +442,12 @@ func (p *Parser) gemini(o object) {
 	if m == nil {
 		p.MarkUnknown()
 		return
+	}
+	if tier := m["serviceTier"]; !isJSONNull(tier) && textValue(tier) != "unspecified" {
+		p.observeTier(m, "serviceTier")
+	}
+	if p.usage.Tier == "" && !p.usage.Ambiguous {
+		p.usage.Tier = p.geminiHeaderTier
 	}
 	u := emptyUsage()
 	u.Model = safeModel(textValue(o["modelVersion"]))

@@ -138,7 +138,7 @@ The Responses stack is closer to this than it looks.
 | Capture of every done output item | `handleOutputItemDone` already records **every** `response.output_item.done` payload verbatim into `h.replayItems` (`responses_event_handler.go:382`) |
 | Replay emission | `EventProviderReplay` → engine attaches replay parts to the assistant message (`engine.go:2515`, `engine_run_turn.go:481`) |
 | Replay serialization back to the wire | `ResponsesInputItem.Raw` byte-for-byte passthrough (`responses_api.go:146,169`, `buildResponsesAssistantItems`) |
-| Redaction from UI/export/review | `withoutProviderReplayParts` (`engine.go:2973`), export test `session/export_test.go:353` |
+| Redaction from UI/export/review | `withoutProviderReplayParts` (`engine.go:2973`), export test `session/export/export_test.go:360` |
 | Capability flags | `llm.Capabilities` (`types.go:184`) |
 | Compaction dispatch point | `runCompactionController.beforeTurn` / `maybeAfterResponse` / `applySoftHardFallback` (`engine_compaction_controller.go`) |
 | History replacement + persistence | `CompactionResult`, `Engine.PrepareCompactionContext`, compaction callback, `SQLiteStore.CompactMessages` |

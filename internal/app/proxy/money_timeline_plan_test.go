@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 )
 
 func timelinePlanEstimate(kind, currency string, micros int64) Money {
-	return Money{Billing: "plan", Kind: "included", APIEquivalent: &APIEquivalent{
+	return Money{Billing: "plan", Kind: "included", APIEquivalent: &pricing.APIEquivalent{
 		Kind: kind, Currency: currency, Amount: moneyPtr(micros), Source: "fixture", AsOf: "2026-11-16",
 	}}
 }
@@ -114,7 +115,7 @@ func TestTimelineStoredPlanCoverageRequiresValidEvidence(t *testing.T) {
 		{"charged equivalent", func(m *Money) { m.APIEquivalent.Kind = "charged" }, 1, false},
 		{"missing amount", func(m *Money) { m.APIEquivalent.Amount = nil }, 1, false},
 		{"negative amount", func(m *Money) { m.APIEquivalent.Amount = moneyPtr(-1) }, 1, false},
-		{"oversize amount", func(m *Money) { m.APIEquivalent.Amount = moneyPtr(maxMoneyMicros + 1) }, 1, false},
+		{"oversize amount", func(m *Money) { m.APIEquivalent.Amount = moneyPtr(pricing.MaxMoneyMicros + 1) }, 1, false},
 		{"invalid currency", func(m *Money) { m.APIEquivalent.Currency = "usd" }, 1, false},
 		{"missing source", func(m *Money) { m.APIEquivalent.Source = "" }, 1, false},
 		{"invalid date", func(m *Money) { m.APIEquivalent.AsOf = "2026-11-31" }, 1, false},
@@ -193,14 +194,14 @@ func TestTimelineStoredPlanOverflowPreservesExistingCost(t *testing.T) {
 	a := freshTimelineAggregate()
 	currencies := map[string]bool{}
 	for _, row := range []Money{
-		timelinePlanEstimate("estimated", "USD", maxMoneyMicros),
+		timelinePlanEstimate("estimated", "USD", pricing.MaxMoneyMicros),
 		timelinePlanEstimate("estimated", "USD", 30),
 		timelinePlanEstimate("estimated_floor", "USD", 40),
 	} {
 		moneytimeline.AccumulateRecord(a, MoneyRecord{Money: row}, currencies)
 	}
 	before := moneytimeline.SeriesFromAggregate("total", a, []string{"USD"})
-	wantPlan := []moneytimeline.Cost{{Currency: "USD", Micros: maxMoneyMicros, Estimated: true, PlanEstimateMicros: moneyPtr(maxMoneyMicros)}}
+	wantPlan := []moneytimeline.Cost{{Currency: "USD", Micros: pricing.MaxMoneyMicros, Estimated: true, PlanEstimateMicros: moneyPtr(pricing.MaxMoneyMicros)}}
 	if before.UnknownCost != 2 || !reflect.DeepEqual(before.Costs, wantPlan) {
 		t.Fatalf("overflow dropped plotted plan estimate or counted a floor twice: %+v", before)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/agents/gist"
 	_ "modernc.org/sqlite"
 )
 
@@ -19,7 +20,7 @@ func TestSessionSharePersistenceRoundTrip(t *testing.T) {
 	}
 	defer store.Close()
 	now := time.Date(2026, 7, 11, 12, 0, 0, 0, time.UTC)
-	sess := &Session{ID: "sess-share", Provider: "mock", Model: "mock", Mode: ModeChat, CreatedAt: now, UpdatedAt: now, Share: &ShareState{GistID: "abc123", GistURL: "https://gist.github.com/u/abc123", PreviewURL: GistPreviewURL("abc123"), SharedAt: now, UpdatedAt: now}}
+	sess := &Session{ID: "sess-share", Provider: "mock", Model: "mock", Mode: ModeChat, CreatedAt: now, UpdatedAt: now, Share: &ShareState{GistID: "abc123", GistURL: "https://gist.github.com/u/abc123", PreviewURL: gist.PreviewURL("abc123"), SharedAt: now, UpdatedAt: now}}
 	if err := store.Create(context.Background(), sess); err != nil {
 		t.Fatal(err)
 	}
@@ -55,11 +56,11 @@ func TestShareStateLegacyNormalizationAndGitHubDualWrite(t *testing.T) {
 		t.Fatal("normalized legacy state does not exist")
 	}
 	withoutPreview := parseShareJSONString(sql.NullString{Valid: true, String: `{"gist_id":"def456","gist_url":"https://gist.github.com/u/def456"}`})
-	if withoutPreview == nil || withoutPreview.URL != GistPreviewURL("def456") || withoutPreview.PreviewURL != GistPreviewURL("def456") || withoutPreview.SourceURL != "https://gist.github.com/u/def456" || withoutPreview.Visibility != "unlisted" {
+	if withoutPreview == nil || withoutPreview.URL != gist.PreviewURL("def456") || withoutPreview.PreviewURL != gist.PreviewURL("def456") || withoutPreview.SourceURL != "https://gist.github.com/u/def456" || withoutPreview.Visibility != "unlisted" {
 		t.Fatalf("legacy state without preview=%+v", withoutPreview)
 	}
 	genericEmptyVisibility := (&ShareState{Provider: "github", ID: "feed123", Public: true}).Clone()
-	if genericEmptyVisibility == nil || genericEmptyVisibility.Visibility != "public" || genericEmptyVisibility.URL != GistPreviewURL("feed123") {
+	if genericEmptyVisibility == nil || genericEmptyVisibility.Visibility != "public" || genericEmptyVisibility.URL != gist.PreviewURL("feed123") {
 		t.Fatalf("GitHub state with empty legacy visibility=%+v", genericEmptyVisibility)
 	}
 
@@ -124,12 +125,6 @@ func TestSQLiteStoreMigratesVersion36Share(t *testing.T) {
 	got, err := store.Get(context.Background(), sess.ID)
 	if err != nil || got == nil || got.Share == nil || got.Share.GistID != "abc123" {
 		t.Fatalf("Get after migration = %+v, err=%v", got, err)
-	}
-}
-
-func TestGistPreviewURLRejectsInvalidID(t *testing.T) {
-	if got := GistPreviewURL("ABC/123"); got != "" {
-		t.Fatalf("GistPreviewURL invalid = %q", got)
 	}
 }
 

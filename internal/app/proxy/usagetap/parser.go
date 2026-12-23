@@ -96,6 +96,7 @@ type Parser struct {
 	skip, bad, finished, evidence, partial bool
 	afterCR                                bool
 	geminiWrapped                          bool // Cloud Code wraps each Gemini reply in a response field.
+	geminiHeaderTier                       string
 	usage                                  Usage
 	responses                              map[string]Usage
 	wsStarts                               map[string]struct{}

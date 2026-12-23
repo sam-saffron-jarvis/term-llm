@@ -3,6 +3,8 @@ package usagetap
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -52,6 +54,49 @@ func TestChatServiceTierFromChunk(t *testing.T) {
 		t.Fatal(u)
 	}
 }
+func TestGeminiServiceTier(t *testing.T) {
+	chunk := func(tier string) string {
+		if tier != "" {
+			tier = `,"serviceTier":` + tier
+		}
+		return `{"modelVersion":"gemini-test","usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2` + tier + `}}`
+	}
+	for _, tc := range []struct {
+		name, header string
+		chunks       []string // more than one make a stream
+		want         string
+		ambiguous    bool
+	}{
+		{name: "stream", chunks: []string{chunk(`"flex"`), chunk(`"flex"`)}, want: "flex"},
+		{name: "only in an earlier chunk", chunks: []string{chunk(`"priority"`), chunk("")}, want: "priority"},
+		{name: "unreported", chunks: []string{chunk(""), chunk("")}},
+		{name: "conflicting", chunks: []string{chunk(`"flex"`), chunk(`"standard"`)}, ambiguous: true},
+		{name: "malformed", chunks: []string{chunk(`7`)}, ambiguous: true},
+		{name: "null", chunks: []string{chunk(`null`)}},
+		{name: "unspecified", chunks: []string{chunk(`"unspecified"`)}},
+		{name: "body", chunks: []string{chunk(`"standard"`)}, want: "standard"},
+		{name: "header", header: "flex", chunks: []string{chunk("")}, want: "flex"},
+		{name: "body before header", header: "priority", chunks: []string{chunk(`"standard"`)}, want: "standard"},
+		{name: "malformed header", header: "flex tier", chunks: []string{chunk("")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method, contentType, body := ":generateContent", "application/json", tc.chunks[0]
+			if len(tc.chunks) > 1 {
+				method, contentType, body = ":streamGenerateContent", "text/event-stream", "data: "+strings.Join(tc.chunks, "\n\ndata: ")+"\n\n"
+			}
+			resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Request: httptest.NewRequest("POST", "https://generativelanguage.googleapis.com/v1beta/models/gemini-test"+method, nil)}
+			if tc.header != "" {
+				resp.Header.Set("x-gemini-service-tier", tc.header)
+			}
+			tap, protocol := ForHTTPResponse("https://generativelanguage.googleapis.com/v1beta", true, resp)
+			tap.Feed([]byte(body))
+			if u := tap.Finish(true); protocol != Gemini || u.Tier != tc.want || u.Ambiguous != tc.ambiguous || u.Input != 10 || u.Source != Reported {
+				t.Fatalf("%s: %+v", protocol, u)
+			}
+		})
+	}
+}
+
 func TestMixedResponsesIdentity(t *testing.T) {
 	for _, tt := range []struct {
 		name, modelA, modelB, tierA, tierB string

@@ -232,6 +232,23 @@ func TestObserverConcurrentFinalizeReadClose(t *testing.T) {
 	}
 }
 
+func TestGeminiServiceTier(t *testing.T) {
+	for _, tc := range []struct{ body, state, tier string }{
+		{`{"serviceTier":"flex"}`, "observed", "flex"},
+		{`{"service_tier":"priority"}`, "observed", "priority"},
+		{`{"serviceTier":"standard","service_tier":"standard"}`, "observed", "standard"},
+		{`{"serviceTier":"flex","service_tier":"priority"}`, "invalid", ""},
+		{`{"serviceTier":"FLEX"}`, "invalid", ""},
+		{`{"service_tier":null}`, "invalid", ""},
+		{`{"generationConfig":{"serviceTier":"flex"}}`, "observed", ""},
+	} {
+		m := parse([]byte(tc.body), "gemini", "/v1beta/models/test:streamGenerateContent", "", "")
+		if m.State != tc.state || m.ServiceTier != tc.tier || m.Model != "test" {
+			t.Errorf("%s: %+v", tc.body, m)
+		}
+	}
+}
+
 func TestLiteralDottedKeysAndCloudModelProvenance(t *testing.T) {
 	for _, body := range []string{
 		`{"reasoning":{"effort":"low"},"reasoning.effort":"high"}`,

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
@@ -191,7 +192,7 @@ func assertVeniceMoneyHistory(t *testing.T, s *Service, rec Record) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []MoneyPeriod{summary.Today, summary.Month} {
+	for _, p := range []costs.MoneyPeriod{summary.Today, summary.Month} {
 		if p.Requests != 1 || (m.Amount == nil && len(p.Totals) != 0) {
 			t.Fatalf("unexpected spending coverage: %+v", p)
 		}

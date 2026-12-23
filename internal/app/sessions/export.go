@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	"gopkg.in/yaml.v3"
 )
 
@@ -35,7 +36,7 @@ func (a App) Export(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get messages: %w", err)
 	}
-	messages = session.VisibleExportMessages(messages)
+	messages = export.VisibleMessages(messages)
 
 	var outputPath string
 	if len(args) > 1 {
@@ -79,11 +80,11 @@ func (a App) Export(cmd *cobra.Command, args []string) error {
 
 // RenderExport keeps Markdown text-only; an explicit HTML filename
 // selects the self-contained player-capable exporter.
-func RenderExport(sess *session.Session, messages []session.Message, opts session.ExportOptions, outputPath string) (string, session.ExportResult, error) {
+func RenderExport(sess *session.Session, messages []session.Message, opts export.Options, outputPath string) (string, export.Result, error) {
 	if isHTMLExportPath(outputPath) {
-		return session.ExportToHTMLWithResult(sess, messages, opts)
+		return export.ToHTMLWithResult(sess, messages, opts)
 	}
-	return session.ExportToMarkdown(sess, messages, opts), session.ExportResult{}, nil
+	return export.ToMarkdown(sess, messages, opts), export.Result{}, nil
 }
 
 func isHTMLExportPath(outputPath string) bool {
@@ -156,7 +157,7 @@ func candidateConfigFiles() []string {
 	return paths
 }
 
-func buildSessionExportOptions(sess *session.Session, includeSystem, includeReasoningSummaries, includeRawReasoning bool) session.ExportOptions {
+func buildSessionExportOptions(sess *session.Session, includeSystem, includeReasoningSummaries, includeRawReasoning bool) export.Options {
 	reasoningCfg := loadSessionReasoningConfig(sessionExportReasoningSurface(sess))
 
 	rawRequested := includeRawReasoning || strings.EqualFold(strings.TrimSpace(reasoningCfg.Export), config.ReasoningExportRaw)
@@ -174,7 +175,7 @@ func buildSessionExportOptions(sess *session.Session, includeSystem, includeReas
 		}
 	}
 
-	return session.ExportOptions{
+	return export.Options{
 		IncludeSystem:             includeSystem,
 		IncludeReasoningSummaries: includeSummaries,
 		IncludeRawReasoning:       includeRaw,
@@ -200,7 +201,7 @@ func (a App) ExportGist(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get messages: %w", err)
 	}
-	messages = session.VisibleExportMessages(messages)
+	messages = export.VisibleMessages(messages)
 
 	opts := buildSessionExportOptions(
 		sess,
@@ -208,7 +209,7 @@ func (a App) ExportGist(cmd *cobra.Command, args []string) error {
 		a.GistIncludeReasoning,
 		a.GistIncludeRawReasoning,
 	)
-	files, err := session.GistFiles(sess, messages, opts)
+	files, err := export.GistFiles(sess, messages, opts)
 	if err != nil {
 		return err
 	}
@@ -230,7 +231,7 @@ func (a App) ExportGist(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("create gist: %w", err)
 	}
-	preview := session.GistPreviewURL(g.ID)
+	preview := export.GistPreviewURL(g.ID)
 	if preview == "" {
 		return fmt.Errorf("created Gist returned an invalid ID %q", g.ID)
 	}

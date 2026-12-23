@@ -7,10 +7,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
-
-	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
-	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
 func modelRoute(upstream, model string) Route {
@@ -137,27 +133,6 @@ func TestRouteModelValidation(t *testing.T) {
 		r := Route{Profile: tc.profile, Model: tc.model}
 		if err := validatePolicy(&r); (err == nil) != tc.ok {
 			t.Errorf("%s %q: %v", tc.profile, tc.model, err)
-		}
-	}
-}
-
-func TestJev116IntroductoryPriceEndsWithTheYear(t *testing.T) {
-	route := Route{Name: "typesafe", Upstream: "https://api.typesafe.ai", Billing: "pay_as_you_go"}
-	tap := usagetap.New(usagetap.TypeSafeSystemOne, usagetap.JSON)
-	tap.Feed([]byte(`{"model":"jev-1.16.0","usage":{"input_tokens":10000,"output_tokens":300}}`))
-	observed := ObservedUsage{Protocol: usagetap.TypeSafeSystemOne, Usage: tap.Finish(true)}
-	newYear := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		at   time.Time
-		want int64
-	}{
-		{newYear.Add(-time.Millisecond), 210},
-		{newYear, 420},
-		{time.Time{}, 420},
-	} {
-		in := pricing.InputFromUsage(MoneyInput{Billing: route.Billing, Provider: route.Name, At: tc.at}, observed)
-		if m := finishRequestMoney(in, route, &observed, nil); m.Amount == nil || *m.Amount != tc.want {
-			t.Errorf("at %s: got %+v, want %d micros", tc.at, m, tc.want)
 		}
 	}
 }

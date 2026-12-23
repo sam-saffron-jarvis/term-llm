@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	sharepkg "github.com/term-llm/term-llm/internal/share"
 )
 
@@ -114,12 +115,12 @@ func (a App) Share(cmd *cobra.Command, args []string) error {
 	}
 	// Audio consent is never inherited from an earlier share or configuration.
 	exportOptions.IncludeAudio = a.ShareIncludeAudio
-	exportOptions.Images, exportOptions.AssetMediaTypes = session.ShareImageOptions(capabilities, !excludeImages)
-	visible := session.VisibleExportMessages(messages)
+	exportOptions.Images, exportOptions.AssetMediaTypes = export.ShareImageOptions(capabilities, !excludeImages)
+	visible := export.VisibleMessages(messages)
 	if excludeTools {
-		visible, exportOptions.Media = session.StripToolActivity(visible)
+		visible, exportOptions.Media = export.StripToolActivity(visible)
 	}
-	files, exportResult, err := session.ShareBundleWithResult(sess, visible, exportOptions)
+	files, exportResult, err := export.ShareBundleWithResult(sess, visible, exportOptions)
 	if err != nil {
 		return err
 	}
@@ -197,21 +198,21 @@ func (a App) Share(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func ShareExportOptions(cfg *config.Config, sess *session.Session, includeRaw bool) (session.ExportOptions, error) {
+func ShareExportOptions(cfg *config.Config, sess *session.Session, includeRaw bool) (export.Options, error) {
 	reasoningCfg := config.DefaultReasoningConfig()
 	if cfg != nil {
 		reasoningCfg = cfg.ResolveReasoning(sessionExportReasoningSurface(sess))
 	}
-	opts := session.ExportOptions{IncludeReasoningSummaries: internalreasoning.ExportSummaries(reasoningCfg)}
+	opts := export.Options{IncludeReasoningSummaries: internalreasoning.ExportSummaries(reasoningCfg)}
 	if !includeRaw {
 		return opts, nil
 	}
 	opts.IncludeReasoningSummaries = true
 	switch {
 	case !reasoningCfg.Raw:
-		return session.ExportOptions{}, fmt.Errorf("raw reasoning sharing is disabled; set reasoning.raw=true or TERM_LLM_SHOW_RAW_REASONING=1")
+		return export.Options{}, fmt.Errorf("raw reasoning sharing is disabled; set reasoning.raw=true or TERM_LLM_SHOW_RAW_REASONING=1")
 	case !internalreasoning.SourceAllowsRaw(reasoningCfg):
-		return session.ExportOptions{}, fmt.Errorf("raw reasoning sharing is disabled by reasoning.source; set reasoning.source=all")
+		return export.Options{}, fmt.Errorf("raw reasoning sharing is disabled by reasoning.source; set reasoning.source=all")
 	default:
 		opts.IncludeRawReasoning = true
 	}
@@ -228,7 +229,7 @@ func validateShareAudioUpdate(previous *session.ShareState, includeAudio bool) e
 	return nil
 }
 
-func reportAudioOmissions(cmd *cobra.Command, result session.ExportResult) {
+func reportAudioOmissions(cmd *cobra.Command, result export.Result) {
 	if result.AudioOmitted > 0 {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Note: %d audio recording(s) omitted (unavailable, invalid, or over the 2 MiB audio export budget).\n", result.AudioOmitted)
 	}
@@ -246,13 +247,13 @@ func (a App) shareExclusions(previous *session.ShareState, update bool) (bool, b
 	return excludeTools || previous.ExcludeTools, excludeImages || previous.ExcludeImages, nil
 }
 
-func reportIncludedAudioOmissions(cmd *cobra.Command, include bool, result session.ExportResult) {
+func reportIncludedAudioOmissions(cmd *cobra.Command, include bool, result export.Result) {
 	if include {
 		reportAudioOmissions(cmd, result)
 	}
 }
 
-func reportRemovedShareAudio(cmd *cobra.Command, previous *session.ShareState, updated bool, result session.ExportResult) {
+func reportRemovedShareAudio(cmd *cobra.Command, previous *session.ShareState, updated bool, result export.Result) {
 	if updated && previous.IncludedAudio && result.AudioEmbedded == 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), "Note: audio recordings were removed from the existing share; consent is never inherited from an earlier share.")
 	}

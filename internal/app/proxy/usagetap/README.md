@@ -31,7 +31,9 @@ double-counting. An absent or invalid Anthropic thinking breakdown does not
 invalidate billable output. A prior breakdown is not reused if output changes
 without an updated thinking count. Models and tiers are exact upstream
 assertions, never price guesses. In Chat Completions, `service_tier: null` is an
-absent optional tier, not a conflicting model identity.
+absent optional tier, not a conflicting model identity. Gemini's tier comes from
+`usageMetadata.serviceTier`, where `unspecified` also counts as absent, or else
+from the `x-gemini-service-tier` header.
 
 ## Responses WebSocket turn observer
 
@@ -92,7 +94,7 @@ charge was observed. A non-nil zero is real evidence. Charge validity does not
 require valid token counters; `Usage.Source` continues to describe token evidence.
 No raw charge bytes are retained in the snapshot.
 
-`proxy.NewUsageObserver` handles concurrent transport reads/close, panic isolation
+`costs.NewUsageObserver` handles concurrent transport reads/close, panic isolation
 and publishing before terminal persistence. A Responses WebSocket can report
 usage on client close or shutdown when all observed response starts have matching
 terminal counters and framing ends cleanly. Unfinished turns, missing usage, or

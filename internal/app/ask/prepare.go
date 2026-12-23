@@ -16,13 +16,13 @@ import (
 )
 
 type preparedAskConversation struct {
-	session          *session.Session
-	sessionID        string
-	settings         appserve.SessionSettings
-	messages         []core.Message
-	instructions     string
-	historyHasSystem bool
-	startedAt        time.Time
+	session       *session.Session
+	sessionID     string
+	settings      appserve.SessionSettings
+	messages      []core.Message
+	instructions  string
+	persistPrompt bool // save instructions ahead of a new history
+	startedAt     time.Time
 }
 
 // prepareAskConversation establishes/refreshes durable session inputs and then
@@ -67,9 +67,7 @@ func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelect
 		if err != nil && ticket != nil {
 			return preparedAskConversation{}, fmt.Errorf("load refreshed session history: %w", err)
 		} else if err == nil {
-			for _, row := range rows {
-				history = append(history, row.ToLLMMessage())
-			}
+			history = session.LLMActiveMessages(rows, 0, "")
 		}
 	}
 	if ticket != nil {
@@ -79,9 +77,8 @@ func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelect
 		history = session.ProjectSelectedSessionPrompt(history, settings.SystemPrompt)
 	}
 	instructions := settings.SystemPrompt
-	historyHasSystem := len(history) > 0 && history[0].Role == core.RoleSystem
 	messages := make([]core.Message, 0, len(history)+3)
-	if instructions != "" && !historyHasSystem {
+	if instructions != "" && (len(history) == 0 || history[0].Role != core.RoleSystem) {
 		messages = append(messages, core.SystemText(instructions))
 	}
 	messages = append(messages, history...)
@@ -94,5 +91,5 @@ func prepareAskConversation(ctx context.Context, selected appruntime.ModelSelect
 	if sess != nil {
 		sessionID = sess.ID
 	}
-	return preparedAskConversation{session: sess, sessionID: sessionID, settings: settings, messages: messages, instructions: instructions, historyHasSystem: historyHasSystem, startedAt: started}, nil
+	return preparedAskConversation{session: sess, sessionID: sessionID, settings: settings, messages: messages, instructions: instructions, persistPrompt: len(history) == 0, startedAt: started}, nil
 }

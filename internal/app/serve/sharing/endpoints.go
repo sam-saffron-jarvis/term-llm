@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	"github.com/term-llm/term-llm/internal/share"
 )
 
@@ -220,8 +221,8 @@ func (s *Endpoints) HandleCreate(host Host, w http.ResponseWriter, r *http.Reque
 		wire.WriteOpenAIError(w, http.StatusInternalServerError, "server_error", "failed to load session transcript")
 		return
 	}
-	selection, err := session.SelectShare(messages, req.AnchorMessageID, req.Scope)
-	if errors.Is(err, session.ErrInvalidShareAnchor) {
+	selection, err := export.SelectShare(messages, req.AnchorMessageID, req.Scope)
+	if errors.Is(err, export.ErrInvalidShareAnchor) {
 		wire.WriteOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "anchor must identify a visible assistant response in this session")
 		return
 	}
@@ -256,7 +257,7 @@ func (s *Endpoints) HandleCreate(host Host, w http.ResponseWriter, r *http.Reque
 	if host.SharingConfig() != nil {
 		reasoningConfig = host.SharingConfig().ResolveReasoning("chat")
 	}
-	opts := session.ExportOptions{
+	opts := export.Options{
 		IncludeReasoningSummaries: internalreasoning.ExportSummaries(reasoningConfig),
 		Partial:                   req.Scope == session.ShareScopeConversation,
 		ResponseOnly:              req.Scope == session.ShareScopeResponse,
@@ -268,11 +269,11 @@ func (s *Endpoints) HandleCreate(host Host, w http.ResponseWriter, r *http.Reque
 	}
 	if req.Scope == session.ShareScopeConversation && req.IncludeTools != nil && !*req.IncludeTools {
 		var media []core.MediaArtifact
-		selection.Messages, media = session.StripToolActivity(selection.Messages)
+		selection.Messages, media = export.StripToolActivity(selection.Messages)
 		opts.Media = append(opts.Media, media...)
 	}
-	opts.Images, opts.AssetMediaTypes = session.ShareImageOptions(capabilities, req.IncludeImages == nil || *req.IncludeImages)
-	files, err := session.ShareBundle(sess, selection.Messages, opts)
+	opts.Images, opts.AssetMediaTypes = export.ShareImageOptions(capabilities, req.IncludeImages == nil || *req.IncludeImages)
+	files, err := export.ShareBundle(sess, selection.Messages, opts)
 	if err != nil {
 		wire.WriteOpenAIError(w, http.StatusInternalServerError, "server_error", "failed to render share")
 		return

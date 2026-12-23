@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/requestmeta"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
@@ -91,7 +93,7 @@ func observeSpeedHTTP(t *testing.T, route Route, body, response string, started 
 	meta := o.Finalize()
 	rec := Record{Started: started.UnixMilli(), Ended: started.Add(time.Minute).UnixMilli(), Outcome: "complete", Status: 200, RequestMeta: &meta}
 	resp := &http.Response{Request: req, Header: http.Header{"Content-Type": {"text/event-stream"}}, StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"service_tier\":\"auto\"}}\n\ndata: {\"type\":\"response.completed\",\"response\":" + response + "}\n\n"))}
-	ObserveResponseUsage(route, resp, &rec)
+	costs.ObserveResponseUsage(route, resp, &rec)
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatal(err)
 	}
@@ -108,10 +110,14 @@ func observeSpeedWebSocket(t *testing.T, route Route, body, response string, sta
 	wire := bytes.Clone(append(created, completed...))
 	up := &speedTestDuplex{Reader: bytes.NewReader(wire)}
 	resp := &http.Response{Request: httptest.NewRequest("GET", route.Upstream+"/responses", nil), StatusCode: 101, Body: up}
-	NewUsageObserver(route, resp, nil)
-	duplex := resp.Body.(*usageObserverDuplex)
+	costs.NewUsageObserver(route, resp, nil)
+	tap, ok := costs.ResponsesWebSocket(resp.Body)
+	if !ok {
+		t.Fatal("WebSocket response is not observed")
+	}
+	duplex := resp.Body.(io.ReadWriteCloser)
 	var turns []usagetap.WebSocketTurn
-	duplex.tap.(*usagetap.WebSocket).SetTurnObserver(func(turn usagetap.WebSocketTurn) { turns = append(turns, turn) })
+	tap.SetTurnObserver(func(turn usagetap.WebSocketTurn) { turns = append(turns, turn) })
 	request := speedClientFrame(`{"type":"response.create",` + body + "}")
 	for i := range request {
 		if _, err := duplex.Write(request[i : i+1]); err != nil {
@@ -205,40 +211,6 @@ func TestMoneyOpenAIResponseSpeed(t *testing.T) {
 	}
 }
 
-func TestMoneyOpenAISpeedKeepsEvidenceAndOwnerPrecedence(t *testing.T) {
-	route := Route{Name: "official", Upstream: "https://api.openai.com/v1", Billing: "pay_as_you_go"}
-	o := offlineObserved("gpt-6.2-sol", "fast", 10_000, 2_000, 1_000)
-	for _, tc := range []struct {
-		name   string
-		change func(*ObservedUsage, *Route)
-	}{
-		{"multi-response", func(o *ObservedUsage, _ *Route) { o.Usage.Turns = 2 }},
-		{"missing cache reads", func(o *ObservedUsage, _ *Route) { o.Usage.CachedInput = -1 }},
-		{"ambiguous", func(o *ObservedUsage, _ *Route) { o.Usage.Ambiguous = true }},
-		{"non-first-party", func(_ *ObservedUsage, r *Route) { r.Upstream = "https://api.openai.com.example/v1" }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			o, route := o, route
-			tc.change(&o, &route)
-			if m := finishRequestMoney(offlineMoneyInput(route, o), route, &o, nil); m.Amount != nil {
-				t.Fatal("unsupported evidence priced", m)
-			}
-		})
-	}
-	// A reported write uses the owner's exact card if configured, including
-	// an override keyed by the legacy Fast alias.
-	o.Usage.CacheWrite = 4_000
-	card := MoneyRate{Provider: route.Name, Model: o.Usage.Model, Tier: "fast", Currency: "USD", Source: "operator", AsOf: "2026-12-01", Input: moneyPtr(1_000_000), Output: moneyPtr(1_000_000), CacheRead: moneyPtr(500_000), CacheWrite: moneyPtr(2_000_000)}
-	in := offlineMoneyInput(route, o)
-	if m := finishRequestMoney(in, route, &o, []MoneyRate{card}); m.Amount == nil || *m.Amount != 14_000 || m.Source != "operator" {
-		t.Fatal("owner card lost", m)
-	}
-	card.CacheWrite = nil
-	if m := finishRequestMoney(in, route, &o, []MoneyRate{card}); m.Amount != nil || m.Kind != "unpriced" {
-		t.Fatal("bundled rate filled an incomplete owner card", m)
-	}
-}
-
 func TestMoneyChatGPTHTTPRequiresObservedResponsesRequest(t *testing.T) {
 	s := testService(t)
 	s.pricing = proxyCatalog(t, openAISpeedCatalogFixture)
@@ -290,7 +262,7 @@ func TestMoneyChatGPTWebSocketPricesTurnsAfterSkippedClientMessage(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := usagetap.NewWebSocket(usagetap.New(usagetap.Responses, usagetap.JSON))
-			var got []*APIEquivalent
+			var got []*pricing.APIEquivalent
 			w.SetTurnObserver(func(turn usagetap.WebSocketTurn) {
 				if !turn.RequestedAt.IsZero() {
 					turn.RequestedAt = time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)

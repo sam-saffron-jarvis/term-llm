@@ -76,7 +76,7 @@ func (p *Provider) listModelPage(ctx context.Context, token string) (modelListPa
 	if p.extraHeaders != nil {
 		setNonEmptyHeaders(req.Header, p.extraHeaders(ctx))
 	}
-	resp, err := proxyclient.Do(p.endpointClient(), req)
+	resp, err := proxyclient.Do(p.endpointClient(p.client), req)
 	if err != nil {
 		return page, fmt.Errorf("list Gemini models: %w", err)
 	}

@@ -64,15 +64,4 @@ func TestAgentMentionPartRoundTripKeepsProviderContextOffVisibleSurfaces(t *test
 	if results, err := store.Search(ctx, SearchOptions{Query: "codebase", Limit: 10}); err != nil || len(results) != 1 {
 		t.Fatalf("visible text missing from history search: %#v, err=%v", results, err)
 	}
-
-	markdown := ExportToMarkdown(sess, loaded, ExportOptions{})
-	html, err := ExportToHTML(sess, loaded, ExportOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, output := range map[string]string{"markdown": markdown, "html": html} {
-		if strings.Contains(output, "hidden-delegation-sentinel") || !strings.Contains(output, "@agent:codebase") {
-			t.Fatalf("%s export leaked hidden context or lost visible text: %q", name, output)
-		}
-	}
 }

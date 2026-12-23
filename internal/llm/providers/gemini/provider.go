@@ -32,6 +32,8 @@ type Provider struct {
 	// clampOutputTokens caps the requested output budget for a model. Nil
 	// leaves the request unchanged.
 	clampOutputTokens func(requested int, model string) int
+	serviceTier       string
+	flexClient        func() *http.Client // client, but waits for a queued response
 }
 
 // ThinkingLevelForEffort preserves the gateway mapping, where xhigh and max
@@ -156,7 +158,7 @@ func (p *Provider) Stream(ctx context.Context, req core.Request) (core.Stream, e
 			return fmt.Errorf("no user content provided")
 		}
 
-		apiReq := geminiGenerateContentRequest{Contents: contents}
+		apiReq := geminiGenerateContentRequest{Contents: contents, ServiceTier: p.requestServiceTier(req)}
 		if system != "" {
 			apiReq.SystemInstruction = &geminiContent{Role: geminiRoleUser, Parts: []*geminiPart{{Text: system}}}
 		}
@@ -196,7 +198,11 @@ func (p *Provider) Stream(ctx context.Context, req core.Request) (core.Stream, e
 		if p.extraHeaders != nil {
 			extraHeaders = p.extraHeaders(ctx)
 		}
-		err := streamGeminiResponses(ctx, p.endpointClient(), p.baseURL, p.apiKey, effectiveModel, extraHeaders, apiReq, func(resp *geminiGenerateContentResponse) error {
+		client := p.client
+		if apiReq.ServiceTier == serviceTierFlex {
+			client = p.flexClient()
+		}
+		err := streamGeminiResponses(ctx, p.endpointClient(client), p.baseURL, p.apiKey, effectiveModel, extraHeaders, apiReq, func(resp *geminiGenerateContentResponse) error {
 			if len(resp.Candidates) > 0 && resp.Candidates[0] != nil && resp.Candidates[0].FinishReason != "" {
 				terminationReason = resp.Candidates[0].FinishReason
 			}

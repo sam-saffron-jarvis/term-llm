@@ -6,6 +6,15 @@ import (
 	"github.com/term-llm/term-llm/internal/agents/gist"
 )
 
+// ShareScope identifies the transcript content included in a share.
+type ShareScope string
+
+const (
+	ShareScopeSession      ShareScope = "session"
+	ShareScopeResponse     ShareScope = "response"
+	ShareScopeConversation ShareScope = "conversation"
+)
+
 // ShareState records the current external share for a session. The generic
 // fields are authoritative; legacy Gist fields remain for one compatibility
 // path and are normalized/dual-written without a database migration.

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
+	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
@@ -14,11 +16,7 @@ import (
 // Frame observation only enqueues small metadata. It would wait on SQLite only
 // if that fell a whole channel of turns behind on one socket.
 func (s *Service) logWebSocketTurns(resp *http.Response, connection Record, route Route, snap *snapshot, custody *accountTransport) (finish func() bool, activity func() (time.Time, bool, bool)) {
-	duplex, ok := resp.Body.(*usageObserverDuplex)
-	if !ok || duplex.disabled || duplex.protocol != usagetap.Responses {
-		return nil, nil
-	}
-	tap, ok := duplex.tap.(*usagetap.WebSocket)
+	tap, ok := costs.ResponsesWebSocket(resp.Body)
 	if !ok {
 		return nil, nil
 	}
@@ -77,7 +75,7 @@ func (s *Service) finishDispatchRecord(rec *Record, route Route) {
 	s.finalizeMoney(rec, route)
 	if rec.Outcome == "not_dispatched" {
 		// Never use this evidence for failures after inference was dispatched.
-		money := CalculateMoney(MoneyInput{Billing: route.Billing, RefusedBeforeDispatch: true}, nil)
+		money := pricing.CalculateMoney(pricing.MoneyInput{Billing: route.Billing, RefusedBeforeDispatch: true}, nil)
 		rec.Money = &money
 	}
 	if err := s.store.finish(*rec); err != nil {

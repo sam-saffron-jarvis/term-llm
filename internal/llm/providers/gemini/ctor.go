@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
@@ -26,6 +27,9 @@ type Options struct {
 	// ClampOutputTokens caps the requested output budget for a model. Nil
 	// leaves the request unchanged; the llm root passes llm.ClampOutputTokens.
 	ClampOutputTokens func(requested int, model string) int
+	// ServiceTier is the default tier: "flex", "priority" (or "fast") or
+	// "standard". Empty sends none, which Google treats as standard.
+	ServiceTier string
 }
 
 // ThinkingLevel is a Gemini 3+ thinking level.
@@ -51,6 +55,7 @@ func NewWithOptions(apiKey, model string, opts Options) *Provider {
 		extraHeaders:           opts.ExtraHeaders,
 		allowThinkingWithTools: opts.AllowThinkingWithTools,
 		clampOutputTokens:      opts.ClampOutputTokens,
+		serviceTier:            opts.ServiceTier,
 	}
 	if opts.BaseURL != "" {
 		p.baseURL = opts.BaseURL
@@ -58,6 +63,7 @@ func NewWithOptions(apiKey, model string, opts Options) *Provider {
 	if p.client == nil {
 		p.client = defaultHTTPClient
 	}
+	p.flexClient = sync.OnceValue(func() *http.Client { return withStartTimeout(p.client, flexStartTimeout) })
 	return p
 }
 
@@ -83,10 +89,10 @@ func (p *Provider) SetConfiguredHeaders(headers map[string]string) error {
 	return err
 }
 
-func (p *Provider) endpointClient() *http.Client {
+func (p *Provider) endpointClient(base *http.Client) *http.Client {
 	// Auth and the per-request hook can carry custom credentials even when
 	// no configured extras are present. Gemini never needs redirects.
-	client := *p.client
+	client := *base
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if _, bound := proxyclient.Lookup(p.baseURL); bound {
 		return &client

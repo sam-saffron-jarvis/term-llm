@@ -19,6 +19,18 @@ func TestReportSizes(t *testing.T) {
 	}
 }
 
+func TestReportLowRoom(t *testing.T) {
+	var out bytes.Buffer
+	reportLowRoom(&out, nil)
+	if out.Len() != 0 {
+		t.Fatalf("output with room everywhere = %q", out.String())
+	}
+	reportLowRoom(&out, []string{"package nearly full: a"})
+	if !strings.HasPrefix(out.String(), "size warning: package nearly full: a\n") || !strings.Contains(out.String(), "smaller package") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
 func TestWriteReports(t *testing.T) {
 	report := complexity.Report{
 		Files: []complexity.File{{Path: "a.go"}},

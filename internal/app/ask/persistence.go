@@ -22,7 +22,7 @@ import (
 
 // initializeAskPersistence stores the turn's opening rows before the provider is
 // called; a turn whose input is not stored must not run.
-func initializeAskPersistence(ctx context.Context, cfg *config.Config, store session.Store, sess *session.Session, instructions string, historyHasSystem, resuming bool, messages []core.Message, conversationStartedAt time.Time, userMessage core.Message, question string) (*AssistantPersistence, error) {
+func initializeAskPersistence(ctx context.Context, cfg *config.Config, store session.Store, sess *session.Session, instructions string, persistPrompt, resuming bool, messages []core.Message, conversationStartedAt time.Time, userMessage core.Message, question string) (*AssistantPersistence, error) {
 	if store == nil || sess == nil {
 		return nil, nil
 	}
@@ -31,7 +31,7 @@ func initializeAskPersistence(ctx context.Context, cfg *config.Config, store ses
 		reasoningCfg = cfg.ResolveReasoning("ask")
 	}
 	var opening []*session.Message
-	if instructions != "" && !historyHasSystem {
+	if instructions != "" && persistPrompt {
 		opening = append(opening, &session.Message{SessionID: sess.ID, Role: core.RoleSystem, Parts: []core.Part{{Type: core.PartText, Text: instructions}}, TextContent: instructions, CreatedAt: time.Now(), Sequence: -1})
 	}
 	if start, ok := llm.ConversationStartFrom(messages); ok && !resuming {
@@ -148,8 +148,8 @@ func newAskCompactionCallback(persistence *AssistantPersistence, store session.S
 	}
 }
 
-func PrepareAskPersistenceCallbacks(ctx context.Context, cfg *config.Config, store session.Store, sess **session.Session, engine *engine.Engine, turnStart *time.Time, instructions string, historyHasSystem, resuming, keepReportedWindow bool, messages []core.Message, conversationStartedAt time.Time, userMessage core.Message, question string, compactionHooks CompactionHooks) (PersistenceCallbacks, error) {
-	persistence, err := initializeAskPersistence(ctx, cfg, store, *sess, instructions, historyHasSystem, resuming, messages, conversationStartedAt, userMessage, question)
+func PrepareAskPersistenceCallbacks(ctx context.Context, cfg *config.Config, store session.Store, sess **session.Session, engine *engine.Engine, turnStart *time.Time, instructions string, persistPrompt, resuming, keepReportedWindow bool, messages []core.Message, conversationStartedAt time.Time, userMessage core.Message, question string, compactionHooks CompactionHooks) (PersistenceCallbacks, error) {
+	persistence, err := initializeAskPersistence(ctx, cfg, store, *sess, instructions, persistPrompt, resuming, messages, conversationStartedAt, userMessage, question)
 	if err != nil {
 		return PersistenceCallbacks{}, err
 	}

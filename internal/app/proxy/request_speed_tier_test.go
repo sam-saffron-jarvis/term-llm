@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
 func TestRequestSpeedTier(t *testing.T) {
+	s := testService(t)
 	account := Route{Name: "account", Upstream: "https://chatgpt.com/backend-api/codex", Account: "family", Billing: "plan", Usage: "auto"}
 	direct := Route{Name: "direct", Upstream: "https://api.openai.com/v1", Billing: "pay_as_you_go", Usage: "auto"}
 	for _, tc := range []struct {
@@ -57,9 +59,9 @@ func TestRequestSpeedTier(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(&rec)
 			}
-			rec.SpeedTierBasis = requestSpeedTierBasis(rec.Usage, tc.route)
-			if tier, source := requestSpeedTier(&rec); tier != tc.wantTier || source != tc.wantSource {
-				t.Errorf("speed tier = %q/%q, want %q/%q", tier, source, tc.wantTier, tc.wantSource)
+			s.finalizeMoney(&rec, tc.route)
+			if view := costs.RequestViews([]Record{rec})[0]; view.SpeedTier != tc.wantTier || view.SpeedTierSource != tc.wantSource {
+				t.Errorf("speed tier = %q/%q, want %q/%q", view.SpeedTier, view.SpeedTierSource, tc.wantTier, tc.wantSource)
 			}
 		})
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/adminauth"
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/secretbox"
@@ -597,7 +598,7 @@ func (s *Service) requests(w http.ResponseWriter, r *http.Request, export bool) 
 	if export {
 		w.Header().Set("Content-Disposition", `attachment; filename="proxy-requests.json"`)
 	}
-	jsonReply(w, 200, map[string]any{"requests": requestViews(records), "next": next})
+	jsonReply(w, 200, map[string]any{"requests": costs.RequestViews(records), "next": next})
 }
 
 func (s *Service) requestOutcomes(records []Record) {

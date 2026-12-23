@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,16 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
+
+// testPNG encodes a real image, which upload storage checks before stripping bytes.
+func testPNG(t *testing.T) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	if err := png.Encode(&out, image.NewNRGBA(image.Rect(0, 0, 3, 4))); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
 
 func TestMessagePreservesFileDataForStorageReplay(t *testing.T) {
 	const b64 = "YSxiCg=="
@@ -128,7 +140,7 @@ func TestSQLiteStoreStripImageBase64Config(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(uploadPath), 0o700); err != nil {
 		t.Fatalf("mkdir uploads: %v", err)
 	}
-	png := testPNG(t, 3, 4, true)
+	png := testPNG(t)
 	if err := os.WriteFile(uploadPath, png, 0o600); err != nil {
 		t.Fatalf("write upload: %v", err)
 	}
@@ -172,7 +184,7 @@ func TestSQLiteStoreStripImageBase64Config(t *testing.T) {
 }
 
 func TestSQLiteStoreToolImageBase64Config(t *testing.T) {
-	png := testPNG(t, 3, 4, true)
+	png := testPNG(t)
 	image := core.ToolImageData{MediaType: "image/png", Base64: base64.StdEncoding.EncodeToString(png), Width: 3, Height: 4, Detail: "high"}
 	for _, tc := range []struct {
 		name  string

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
 )
 
@@ -28,6 +29,6 @@ func (s *Service) numberedRequests(w http.ResponseWriter, r *http.Request, q url
 	s.requestOutcomes(result.Requests)
 	jsonReply(w, 200, struct {
 		requestPage
-		Requests []requestView `json:"requests"`
-	}{result, requestViews(result.Requests)})
+		Requests []costs.RequestView `json:"requests"`
+	}{result, costs.RequestViews(result.Requests)})
 }

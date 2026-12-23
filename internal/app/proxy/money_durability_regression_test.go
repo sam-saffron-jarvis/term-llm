@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 )
 
-func moneySummaryNow(t *testing.T, s *Service) MoneySummary {
+func moneySummaryNow(t *testing.T, s *Service) costs.MoneySummary {
 	t.Helper()
 	result, err := s.moneySummary(context.Background(), time.Now())
 	if err != nil {

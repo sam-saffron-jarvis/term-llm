@@ -1454,6 +1454,8 @@ providers:
 
 In terminal chat, `/fast` and `/ultrafast` change the speed for the current chat without rewriting your config. Ultrafast is only available when the selected model advertises it. Toggling the active tier again returns to Standard.
 
+`gemini` text providers accept `flex` and `priority`. See [Gemini Flex and Priority](/reference/providers-and-models/#gemini-flex-and-priority).
+
 ## GPT-5.6 advanced Responses controls
 
 The `responses` provider block configures execution features specific to **OpenAI API GPT-5.6**. It is separate from the top-level `reasoning` block, which controls whether reasoning is displayed, persisted, or exported.

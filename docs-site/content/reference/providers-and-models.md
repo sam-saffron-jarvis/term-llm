@@ -490,7 +490,12 @@ OpenAI-compatible providers remain HTTP/SSE by default. WebSocket defaults are n
 
 When an API that term-llm calls directly sends nothing for 5 minutes, term-llm gives up on that response and retries it. Over HTTP/SSE, a ping counts as something. `ollama`, `vllm` and `openai_compatible` providers have no such limit, because a model on your own hardware can take longer to write a tool call.
 
-Every HTTP response also has to start in time: within 10 minutes for `anthropic` and `bedrock`, and 2 minutes for other providers. Chat requests to `ollama`, `vllm` and `openai_compatible` get 30 minutes instead, because a local server may not respond until it has read the whole prompt. If you reach it through the [credential proxy](/guides/credential-proxy/), the proxy's `--request-timeout` applies too. That's 15 minutes by default.
+Every HTTP response also has to start in time: within 10 minutes for `anthropic` and `bedrock`, and 2 minutes for other providers. Two kinds of request get longer:
+
+- Chat requests to `ollama`, `vllm` and `openai_compatible` get 30 minutes, because a local server may not respond until it has read the whole prompt.
+- Gemini [Flex](#gemini-flex-and-priority) requests get 16 minutes, because Google may queue them. Their first data can take that long too.
+
+Through the [credential proxy](/guides/credential-proxy/), the proxy's `--request-timeout` applies as well. That's 15 minutes by default.
 
 ## GPT-6 Astra on ChatGPT
 
@@ -829,7 +834,7 @@ Use `base_url` when the standard `/chat/completions` path should be appended aut
 | `fast_provider` | string | Optional provider key to use when the `fast_model` should run on a different configured provider than this one. Without `fast_model`, the target provider's own fast model is used. |
 | `use_previous_response_id` | bool | `type: openai` only (including custom Responses endpoints). Default `true`. Set `false` to omit response-ID continuation and replay full history over HTTP/SSE or WebSocket. Keep encrypted reasoning enabled for replay. See [Responses API continuation](/reference/configuration/#responses-api-continuation). |
 | `request_encrypted_reasoning` | bool | `type: openai` only (including custom Responses endpoints). Default `true`. Set `false` to omit the encrypted-reasoning include while keeping `previous_response_id` continuation. Saved/unsolicited reasoning is still replayed, but full-history recovery may lack reasoning state. See [Encrypted reasoning requests](/reference/configuration/#encrypted-reasoning-requests). |
-| `service_tier` | string | Optional Responses API tier for built-in `openai` and `chatgpt` providers. Use `fast` or `priority` for Fast, or `ultrafast` for ChatGPT models/accounts that advertise it. |
+| `service_tier` | string | Optional tier for `openai`, `chatgpt` and `gemini` providers. For `openai` and `chatgpt`, use `fast` or `priority` for Fast, or `ultrafast` for ChatGPT models/accounts that advertise it. For `gemini`, see [Flex and Priority](#gemini-flex-and-priority). |
 | `context_window` | int | Override context window size in tokens. For ChatGPT, overrides the shipped context target, capped at the known backend maximum. Also supports self-hosted models not in the built-in token limit tables. |
 | `max_output_tokens` | int | Override maximum output tokens. Same use case as `context_window`. |
 | `no_stream_options` | bool | When `true`, don't send `stream_options` in the request. Use this for servers that reject the field. Default `false`; compatible servers may use it to include usage in streamed responses. Native Ollama uses its own protocol and does not need this flag. |
@@ -954,6 +959,32 @@ If the ChatGPT catalog doesn't advertise the requested speed for the selected mo
 In terminal chat, `/fast` and `/ultrafast` replace each other; toggling the active tier again selects Standard. The status line shows the active speed. In web chat, use the runtime popover's **Speed** control (or **Fast** switch on Fast-only models). The model chip shows the active speed, and switching to a slower model preserves your preference so it can be restored when you switch back.
 
 This is different from `fast_model` / optional `fast_provider`, which choose a lightweight model for term-llm control-plane tasks such as summaries or title generation, and for agent configs that use `model: fast`.
+
+### Gemini Flex and Priority
+
+`gemini` text providers have tiers of their own. Without a `service_tier`, requests are Standard.
+
+| `service_tier` | Price | Service |
+|---|---|---|
+| [`flex`](https://ai.google.dev/gemini-api/docs/flex-inference) | About half of Standard | Google may queue a request for up to 15 minutes, or turn it away when busy. term-llm waits, and retries. |
+| [`priority`](https://ai.google.dev/gemini-api/docs/priority-inference) or `fast` | 75–100% above Standard | Served first. Beyond your Priority limit, Google serves the request as Standard and charges the Standard price. |
+
+Google's [price list](https://ai.google.dev/gemini-api/docs/pricing) shows which models have each tier.
+
+The tier applies to every chat request of the provider, so give Flex a provider of its own:
+
+```yaml
+providers:
+  gemini-flex:
+    type: gemini
+    model: gemini-4-hydrogen
+    service_tier: flex
+    fast_provider: gemini  # keep titles and other quick tasks out of the queue
+```
+
+Then use it when you can wait: `term-llm ask -p gemini-flex -f app.log "Summarize these errors"`.
+
+For a route of the credential proxy, you can set `service_tier` in its [client settings](/guides/credential-proxy/#edit-client-settings) instead. `/fast` doesn't change the Gemini tier.
 
 ## Reasoning and model suffixes
 

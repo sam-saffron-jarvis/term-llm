@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
@@ -154,7 +155,7 @@ func assertExaSpending(t *testing.T, s *Service, rec Record, wantEstimate bool) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []MoneyPeriod{summary.Today, summary.Month} {
+	for _, p := range []costs.MoneyPeriod{summary.Today, summary.Month} {
 		if p.Requests != 1 {
 			t.Fatalf("expected exactly one request in spending summary: %+v", p)
 		}
@@ -164,7 +165,7 @@ func assertExaSpending(t *testing.T, s *Service, rec Record, wantEstimate bool) 
 			}
 			continue
 		}
-		want := []MoneyTotal{{Currency: "USD", Estimated: micros, Total: micros, Qualifier: "about", Sources: []MoneyPriceSource{{Source: m.Source, AsOf: m.AsOf, Kind: "estimated"}}}}
+		want := []costs.MoneyTotal{{Currency: "USD", Estimated: micros, Total: micros, Qualifier: "about", Sources: []costs.MoneyPriceSource{{Source: m.Source, AsOf: m.AsOf, Kind: "estimated"}}}}
 		if !reflect.DeepEqual(p.Totals, want) {
 			t.Fatalf("wrong Exa spending totals: got %+v, want %+v", p.Totals, want)
 		}

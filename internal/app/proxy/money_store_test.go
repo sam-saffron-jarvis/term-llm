@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 )
 
 func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *testing.T) {
@@ -58,13 +60,13 @@ func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *t
 	if hits.Load() != 3 {
 		t.Fatal("unexpected replay/count")
 	}
-	check := func() MoneySummary {
+	check := func() costs.MoneySummary {
 		t.Helper()
 		rr := adminRequest(s, "GET", "summary", nil, cookie, csrf)
 		if rr.Code != 200 {
 			t.Fatalf("summary: %d %s", rr.Code, rr.Body.String())
 		}
-		var summary MoneySummary
+		var summary costs.MoneySummary
 		if err := json.Unmarshal(rr.Body.Bytes(), &summary); err != nil {
 			t.Fatal(err)
 		}

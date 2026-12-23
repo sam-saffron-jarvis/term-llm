@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 	"github.com/term-llm/term-llm/internal/modelsdev"
 )
 
@@ -29,7 +30,7 @@ func TestPricingRefreshAPI(t *testing.T) {
 	}
 	cookie, csrf := loginAdmin(t, s)
 	price := func() string {
-		observed := haikuObserved()
+		observed := ObservedUsage{Protocol: usagetap.Messages, Usage: usagetap.Usage{Model: "claude-haiku-5-5", Tier: "standard", Source: usagetap.Reported, Turns: 1, Input: 2, Output: 19, CacheWrite: 36098}}
 		rec := Record{Outcome: "complete", Usage: &observed}
 		s.finalizeMoney(&rec, Route{Name: "claude", Upstream: "https://api.anthropic.com", Billing: "pay_as_you_go"})
 		return rec.Money.Kind
@@ -39,7 +40,7 @@ func TestPricingRefreshAPI(t *testing.T) {
 	}
 
 	// The model launches while the snapshot is still well within its TTL.
-	body.Store(haikuCatalogFixture)
+	body.Store(`{"anthropic":{"models":{"claude-haiku-5-5":{"cost":{"input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125}}}}}`)
 	if rr := adminRequest(s, "POST", "pricing/refresh", nil, nil, ""); rr.Code != 401 {
 		t.Fatalf("unauthenticated refresh: %d", rr.Code)
 	}

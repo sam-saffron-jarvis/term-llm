@@ -2,8 +2,8 @@ package pricing
 
 import "github.com/term-llm/term-llm/internal/usage"
 
-// OpenAITariff applies the whole-request cutoff to a dated first-party rate.
-func OpenAITariff(in MoneyInput, p usage.OfflinePricing, writes int64, m Money) Money {
+// OfflineTariff applies the whole-request cutoff to a dated first-party rate.
+func OfflineTariff(in MoneyInput, p usage.OfflinePricing, writes int64, m Money) Money {
 	total, ok := TotalInput(in)
 	if !ok {
 		return m
@@ -11,7 +11,7 @@ func OpenAITariff(in MoneyInput, p usage.OfflinePricing, writes int64, m Money) 
 	selected := p.Base
 	if p.LongContextThreshold > 0 && total > p.LongContextThreshold {
 		if p.LongContext == nil {
-			m.Reason = "No published long-context rate for this OpenAI model and service tier."
+			m.Reason = "No published long-context rate for this model and service tier."
 			return m
 		}
 		selected = *p.LongContext
@@ -21,7 +21,7 @@ func OpenAITariff(in MoneyInput, p usage.OfflinePricing, writes int64, m Money) 
 	card := MoneyRate{Provider: in.Provider, Model: in.Model, Tier: in.Tier, Currency: p.Currency, Source: p.Source, AsOf: p.AsOf,
 		Input: &selected.Input, Output: &selected.Output, CacheRead: &selected.CacheRead}
 	if writes > 0 && selected.CacheWrite == 0 {
-		return Money{Billing: in.Billing, Kind: "unpriced", Reason: "No published cache-write rate for this OpenAI model and service tier."}
+		return Money{Billing: in.Billing, Kind: "unpriced", Reason: "No published cache-write rate for this model and service tier."}
 	}
 	if writes != 0 && selected.CacheWrite > 0 {
 		card.CacheWrite = &selected.CacheWrite

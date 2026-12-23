@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
@@ -163,7 +164,8 @@ func TestPayloadDebugReadAndCaptureErrorsDoNotChangeTransport(t *testing.T) {
 	rec, req := debugRequest("px_error")
 	c := d.begin(rec, req)
 	expected := errors.New("transport read failed")
-	body := &payloadReadCloser{ReadCloser: &usageTestBody{Reader: &usageErrorReader{data: "partial", err: expected}}, capture: c, stream: "response.body"}
+	failing := iotest.DataErrReader(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(expected)))
+	body := &payloadReadCloser{ReadCloser: io.NopCloser(failing), capture: c, stream: "response.body"}
 	_, err := io.ReadAll(body)
 	if !errors.Is(err, expected) {
 		t.Fatalf("read error changed: %v", err)

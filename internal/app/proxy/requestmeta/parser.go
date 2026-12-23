@@ -32,7 +32,7 @@ var groups = map[string]bool{
 var scalars = map[string]bool{
 	"type":              true,
 	"anthropic_version": true, "model": true, "reasoning_effort": true, "max_output_tokens": true, "max_completion_tokens": true, "max_tokens": true,
-	"service_tier": true, "temperature": true, "top_p": true, "stream": true, "background": true, "think": true,
+	"service_tier": true, "serviceTier": true, "temperature": true, "top_p": true, "stream": true, "background": true, "think": true,
 	"reasoning.effort": true, "reasoning.mode": true, "reasoning.context": true, "reasoning.summary": true, "text.verbosity": true,
 	"thinking.type": true, "thinking.budget_tokens": true, "output_config.effort": true,
 	"generationConfig.thinkingConfig.thinkingLevel": true, "generationConfig.thinkingConfig.thinkingBudget": true,

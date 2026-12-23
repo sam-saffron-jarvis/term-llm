@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/ledger"
-	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
 
@@ -291,7 +291,7 @@ func (s *store) loadMoneySettings(ctx context.Context) (MoneySettings, error) {
 	if err := json.Unmarshal([]byte(data), &settings); err != nil {
 		return settings, err
 	}
-	return settings, ValidateMoneySettings(settings)
+	return settings, costs.ValidateMoneySettings(settings)
 }
 func (s *Service) currentMoneySettings(ctx context.Context) (MoneySettings, error) {
 	s.mu.RLock()
@@ -351,28 +351,28 @@ func (s *store) saveConfigAndMoney(snap *snapshot) error {
 	}
 	return nil
 }
-func (s *Service) moneySummary(ctx context.Context, now time.Time) (MoneySummary, error) {
+func (s *Service) moneySummary(ctx context.Context, now time.Time) (costs.MoneySummary, error) {
 	settings, err := s.currentMoneySettings(ctx)
 	if err != nil {
-		return MoneySummary{}, err
+		return costs.MoneySummary{}, err
 	}
-	builder, err := newMoneySummaryBuilder(now, settings)
+	builder, err := costs.NewMoneySummaryBuilder(now, settings)
 	if err != nil {
-		return MoneySummary{}, err
+		return costs.MoneySummary{}, err
 	}
-	if err = s.store.reconcileMoneyHistory(ctx, builder.month.UnixMilli(), now.UnixMilli()); err != nil {
-		return MoneySummary{}, err
+	if err = s.store.reconcileMoneyHistory(ctx, builder.MonthStart().UnixMilli(), now.UnixMilli()); err != nil {
+		return costs.MoneySummary{}, err
 	}
-	rows, err := s.store.db.QueryContext(ctx, "SELECT started,caller,route,data FROM money_history WHERE started>=? AND started<=? ORDER BY started,request_id", builder.month.UnixMilli(), now.UnixMilli())
+	rows, err := s.store.db.QueryContext(ctx, "SELECT started,caller,route,data FROM money_history WHERE started>=? AND started<=? ORDER BY started,request_id", builder.MonthStart().UnixMilli(), now.UnixMilli())
 	if err != nil {
-		return MoneySummary{}, err
+		return costs.MoneySummary{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var started int64
 		var caller, route, data string
 		if err = rows.Scan(&started, &caller, &route, &data); err != nil {
-			return MoneySummary{}, err
+			return costs.MoneySummary{}, err
 		}
 		var row MoneyRecord
 		if json.Unmarshal([]byte(data), &row) != nil || row.Money.Billing == "" || row.Money.Kind == "" {
@@ -385,14 +385,14 @@ func (s *Service) moneySummary(ctx context.Context, now time.Time) (MoneySummary
 		if row.Provider == "" {
 			row.Provider = route
 		}
-		if err = builder.add(row); err != nil {
-			return MoneySummary{}, err
+		if err = builder.Add(row); err != nil {
+			return costs.MoneySummary{}, err
 		}
 	}
 	if err = rows.Err(); err != nil {
-		return MoneySummary{}, err
+		return costs.MoneySummary{}, err
 	}
-	return builder.finish(), nil
+	return builder.Finish(), nil
 }
 
 // moneyAPI is called only after existing administrator session/Origin/CSRF checks.
@@ -443,7 +443,7 @@ func (s *Service) moneyAPI(w http.ResponseWriter, r *http.Request, path string) 
 		if !readJSON(w, r, &settings) {
 			return true
 		}
-		if err := ValidateMoneySettings(settings); err != nil {
+		if err := costs.ValidateMoneySettings(settings); err != nil {
 			fail(w, 400, "Check the currency, warning budget, timezone and exact dated price entries")
 			return true
 		}
@@ -467,74 +467,14 @@ func (s *Service) moneyAPI(w http.ResponseWriter, r *http.Request, path string) 
 	return true
 }
 
-// finalizeMoney freezes the current price evidence at request finish. Tokens are
-// provider assertions, not bills. A missing or malformed component never becomes
-// an invented zero, and configured plan traffic is not proof of zero overage.
+// finalizeMoney prices a finished request from the active catalog and settings.
 func (s *Service) finalizeMoney(rec *Record, route Route) {
-	rec.Provider = route.Name
-	rec.SpeedTierBasis = requestSpeedTierBasis(rec.Usage, route)
-	input := MoneyInput{Billing: route.Billing, Provider: route.Name, UsageState: "unknown", RefusedBeforeDispatch: rec.Outcome == "denied" || rec.Outcome == "rate_limited", At: time.UnixMilli(rec.Started)}
-	if money := reportedVeniceMoney(rec, input); money != nil {
-		rec.Money = money
-		return
-	}
-	if money := estimatedExaMoney(rec, route); money != nil {
-		rec.Money = money
-		return
-	}
-	if money := interactionsMoney(rec, input); money != nil {
-		rec.Money = money
-		return
-	}
-	if rec.Usage != nil {
-		input = pricing.InputFromUsage(input, *rec.Usage)
-		if rec.Outcome == "complete" && rec.Status >= 200 && rec.Status < 300 {
-			if money := pricing.ReportedCopilot(input, rec.Usage.Usage.CopilotNanoAIU, rec.Ended); money != nil {
-				rec.Money = money
-				return
-			}
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	settings, err := s.currentMoneySettings(ctx)
-	if err != nil {
-		rec.Money = &Money{Billing: route.Billing, Kind: "unmeasured", Reason: "Price settings unavailable; no zero assumed."}
-		return
-	}
-	money := finishRequestMoneyWithEvidence(input, route, rec.Usage, settings.Rates, s.catalogMoney(route), requestPricingEvidence(rec, route))
-	rec.Money = &money
-}
-
-// reportedVeniceMoney only consumes the usage observer's trusted Venice field.
-// It does not infer billing from the route's name or change its configuration.
-// A reported amount (including zero) does not depend on any token rate card.
-func reportedVeniceMoney(rec *Record, in MoneyInput) *Money {
-	if rec.Outcome != "complete" || rec.Status < 200 || rec.Status >= 300 || rec.Ended <= 0 || rec.Usage == nil {
-		return nil
-	}
-	amount := rec.Usage.Usage.VeniceCostMicros
-	if amount == nil {
-		return nil
-	}
-	switch in.Billing {
-	case "", "unspecified":
-		in.Billing = "pay_as_you_go"
-	case "pay_as_you_go":
-	default:
-		return nil
-	}
-	in.Charge = &MoneyCharge{
-		AmountMicros: *amount,
-		Currency:     "USD",
-		Source:       "Venice reported cost (1 DIEM = 1 USD)",
-		AsOf:         time.UnixMilli(rec.Ended).UTC().Format(time.DateOnly),
-	}
-	money := CalculateMoney(in, nil)
-	if money.Kind != "charged" {
-		return nil
-	}
-	return &money
+	costs.Finalize(rec, route, s.pricing, func() ([]MoneyRate, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		settings, err := s.currentMoneySettings(ctx)
+		return settings.Rates, err
+	})
 }
 
 // Retain financial evidence separately from short-lived technical request logs.

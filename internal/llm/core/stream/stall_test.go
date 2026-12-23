@@ -42,6 +42,36 @@ func TestLimitStalls(t *testing.T) {
 	})
 }
 
+func TestLimitStallsAfterStart(t *testing.T) {
+	const start = 16 * time.Minute
+	synctest.Test(t, func(t *testing.T) {
+		upstream, body := io.Pipe()
+		defer body.Close()
+		go func() {
+			time.Sleep(15 * time.Minute)
+			_, _ = body.Write([]byte(":"))
+		}()
+		limited := LimitStallsAfterStart(upstream, "Test SSE", start)
+		p := make([]byte, 8)
+		if n, err := limited.Read(p); n != 1 || err != nil {
+			t.Fatalf("first read: %d bytes, %v", n, err)
+		}
+		waiting := time.Now()
+		if _, err := limited.Read(p); err == nil || time.Since(waiting) != StallTimeout {
+			t.Errorf("second read: %v after %v", err, time.Since(waiting))
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		upstream, body := io.Pipe()
+		defer body.Close()
+		waiting := time.Now()
+		_, err := LimitStallsAfterStart(upstream, "Test SSE", start).Read(make([]byte, 8))
+		if want := "Test SSE closed before terminal event: nothing received for 16m0s"; err == nil || err.Error() != want || time.Since(waiting) != start {
+			t.Errorf("error = %v after %v, want %q", err, time.Since(waiting), want)
+		}
+	})
+}
+
 func TestLimitStallsKeepsOtherErrors(t *testing.T) {
 	want := errors.New("connection reset")
 	upstream, body := io.Pipe()

@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 	sharepkg "github.com/term-llm/term-llm/internal/share"
 )
 
@@ -196,7 +197,7 @@ func (m *Model) startShare(req shareRequest, update bool) (tea.Model, tea.Cmd) {
 	if m.config != nil {
 		reasoningCfg = m.config.ResolveReasoning("chat")
 	}
-	opts := session.ExportOptions{IncludeReasoningSummaries: internalreasoning.ExportSummaries(reasoningCfg)}
+	opts := export.Options{IncludeReasoningSummaries: internalreasoning.ExportSummaries(reasoningCfg)}
 	if req.includeRaw {
 		switch {
 		case !reasoningCfg.Raw:
@@ -264,13 +265,13 @@ func (m *Model) startShare(req shareRequest, update bool) (tea.Model, tea.Cmd) {
 			result.err = fmt.Errorf("load session messages: %w", err)
 			return result
 		}
-		opts.Images, opts.AssetMediaTypes = session.ShareImageOptions(req.capabilities, !excludeImages)
-		visible := session.VisibleExportMessages(messages)
+		opts.Images, opts.AssetMediaTypes = export.ShareImageOptions(req.capabilities, !excludeImages)
+		visible := export.VisibleMessages(messages)
 		if excludeTools {
-			visible, opts.Media = session.StripToolActivity(visible)
+			visible, opts.Media = export.StripToolActivity(visible)
 		}
-		result.omittedAudio = session.HasAudioMedia(visible, opts.Media)
-		files, err := session.ShareBundle(&sessSnapshot, visible, opts)
+		result.omittedAudio = export.HasAudioMedia(visible, opts.Media)
+		files, err := export.ShareBundle(&sessSnapshot, visible, opts)
 		if err != nil {
 			result.err = err
 			return result

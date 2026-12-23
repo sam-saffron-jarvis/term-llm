@@ -7,15 +7,16 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/export"
 )
 
 func TestGistPreviewURL(t *testing.T) {
-	if got, want := session.GistPreviewURL("abcdef123456"), "https://gisthost.github.io/?abcdef123456/index.html"; got != want {
+	if got, want := export.GistPreviewURL("abcdef123456"), "https://gisthost.github.io/?abcdef123456/index.html"; got != want {
 		t.Fatalf("GistPreviewURL = %q, want %q", got, want)
 	}
 	for _, invalid := range []string{"", "not/valid", "abc?x=1", "ABC"} {
-		if got := session.GistPreviewURL(invalid); got != "" {
-			t.Errorf("session.GistPreviewURL(%q) = %q, want empty", invalid, got)
+		if got := export.GistPreviewURL(invalid); got != "" {
+			t.Errorf("export.GistPreviewURL(%q) = %q, want empty", invalid, got)
 		}
 	}
 }
@@ -23,7 +24,7 @@ func TestGistPreviewURL(t *testing.T) {
 func TestBuildSessionGistFiles(t *testing.T) {
 	sess := &session.Session{ID: "abcdef", Name: "Export", Provider: "test", Model: "model", CreatedAt: time.Now()}
 	messages := []session.Message{{Role: core.RoleUser, TextContent: "hello", Parts: []core.Part{{Type: core.PartText, Text: "hello"}}}}
-	files, err := session.GistFiles(sess, messages, session.ExportOptions{})
+	files, err := export.GistFiles(sess, messages, export.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
