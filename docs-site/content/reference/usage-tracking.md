@@ -23,12 +23,14 @@ term-llm usage --provider grok           # Fetch live Grok coding-credit usage
 term-llm usage --provider opencode-go    # Fetch live OpenCode Go plan usage
 term-llm usage --since 20250101          # Filter local usage by date
 term-llm usage --breakdown               # Show a local per-model breakdown
-term-llm usage --json                    # Emit structured JSON
+term-llm usage --json                    # Request a local JSON report (see below)
 ```
 
 ## Local usage
 
 Covers term-llm and Claude Code, with costs estimated from token counts and list prices. Date, breakdown, and external-usage filters apply.
+
+If no local records are loaded and at least one usage directory is missing (as on a fresh install), `usage --json` exits with status 0, prints a diagnostic to stderr, and leaves stdout empty. If the command reaches filtering and no records match, it prints `{"daily": [], "totals": {}}` to stdout instead.
 
 Costs include Anthropic's $10 per 1,000 native web searches, except for older searches and Claude Code records.
 
