@@ -39,7 +39,6 @@ func LoadActiveMessages(ctx context.Context, store Store, sess *Session) ([]Mess
 		// the full history and best-effort clear the boundary so later appends do
 		// not make the stale sequence become active again.
 		clearCompactionBoundary(ctx, store, sess)
-		return store.GetMessages(ctx, sess.ID, 0, 0)
 	}
 	return store.GetMessages(ctx, sess.ID, 0, 0)
 }
@@ -85,10 +84,9 @@ func LoadInitialScrollbackWithBoundary(ctx context.Context, store Store, sess *S
 		return nil, 0, err
 	}
 	if len(messages) > 0 {
-		var persistedTailIDs []int64
-		messages, persistedTailIDs = markCompactionDisplayTailsForPersistence(messages)
+		marked, persistedTailIDs := markCompactionDisplayTailsForPersistence(messages)
 		persistCompactionTailHints(ctx, store, sess, persistedTailIDs)
-		return messages, 0, nil
+		return marked, 0, nil
 	}
 	// Stale boundary: fall back to the full scrollback path so the UI and model do
 	// not start from an empty transcript.
@@ -110,12 +108,11 @@ func LoadScrollbackWithBoundary(ctx context.Context, store Store, sess *Session)
 	}
 	for i, msg := range messages {
 		if msg.Sequence >= sess.CompactionSeq {
-			var persistedTailIDs []int64
-			messages, persistedTailIDs = markCompactionDisplayTailsForPersistence(messages)
+			marked, persistedTailIDs := markCompactionDisplayTailsForPersistence(messages)
 			// Legacy compacted sessions may predate persisted display-tail hints.
 			// Backfill the hints best-effort so future loads skip duplicate detection.
 			persistCompactionTailHints(ctx, store, sess, persistedTailIDs)
-			return messages, i, nil
+			return marked, i, nil
 		}
 	}
 	// If the persisted boundary is stale (for example after an older replace), do
@@ -228,13 +225,7 @@ func retainDeveloperContext(sessionID string, replaced, compacted []Message, res
 }
 
 func markNewCompactionTailRows(messages []Message) {
-	summaryIdx := -1
-	for i := range messages {
-		if IsInternalCompactionSummaryMessage(messages[i]) {
-			summaryIdx = i
-			break
-		}
-	}
+	summaryIdx := slices.IndexFunc(messages, IsInternalCompactionSummaryMessage)
 	if summaryIdx < 0 {
 		return
 	}
