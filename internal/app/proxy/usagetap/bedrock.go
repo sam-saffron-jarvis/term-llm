@@ -62,15 +62,8 @@ func (e *EventStream) decodeFrame() {
 		e.fail()
 		return
 	}
-	var chunk struct {
-		Bytes string `json:"bytes"`
-	}
-	if json.Unmarshal(msg.Payload, &chunk) != nil || chunk.Bytes == "" || base64.StdEncoding.DecodedLen(len(chunk.Bytes)) > MaxEventBytes {
-		e.fail()
-		return
-	}
-	decoded, err := base64.StdEncoding.DecodeString(chunk.Bytes)
-	if err != nil {
+	decoded, ok := BedrockChunkBytes(msg.Payload)
+	if !ok {
 		e.fail()
 		return
 	}
@@ -83,6 +76,19 @@ func (e *EventStream) decodeFrame() {
 	default:
 		e.fail()
 	}
+}
+
+// BedrockChunkBytes unwraps the base64 payload of a verified Bedrock chunk
+// without assuming any particular model's event schema.
+func BedrockChunkBytes(payload []byte) ([]byte, bool) {
+	var chunk struct {
+		Bytes string `json:"bytes"`
+	}
+	if len(payload) > MaxEventBytes || json.Unmarshal(payload, &chunk) != nil || chunk.Bytes == "" {
+		return nil, false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(chunk.Bytes)
+	return decoded, err == nil
 }
 
 func (e *EventStream) Finish(complete bool) Usage {

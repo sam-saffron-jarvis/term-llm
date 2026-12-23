@@ -38,6 +38,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/proxy/copybuf` — provides the credential proxy's bounded, clearing response-copy buffer pool.
 - `internal/app/proxy/costs` — observes response usage, freezes what each proxied request cost, and summarizes monthly spending.
 - `internal/app/proxy/debugheaders` — produces bounded, redacted proxy HTTP header previews.
+- `internal/app/proxy/debugtext` — formats text and JSON for bounded proxy capture previews.
 - `internal/app/proxy/debugws` — renders bounded previews of proxy WebSocket captures.
 - `internal/app/proxy/deviceflow` — adapts provider OAuth device grants to session-owned proxy setup attempts.
 - `internal/app/proxy/exchange` — derives short-lived relay credentials using OAuth 2.0 JWT bearer or refresh-token grants.

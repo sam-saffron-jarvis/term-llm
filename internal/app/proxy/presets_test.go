@@ -72,7 +72,10 @@ func TestRoutePresetsProjectProfiles(t *testing.T) {
 		if p.Account == "agy-bin" && (!strings.Contains(preset.Note, "Personal subscriptions only") || !strings.Contains(preset.Note, "proxy run agy -- acp --login") || strings.Contains(preset.Note, "choose it below")) {
 			t.Errorf("Antigravity must use its personal native setup, not account plumbing: %q", preset.Note)
 		}
-		if p.Account != "" && p.Account != "claude-bin" && p.Account != "agy-bin" && !strings.Contains(preset.Note, "trusted "+p.Account+" account") {
+		if p.Account == "aws-sigv4" && !strings.Contains(preset.Note, "AWS keys") {
+			t.Errorf("Bedrock must explain AWS signing: %q", preset.Note)
+		}
+		if p.Account != "" && p.Account != "claude-bin" && p.Account != "agy-bin" && p.Account != "aws-sigv4" && !strings.Contains(preset.Note, "trusted "+p.Account+" account") {
 			t.Errorf("%s note omits its account requirement", p.ID)
 		}
 	}

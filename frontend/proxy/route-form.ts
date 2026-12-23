@@ -1,5 +1,4 @@
-import { nativeProvider } from './native';
-import { accountDialog, accountStateLabel } from './accounts';
+import { accountPicker } from './accounts';
 import { bindDraftTestEvents, draftTestSection } from './draft-test';
 import { isStructuredSecret, secretForm } from './security';
 import { presetUpstreamHint } from './route-presets';
@@ -131,19 +130,14 @@ export function routeForm(
   const currentAccount = (state.accounts ?? []).find((a) => a.name === route?.account);
   const accountKind = route ? currentAccount?.kind : preset?.account_kind;
   const needsAccount = !!(route?.account || preset?.account_kind);
-  const candidates = (state.accounts ?? []).filter((a) => a.kind === accountKind);
-  const accountOptions: [string, string][] = candidates.map((a) => [
-    a.name,
-    `${a.name} · ${accountStateLabel(a)}`,
-  ]);
-  if (route?.account && !currentAccount)
-    accountOptions.unshift([route.account, `${route.account} · unavailable`]);
-  const account = select(
-    [['', 'Choose account'], ...accountOptions],
-    route?.account ?? inheritedAccount ?? '',
+  const bedrock = accountKind === 'aws-sigv4';
+  const { account, accountField, selected } = accountPicker(
+    { state, api, context },
+    formRoot,
+    accountKind,
+    upstream,
+    { route, inherited: inheritedAccount },
   );
-  account.required = needsAccount;
-  account.disabled = !!provider && !!inheritedAccount;
   const websocket = check(
     'Forward WebSocket upgrades',
     route ? !!route.websocket : !!preset?.websocket,
@@ -241,24 +235,7 @@ export function routeForm(
       field('Upstream base URL', upstream, preset ? presetUpstreamHint(preset) : ''),
     );
   if (needsAccount) {
-    const accountField = field(
-      'Trusted account',
-      account,
-      candidates.length || !accountKind ? '' : `Connect a ${accountKind} account to continue.`,
-    );
-    if (accountKind && !nativeProvider(accountKind) && !account.disabled)
-      accountField.append(
-        button('Import account credentials', () =>
-          accountDialog({ state, api, context }, formRoot, accountKind, (stored) => {
-            const option = el('option', `${stored.name} · ${accountStateLabel(stored)}`);
-            option.value = stored.name;
-            account.append(option);
-            account.value = stored.name;
-            previewRoute();
-            draftTest?.invalidate();
-          }),
-        ),
-      );
+    account.addEventListener('change', previewRoute);
     (route ? advanced : coreGrid).append(accountField);
   }
   if (coreGrid.childElementCount) form.append(coreGrid);
@@ -270,7 +247,7 @@ export function routeForm(
   if (preset && !route) advanced.append(spending);
   else form.append(spending);
   if (rulesMode) technical.append(rulesBlock);
-  (preset ? advanced : form).append(httpLabel);
+  if (!bedrock) (preset ? advanced : form).append(httpLabel);
   if (!rulesMode) {
     const clientAuth = el(
       'div',
@@ -844,8 +821,7 @@ export function routeForm(
     // An untouched account keeps its saved value even when it is unavailable;
     // any new choice must be an existing account of the required kind.
     if (needsAccount && (account.value !== route?.account || !account.value)) {
-      const chosen = (state.accounts ?? []).find((a) => a.name === account.value);
-      if (!chosen || chosen.kind !== accountKind)
+      if (!selected())
         throw new Error(
           `Choose an existing ${accountKind ?? 'trusted'} account, or connect a new one first.`,
         );

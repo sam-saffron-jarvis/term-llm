@@ -389,8 +389,10 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// JS to ~434.4/147.7 kB and CSS from 105.3/21.6 to 111.9/23.0 kB.
 		// Shared provider limits add the Access editor, client spend breakdown,
 		// reset and refusal states: JS 452.51/154.25 and CSS 120.94/24.83 kB.
+		// Bedrock key-pair entry, regional runtime selection and the shared
+		// model mapping editor take JS from 453.08/154.50 to 456.79/155.91 kB.
 		// Keep under 1% headroom, with no extra assets or runtime dependencies.
-		"dist/proxy.js":  {raw: 455_000, gzip: 155_200},
+		"dist/proxy.js":  {raw: 457_500, gzip: 156_200},
 		"dist/proxy.css": {raw: 122_000, gzip: 25_000},
 	}
 	for name, budget := range budgets {

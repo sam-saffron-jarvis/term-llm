@@ -1,5 +1,6 @@
 import './client-config.css';
 import { el, field, input, select } from './dom';
+import { bedrockMappings } from './bedrock';
 import { renderAdvancedSection } from './client-config-form-advanced';
 import { createNumberControl } from './client-config-form-controls';
 import { renderHeadersSection } from './client-config-form-headers';
@@ -79,7 +80,7 @@ export function clientConfigForm(opts: ClientConfigFormOptions): ClientConfigFor
   defaultModelInput.setAttribute('list', modelSuggestionsId);
 
   function refreshModelSuggestions(): void {
-    const names = new Set<string>();
+    const names = new Set<string>(mappings ? Object.keys(config.model_map ?? {}) : []);
     for (const entry of config.models ?? []) {
       if (typeof entry === 'string') {
         if (entry.trim()) names.add(entry.trim());
@@ -215,9 +216,21 @@ export function clientConfigForm(opts: ClientConfigFormOptions): ClientConfigFor
     changed: handleChanged,
   });
 
+  // Promote model_map for Bedrock routes even when the type is inherited.
+  const mapField = group.routes.some((route) => route.profile === 'bedrock')
+    ? findSchemaField(schema, 'provider', 'model_map')
+    : undefined;
+  const mappings = mapField
+    ? bedrockMappings(config, () => {
+        refreshModelSuggestions();
+        handleChanged();
+      })
+    : undefined;
   const advancedSection = renderAdvancedSection({
     config,
-    schema,
+    schema: mapField
+      ? { ...schema, fields: schema.fields.filter((item) => item !== mapField) }
+      : schema,
     isVllmInDefaults: () => vllmShownInDefaults,
     changed: handleChanged,
   });
@@ -251,6 +264,7 @@ export function clientConfigForm(opts: ClientConfigFormOptions): ClientConfigFor
   root.append(
     basicsGrid,
     specificsContainer,
+    ...(mappings ? [mappings.element] : []),
     modelsSection.element,
     headersSection.element,
     stallGuardSection.element,
@@ -264,6 +278,7 @@ export function clientConfigForm(opts: ClientConfigFormOptions): ClientConfigFor
     const checks: Array<() => ValidationIssue | null> = [
       contextControl.validate,
       maxOutputControl.validate,
+      ...(mappings ? [mappings.validate] : []),
       modelsSection.validate,
       headersSection.validate,
       stallGuardSection.validate,

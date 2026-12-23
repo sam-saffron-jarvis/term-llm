@@ -189,6 +189,8 @@ export interface ProxyPreset {
 export interface ProxyAccount {
   name: string;
   kind: 'chatgpt' | 'grok' | 'copilot' | 'claude-bin' | 'agy-bin' | 'aws-sigv4';
+  region?: string;
+  bedrock_runtime_url?: string;
   state: string;
   generation: number;
   refresh_failure?:
@@ -375,6 +377,7 @@ interface ProxyPresetProviderCreate {
   label?: string;
   preset: string;
   model?: string;
+  client?: ProxyProviderClientConfig;
   routes?: (Pick<ProxyRoute, 'name' | 'profile'> &
     Partial<
       Pick<ProxyRoute, 'local_prefix' | 'upstream' | 'account' | 'allow_insecure_http' | 'enabled'>
@@ -845,6 +848,7 @@ export interface ProxyDebugCaptureFiles {
   id: string;
   finished: boolean;
   files: ProxyDebugFile[];
+  response_decoder?: 'eventstream';
   streams?: Partial<
     Record<ProxyDebugFile, { bytes_seen: number; bytes_stored: number; truncated: boolean }>
   >;
@@ -873,7 +877,7 @@ export interface ProxyDebugPreview {
   file: ProxyDebugFile;
   bytes_returned: number;
   content: string;
-  encoding: 'utf8' | 'base64' | 'websocket';
+  encoding: 'utf8' | 'base64' | 'websocket' | 'eventstream';
   offset: number;
   /** The next frame-aligned offset for a decoded preview, omitted at the end. */
   next_offset?: number;

@@ -37,6 +37,13 @@ const fileLabels: Record<ProxyDebugFile, string> = {
 };
 const files = Object.keys(fileLabels) as ProxyDebugFile[];
 
+const encodingLabels = {
+  websocket: 'Decoded WebSocket',
+  eventstream: 'Decoded AWS EventStream',
+  base64: 'Binary · base64',
+  utf8: 'UTF-8',
+};
+
 const decodedHistoryLimit = 100;
 
 function captureStreamNotice(
@@ -106,7 +113,9 @@ export function capturePreview(api: ProxyClient, context: UIContext) {
     const name = file.value as ProxyDebugFile;
     decoded =
       !!item?.files.includes(name) &&
-      (name === 'websocket-client.frames' || name === 'websocket-server.frames');
+      (name === 'websocket-client.frames' ||
+        name === 'websocket-server.frames' ||
+        (name === 'response.body' && item.response_decoder === 'eventstream'));
     raw.hidden = !decoded;
     restart();
   }
@@ -136,8 +145,8 @@ export function capturePreview(api: ProxyClient, context: UIContext) {
         result.id !== id ||
         result.file !== name ||
         (decoded
-          ? result.encoding !== 'websocket'
-          : !result.bytes_returned || result.encoding === 'websocket')
+          ? result.encoding !== (name === 'response.body' ? 'eventstream' : 'websocket')
+          : !result.bytes_returned || (result.encoding !== 'utf8' && result.encoding !== 'base64'))
       ) {
         info.textContent = 'Preview unavailable.';
         return;
@@ -148,7 +157,7 @@ export function capturePreview(api: ProxyClient, context: UIContext) {
           ? 'Showing part of capture'
           : 'Truncated preview';
       info.replaceChildren(
-        `${decoded ? 'Decoded WebSocket' : result.encoding === 'base64' ? 'Binary · base64' : 'UTF-8'} · `,
+        `${encodingLabels[result.encoding]} · `,
         titledValue(
           byteValue(
             result.total_bytes,
@@ -157,7 +166,7 @@ export function capturePreview(api: ProxyClient, context: UIContext) {
         ),
         ` · Offset ${result.offset}${result.truncated ? ` · ${pageLabel}` : ''}`,
         captureStreamNotice(stream),
-        decoded ? ' · Compressed WebSocket payloads are not decoded.' : '',
+        result.encoding === 'websocket' ? ' · Compressed WebSocket payloads are not decoded.' : '',
       );
       preview.textContent = result.content;
       offset = result.offset;

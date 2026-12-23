@@ -838,8 +838,8 @@ Existing routes do not change when presets change. Inference presets include
 API-key services, account integrations for ChatGPT, Grok and Copilot, Bedrock
 signing, Ollama and configurable compatible servers. OpenCode Go
 uses one consolidated route for Chat/Responses, Messages and Gemini; clients
-retain its client/session headers. Bedrock requires the regional runtime matching
-its account.
+retain its client/session headers. [Bedrock](#set-up-amazon-bedrock) uses the
+regional runtime matching its signing account.
 
 Use the route URL without duplicating the vendor version prefix. Client headers:
 
@@ -883,6 +883,47 @@ Mistral routes using `https://api.mistral.ai/v1` also enable token observation
 when `usage` is unset. Completed chat requests can show a USD estimate from
 models.dev when the response reports usage and its model has a matching rate.
 `usage: off` still disables observation, and this does not reprice old records.
+
+### Set up Amazon Bedrock
+
+Use **one provider per signing account and region**, not one per model. In
+`arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123`,
+the part after `bedrock:` is the region: `us-west-2`. The upstream base URL is
+`https://bedrock-runtime.us-west-2.amazonaws.com`. Don't append `/model`, an ARN
+or an operation. The client adds the model path when it makes a request.
+
+1. Open **Providers → Add provider → Bedrock**. Choose a saved AWS account or
+   select **Add AWS keys**. Enter the **AWS region**, **AWS access key ID** and
+   **AWS secret access key**. Select **Store account credentials**. The proxy
+   fills in the upstream URL from the account's region.
+2. Under **Bedrock model mappings**, choose **+ Add model mapping** for each
+   profile. Enter a short name (for example `dev-sonnet46`) and paste the
+   **full ARN** as the model ID. Use profiles in the selected region. Choose
+   the **Default model** and optionally a **Fast model** for smaller tasks.
+3. Choose **Create provider**, then approve a client under **Access**. On its
+   next discovery, term-llm receives the model names and ARNs, **not the AWS
+   keys**. With the provider named `bedrock`, try
+   `term-llm ask -p bedrock:dev-sonnet46 'Hello'`.
+
+For an existing provider, edit **Client config → Bedrock model mappings**, or
+use **Client config → YAML**. Paste the settings directly, without a
+`providers:` wrapper. `model_map` resolves the names; `models` lists them in
+pickers. Neither restricts which models the AWS account can invoke.
+
+```yaml
+region: us-west-2
+model: dev-sonnet46
+fast_model: dev-haiku45
+models: [dev-sonnet46, dev-haiku45]
+model_map:
+  dev-sonnet46: arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123
+  dev-haiku45: arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/def456
+```
+
+Keep AWS credentials out of client config. To rotate them, use **Connection →
+Replace credentials**. For temporary keys choose **Use credential JSON instead**
+and include `access_key_id`, `secret_access_key`, `session_token` and `expires_at`
+(Unix seconds). The proxy does not renew temporary AWS credentials automatically.
 
 ### Edit client settings
 
@@ -1166,9 +1207,11 @@ Under **Providers**, select a provider and choose **Connection → Edit → Adva
 manual credential JSON is still supported for
 `chatgpt`, `grok`, `copilot` and `aws-sigv4`. Use the guided sign-in for new
 ChatGPT, Grok and GitHub Copilot plan routes.
-Select the account when creating its route. Credentials are write-only; metadata
-contains state, mode and expiry. Account-managed headers cannot also have static
-substitutions. Origins and API paths are restricted to that integration. Sign-out
+Select the account when creating its route. Credentials are write-only. Admin
+metadata includes state, mode and expiry, plus the region and runtime URL for
+[standard Bedrock accounts](#set-up-amazon-bedrock). Account-managed headers
+cannot also have static substitutions. Origins and API paths are restricted to
+that integration. Sign-out
 clears credentials and closes streams; requests fail closed until credentials are
 replaced. Claude Code and personal Antigravity use **Access → Add device**
 and **Settings → Delete provider**, not this account editor.
@@ -1412,6 +1455,13 @@ prices** (or `POST /_proxy/api/pricing/refresh`) to fetch the catalog now;
 finished requests are not repriced. `TERM_LLM_OFFLINE` disables both kinds of
 refresh. Price details show the source and retrieval date. Missing rates/counts
 stay unknown; no fuzzy matching, automatic FX or invented invoice charges.
+
+For account-backed **AWS Bedrock** routes on regional `bedrock-runtime` endpoints,
+the proxy looks up the exact model ID returned in the response under
+`amazon-bedrock`. It never prices the client alias or the requested application
+inference profile ARN. An unprefixed model ID uses its own catalog entry: the
+AWS region alone does not identify a global or regional routing profile. If the
+profile's actual rate differs, set an operator rate card for the returned ID.
 
 Anthropic charges more to cache a prompt for one hour than for five minutes.
 When a response reports how its cache writes split between the two, each part is
@@ -2191,11 +2241,15 @@ payload** or **View header summaries**. The button appears when that request has
 stored capture data, even if capture has since been turned off. Expanding the row checks availability;
 it does not fetch payload bytes or turn capture on. Close the row to return to the
 same filtered list. The signed-in **Debug** view also lists captures and shows
-bounded previews, including manifests, HTTP bodies, and WebSocket frames. Frame
-files open in **Decoded** view: client masking is removed, text and JSON are
-readable, and frame headers show their wire offsets. Use **Raw bytes** to see
-the original capture. Binary, compressed, and incomplete data are identified
-rather than guessed at. Decoding is on demand; it does not change the archive.
+bounded previews, including manifests, HTTP bodies, and WebSocket frames.
+
+In either view, select `response.body` for an uncompressed **AWS EventStream**
+to see decoded events. The proxy verifies frame checksums and unwraps Bedrock's
+base64 `bytes` field so you can read the model's JSON, including text deltas and
+usage. WebSocket frame files also open decoded, with client masking removed.
+Both previews show wire offsets. Use **Raw bytes** to see the original capture.
+Binary, compressed, and incomplete data are identified rather than guessed at.
+Decoding is on demand; it does not change the archive.
 Payloads are displayed as text, not HTML, and never saved in browser storage.
 Only this fixed archive and allowlisted capture files can be inspected; this is
 not a general log-file browser. Normal request exports still exclude bodies.

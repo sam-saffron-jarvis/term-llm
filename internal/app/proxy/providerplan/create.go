@@ -2,6 +2,7 @@ package providerplan
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -11,16 +12,17 @@ import (
 )
 
 type Create struct {
-	Family   string       `json:"family,omitempty"`
-	Route    *Route       `json:"route,omitempty"`
-	Revision int64        `json:"revision"`
-	Name     string       `json:"name"`
-	Label    string       `json:"label"`
-	Preset   string       `json:"preset"`
-	Model    string       `json:"model,omitempty"` // Embedding model advertised to clients.
-	Routes   []RouteInput `json:"routes"`
-	Value    string       `json:"value,omitempty"`
-	Secret   string       `json:"secret,omitempty"`
+	Client   json.RawMessage `json:"client,omitempty"` // Validated like the client config editor.
+	Family   string          `json:"family,omitempty"`
+	Route    *Route          `json:"route,omitempty"`
+	Revision int64           `json:"revision"`
+	Name     string          `json:"name"`
+	Label    string          `json:"label"`
+	Preset   string          `json:"preset"`
+	Model    string          `json:"model,omitempty"` // Embedding model advertised to clients.
+	Routes   []RouteInput    `json:"routes"`
+	Value    string          `json:"value,omitempty"`
+	Secret   string          `json:"secret,omitempty"`
 }
 
 type RouteInput struct {
@@ -50,7 +52,7 @@ func (c *Plan) Add(in Create, presets Presets) error {
 		}
 		return c.addPresetProvider(in, preset, presets)
 	}
-	if in.Family != RelayFamily || in.Route == nil || in.Preset != "" || len(in.Routes) != 0 {
+	if in.Family != RelayFamily || in.Route == nil || in.Preset != "" || len(in.Routes) != 0 || len(in.Client) != 0 {
 		return errors.New("A relay provider requires family relay and one route, not a preset")
 	}
 	r := *in.Route
@@ -125,7 +127,18 @@ func (c *Plan) addPresetProvider(in Create, preset Preset, presets Presets) erro
 		c.Providers = make(map[string]Provider)
 	}
 	p := Provider{Label: cmp.Or(strings.TrimSpace(in.Label), preset.Label)}
-	if preset.NamedEmbedding {
+	if len(in.Client) != 0 {
+		if preset.Family != "inference" {
+			return errors.New("Only inference presets accept client configuration")
+		}
+		cfg, err := proxyprofile.ParseClientProviderJSON(in.Client)
+		if err != nil {
+			return err
+		}
+		if !cfg.IsZero() {
+			p.Client = &cfg
+		}
+	} else if preset.NamedEmbedding {
 		p.Client = &proxyprofile.ClientProviderConfig{Model: strings.TrimSpace(in.Model)}
 	}
 	c.Providers[in.Name] = p

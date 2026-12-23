@@ -3,6 +3,7 @@ package costs
 import (
 	"math"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,7 @@ func newCatalogMoney(catalog *modelsdev.Client, route providerplan.Route) catalo
 	}
 	return func(in pricing.MoneyInput, observed *usagetap.ObservedUsage) (pricing.Money, bool) {
 		provider := catalogProvider(route, catalog)
-		if provider == "" || in.Model == "" {
+		if provider == "" || in.Model == "" || (provider == "amazon-bedrock" && (observed == nil || observed.Protocol != usagetap.Bedrock)) {
 			return pricing.Money{}, false
 		}
 		model, fetched, found, comparison := lookupCatalogModel(catalog, route, provider, in.Model)
@@ -107,6 +108,10 @@ func catalogUsageMatchesWithWrites(in pricing.MoneyInput, observed *usagetap.Obs
 	}
 }
 
+// Bedrock has no fixed profile or catalog API root: each AWS signing account
+// uses its own regional runtime. The region is not a model or tariff prefix.
+var bedrockRuntimeRoot = regexp.MustCompile(`^https://bedrock-runtime\.[a-z]{2}(-[a-z]+)+-[0-9]+\.amazonaws\.com$`)
+
 // Reuse the canonical native-client routing table rather than maintaining a
 // second endpoint registry. Catalog API metadata also supports other providers.
 // Route names, arbitrary model prefixes and lookalike hosts establish nothing.
@@ -123,6 +128,9 @@ func catalogProvider(route providerplan.Route, catalog *modelsdev.Client) string
 	endpoint := priceEndpoint(route.Upstream)
 	if endpoint == "" {
 		return ""
+	}
+	if route.Account != "" && bedrockRuntimeRoot.MatchString(endpoint) {
+		return "amazon-bedrock"
 	}
 	for _, profile := range catalogProfiles()[endpoint] {
 		if !profile.requiresAccount || route.Account != "" {

@@ -295,6 +295,45 @@ afterEach(() => {
 });
 
 describe('clientConfigForm', () => {
+  it('shows model_map on Bedrock routes without overwriting picker metadata', () => {
+    const { state, group } = makeStateAndGroup();
+    group.routes[0].profile = 'bedrock';
+    const { context } = makeContext();
+    const arn = 'arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/example';
+    const config: ProxyProviderClientConfig = {
+      model: 'dev-sonnet',
+      models: [{ id: 'dev-sonnet', context_window: 200000 }],
+      model_map: { 'dev-sonnet': arn },
+    };
+    const handle = clientConfigForm({
+      config,
+      schema: makeSchema(),
+      state,
+      group,
+      context,
+      changed: vi.fn(),
+    });
+    document.body.append(handle.element);
+    const view = within(handle.element);
+    expect(view.getByLabelText('Model ID or ARN 1')).toHaveValue(arn);
+    expect(handle.element.querySelector('.cc-advanced')).not.toHaveTextContent('model_map');
+    fireEvent.click(view.getByRole('button', { name: '+ Add model mapping' }));
+    fireEvent.input(view.getByLabelText('Model name 2'), { target: { value: 'dev-sonnet' } });
+    fireEvent.input(view.getByLabelText('Model ID or ARN 2'), {
+      target: { value: 'us.anthropic.claude-haiku-4-5-20251001-v1:0' },
+    });
+    expect(handle.validate()).toBe(false);
+    expect(view.getByLabelText('Model name 2')).toHaveFocus();
+    fireEvent.input(view.getByLabelText('Model name 2'), { target: { value: 'dev-haiku' } });
+    expect(handle.validate()).toBe(true);
+    expect(config.model_map).toEqual({
+      'dev-sonnet': arn,
+      'dev-haiku': 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+    });
+    expect(config.models).toEqual([{ id: 'dev-sonnet', context_window: 200000 }]);
+    expect(config.model).toBe('dev-sonnet');
+  });
+
   it('renders CDCK/MoM acceptance fixture accurately without mutating config on load', () => {
     const config = makeFixture();
     const snapshot = JSON.stringify(config);

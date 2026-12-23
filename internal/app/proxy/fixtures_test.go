@@ -63,15 +63,19 @@ func observerFrame(op byte, fin bool, data []byte) []byte {
 }
 
 func usageBedrockChunk(data string) []byte {
+	payload, _ := json.Marshal(map[string]string{"bytes": base64.StdEncoding.EncodeToString([]byte(data))})
+	return bedrockEventFrame("chunk", payload)
+}
+
+func bedrockEventFrame(event string, payload []byte) []byte {
 	var headers []byte
-	for _, h := range [][2]string{{":message-type", "event"}, {":event-type", "chunk"}} {
+	for _, h := range [][2]string{{":message-type", "event"}, {":event-type", event}} {
 		headers = append(headers, byte(len(h[0])))
 		headers = append(headers, h[0]...)
 		headers = append(headers, 7)
 		headers = binary.BigEndian.AppendUint16(headers, uint16(len(h[1])))
 		headers = append(headers, h[1]...)
 	}
-	payload, _ := json.Marshal(map[string]string{"bytes": base64.StdEncoding.EncodeToString([]byte(data))})
 	frame := binary.BigEndian.AppendUint32(nil, uint32(16+len(headers)+len(payload)))
 	frame = binary.BigEndian.AppendUint32(frame, uint32(len(headers)))
 	frame = binary.BigEndian.AppendUint32(frame, crc32.ChecksumIEEE(frame))

@@ -2,15 +2,13 @@
 package debugws
 
 import (
-	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/app/proxy/debugtext"
 )
 
 const (
@@ -45,7 +43,7 @@ func Preview(r io.ReaderAt, offset, total, limit int64, masked bool) (content st
 	for n := 0; n < debugWSFrameLimit && offset < total && out.Len() < budget; n++ {
 		f, issue := readDebugWSFrame(r, offset, total, masked)
 		if issue != "" {
-			return finishDebugWSPreview(out.String(), fmt.Sprintf("@%d %s\n", offset, issue), budget), total
+			return debugtext.Finish(out.String(), fmt.Sprintf("@%d %s\n", offset, issue), budget), total
 		}
 		hadFragment := p.fragmented
 		if !hadFragment && f.opcode == 1 && !f.compressed && f.size <= debugWSMessageLimit && f.size > int64(p.textLeft) {
@@ -53,14 +51,14 @@ func Preview(r io.ReaderAt, offset, total, limit int64, masked bool) (content st
 		}
 		detail, issue := p.previewFrame(r, f)
 		if issue != "" {
-			return finishDebugWSPreview(out.String(), fmt.Sprintf("@%d %s\n", offset, issue), budget), total
+			return debugtext.Finish(out.String(), fmt.Sprintf("@%d %s\n", offset, issue), budget), total
 		}
 		line := f.label(detail)
 		if len(line) > budget-out.Len() {
 			if out.Len() > 0 && !hadFragment {
 				return out.String(), offset // Give this frame a fresh output budget.
 			}
-			return finishDebugWSPreview(out.String()+line, "[preview output truncated]\n", budget), f.end
+			return debugtext.Finish(out.String()+line, "[preview output truncated]\n", budget), f.end
 		}
 		out.WriteString(line)
 		offset = f.end
@@ -70,31 +68,9 @@ func Preview(r io.ReaderAt, offset, total, limit int64, masked bool) (content st
 		if offset == total {
 			note = "truncated fragmented message: capture ended before final continuation"
 		}
-		return finishDebugWSPreview(out.String(), fmt.Sprintf("@%d %s\n", offset, note), budget), offset
+		return debugtext.Finish(out.String(), fmt.Sprintf("@%d %s\n", offset, note), budget), offset
 	}
 	return out.String(), offset
-}
-
-// Keep terminal diagnostics visible even if the transcript has already filled
-// the page. Tiny limits may only allow a prefix of the diagnostic itself.
-func finishDebugWSPreview(content, note string, limit int) string {
-	if len(content)+len(note) <= limit {
-		return content + note
-	}
-	if len(note) >= limit {
-		return clipDebugWSUTF8(note, limit)
-	}
-	return clipDebugWSUTF8(content, limit-len(note)-1) + "\n" + note
-}
-
-func clipDebugWSUTF8(s string, n int) string {
-	if n >= len(s) {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 type debugWSFrame struct {
@@ -289,7 +265,7 @@ func (p *debugWSPage) previewText(r io.ReaderAt, f debugWSFrame) (detail, issue 
 	if !utf8.Valid(p.text) {
 		return "", "malformed WebSocket message: text payload is not UTF-8"
 	}
-	text := formatDebugWSText(p.text)
+	text := debugtext.Format(p.text)
 	if f.opcode == 0 {
 		text = fmt.Sprintf("reassembled text from @%d:\n%s", p.messageStart, text)
 	}
@@ -321,7 +297,7 @@ func previewDebugWSControl(r io.ReaderAt, f debugWSFrame) (detail, issue string)
 	if len(reason) == 0 {
 		return fmt.Sprintf("status %d", code), ""
 	}
-	return fmt.Sprintf("status %d: %s", code, readableDebugWSText(reason)), ""
+	return fmt.Sprintf("status %d: %s", code, debugtext.Readable(reason)), ""
 }
 
 func validDebugWSCloseCode(code uint16) bool {
@@ -331,64 +307,4 @@ func validDebugWSCloseCode(code uint16) bool {
 	default:
 		return (code >= 1000 && code <= 1014) || (code >= 3000 && code <= 4999)
 	}
-}
-
-func formatDebugWSText(data []byte) string {
-	// Bound the input and nesting before json.Indent: indentation can amplify
-	// otherwise small, deeply nested JSON. Larger inputs remain readable text.
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) > 0 && len(trimmed) <= 8<<10 && (trimmed[0] == '{' || trimmed[0] == '[') && shallowDebugWSJSON(trimmed) {
-		var pretty bytes.Buffer
-		if json.Indent(&pretty, trimmed, "", "  ") == nil {
-			return readableDebugWSText(pretty.Bytes())
-		}
-	}
-	return readableDebugWSText(data)
-}
-
-func shallowDebugWSJSON(data []byte) bool {
-	var quoted, escaped bool
-	depth := 0
-	for _, b := range data {
-		if quoted {
-			if escaped {
-				escaped = false
-			} else if b == '\\' {
-				escaped = true
-			} else if b == '"' {
-				quoted = false
-			}
-			continue
-		}
-		switch b {
-		case '"':
-			quoted = true
-		case '{', '[':
-			depth++
-			if depth > 16 {
-				return false
-			}
-		case '}', ']':
-			depth--
-			if depth < 0 {
-				return false
-			}
-		}
-	}
-	return depth == 0 && !quoted
-}
-
-// Keep line breaks and tabs, but show nonprinting characters (including
-// terminal escapes and directional controls) literally instead of emitting them.
-func readableDebugWSText(data []byte) string {
-	var text strings.Builder
-	for _, r := range string(data) {
-		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
-			text.WriteRune(r)
-		} else {
-			quoted := strconv.QuoteRune(r)
-			text.WriteString(quoted[1 : len(quoted)-1])
-		}
-	}
-	return text.String()
 }

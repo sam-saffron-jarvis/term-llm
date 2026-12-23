@@ -1,14 +1,17 @@
 import { nativeProvider } from './native';
+import { slugPattern } from './provider-name';
 import type {
   ProxyAccount,
   ProxyAccountInput,
   ProxyClient,
+  ProxyRoute,
   ProxyState,
 } from '../src/api/proxy-client';
 import {
   actions,
   button,
   card,
+  check,
   clearPassword,
   dateTime,
   el,
@@ -29,6 +32,10 @@ export function parseAccountCredentials(raw: string): ProxyAccountInput['credent
   } catch {
     throw new Error('Paste a valid credential JSON object.');
   }
+  return validateCredentials(value);
+}
+
+function validateCredentials(value: unknown): ProxyAccountInput['credentials'] {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Paste a credential JSON object.');
   const strings = [
@@ -68,7 +75,8 @@ export function parseAccountCredentials(raw: string): ProxyAccountInput['credent
 }
 
 export function accountStateLabel(account: ProxyAccount): string {
-  return account.state.replaceAll('_', ' ');
+  const state = account.state.replaceAll('_', ' ');
+  return account.kind === 'aws-sigv4' && account.region ? `${account.region} · ${state}` : state;
 }
 
 export const accountKinds: [ProxyAccount['kind'], string][] = [
@@ -97,66 +105,113 @@ export interface AccountFormOptions {
   cancel: () => void;
 }
 
-// Write-only credential paste for one trusted account. The paste is cleared
-// before fresh passkey authentication and is never echoed back.
+function credentialInput(maxLength: number) {
+  const control = input('', 'password');
+  control.required = true;
+  control.maxLength = maxLength;
+  return control;
+}
+
+function focusCredentials(editor: HTMLElement) {
+  const region = editor.querySelector<HTMLInputElement>('.account-region');
+  if (region && !region.value) region.focus();
+  else editor.querySelector<HTMLInputElement>('input[type=password]')?.focus();
+}
+
+// Write-only credentials are cleared before authentication and never echoed back.
 export function accountForm(deps: AccountDeps, options: AccountFormOptions): HTMLElement {
   const { api, context } = deps;
   const { account } = options;
   const name = input(account?.name ?? options.name);
   name.required = true;
   name.readOnly = !!account || !!options.fixedName;
-  name.pattern = '[A-Za-z0-9][A-Za-z0-9_-]{0,63}';
+  name.pattern = slugPattern;
   const kind = select(accountKinds, account?.kind ?? options.kind ?? 'chatgpt');
   kind.disabled = !!account || !!options.kind;
-  const region = input();
-  const regionField = field('AWS region', region, 'For AWS signing only, for example us-east-1.');
-  const credentials = input('', 'password');
-  credentials.required = true;
-  credentials.maxLength = 65536;
-  credentials.spellcheck = false;
-  credentials.setAttribute('autocapitalize', 'off');
-  credentials.setAttribute('autocomplete', 'off');
-  credentials.className = 'account-credential-paste';
+  const region = input(account?.region);
+  region.className = 'account-region';
+  region.required = !account;
+  region.placeholder = 'us-west-2';
+  region.spellcheck = false;
+  region.autocapitalize = 'off';
+  region.pattern = '[a-z0-9\\-]{5,40}';
+  region.title = 'Enter the AWS region only, e.g. us-west-2.';
+  const regionField = field(
+    'AWS region',
+    region,
+    'Use the region after bedrock: in your ARN, e.g. us-west-2 in arn:aws:bedrock:us-west-2:…:application-inference-profile/…',
+  );
+  const access = credentialInput(16384);
+  const secret = credentialInput(16384);
+  const accessField = field('AWS access key ID', access);
+  const secretField = field('AWS secret access key', secret);
+  const [jsonOption, json] = check('Use credential JSON instead', false);
+  const credentials = credentialInput(65536);
+  const paste = field(
+    'Paste credential JSON (write-only)',
+    credentials,
+    'Credential fields only. Never returned or saved in browser storage.',
+  );
   const requirements = el('p');
-  function updateKind() {
-    const aws = kind.value === 'aws-sigv4';
-    regionField.hidden = !aws;
-    region.required = aws && !account;
+  const fields = el('div');
+  function clearCredentials() {
+    [access, secret, credentials].forEach(clearPassword);
+  }
+  function enteringKeys() {
+    return kind.value === 'aws-sigv4' && !json.checked;
+  }
+  function updateFields() {
+    clearCredentials();
+    if (enteringKeys()) {
+      fields.replaceChildren(accessField, secretField);
+      return;
+    }
     requirements.textContent =
       kind.value === 'copilot'
         ? 'JSON fields: github_token.'
-        : aws
-          ? 'JSON fields: access_key_id, secret_access_key, optional session_token.'
+        : kind.value === 'aws-sigv4'
+          ? 'JSON fields: access_key_id, secret_access_key. For temporary keys, session_token requires expires_at (Unix seconds).'
           : 'JSON fields: access_token, refresh_token, expires_at (Unix seconds, not milliseconds), account_id.';
+    fields.replaceChildren(requirements, paste);
+  }
+  const awsOptions = el('div');
+  const storage = el('p');
+  function updateKind() {
+    json.checked = false;
+    storage.textContent =
+      kind.value === 'aws-sigv4'
+        ? 'Keys stay on this proxy. Replace temporary credentials when they expire.'
+        : 'Stored and refreshed only on this proxy.';
+    awsOptions.replaceChildren(...(kind.value === 'aws-sigv4' ? [regionField, jsonOption] : []));
+    updateFields();
   }
   kind.addEventListener('change', updateKind);
+  json.addEventListener('change', updateFields);
   updateKind();
   const form = el(
     'form',
     field('Account name', name),
     field('Account kind', kind),
-    regionField,
-    requirements,
-    field(
-      'Paste credential JSON (write-only)',
-      credentials,
-      'Credential fields only. Never returned or saved in browser storage.',
-    ),
-    el('p', 'Stored and refreshed only on this proxy.'),
+    awsOptions,
+    fields,
+    storage,
   );
   submit(
     form,
     context,
     async () => {
-      const raw = credentials.value;
-      clearPassword(credentials);
-      const parsed = parseAccountCredentials(raw);
+      const raw = enteringKeys()
+        ? { access_key_id: access.value.trim(), secret_access_key: secret.value.trim() }
+        : credentials.value;
+      clearCredentials();
+      const parsed =
+        typeof raw === 'string' ? parseAccountCredentials(raw) : validateCredentials(raw);
       const payload: ProxyAccountInput = {
         name: name.value.trim(),
         kind: kind.value as ProxyAccount['kind'],
         credentials: parsed,
         ...(account ? { replace: true } : {}),
-        ...(region.value ? { region: region.value.trim() } : {}),
+        ...(kind.value === 'aws-sigv4' && region.value ? { region: region.value.trim() } : {}),
       };
       if (
         account &&
@@ -175,7 +230,7 @@ export function accountForm(deps: AccountDeps, options: AccountFormOptions): HTM
   );
   form.append(
     button('Cancel account edit', () => {
-      clearPassword(credentials);
+      clearCredentials();
       options.cancel();
     }),
   );
@@ -225,6 +280,7 @@ export function accountControls(
     await context.refresh(focusKey);
   };
   const replace = button('Replace credentials', () => {
+    if (editor.childElementCount) return focusCredentials(editor);
     editor.replaceChildren(
       accountForm(deps, {
         account: current,
@@ -235,7 +291,7 @@ export function accountControls(
         },
       }),
     );
-    editor.querySelector<HTMLInputElement>('input[type=password]')?.focus();
+    focusCredentials(editor);
   });
   const signOut = button('Sign out account', () => {
     if (
@@ -287,7 +343,7 @@ export function connectAccount(
   const editor = el('div');
   const connect = button(`Connect account ${name}`, () => {
     if (editor.childElementCount) {
-      editor.querySelector<HTMLInputElement>('input[type=password]')?.focus();
+      focusCredentials(editor);
       return;
     }
     editor.replaceChildren(
@@ -305,10 +361,58 @@ export function connectAccount(
         },
       }),
     );
-    editor.querySelector<HTMLInputElement>('input[type=password]')?.focus();
+    focusCredentials(editor);
   });
   container.append(el('p', `Account ${name} is not connected.`), actions(connect), editor);
   return container;
+}
+
+// Both setup and route editing can link a saved account or import one in place.
+export function accountPicker(
+  deps: AccountDeps,
+  host: HTMLElement,
+  kind: ProxyAccount['kind'] | undefined,
+  upstream: HTMLInputElement,
+  options: { route?: ProxyRoute; inherited?: string; signInOnly?: boolean } = {},
+) {
+  const { route, inherited } = options;
+  const account = select([['', 'Choose account']]);
+  const add = (a: ProxyAccount) =>
+    account.add(new Option(`${a.name} · ${accountStateLabel(a)}`, a.name));
+  for (const a of deps.state.accounts ?? []) if (a.kind === kind) add(a);
+  if (route?.account && !kind)
+    account.add(new Option(`${route.account} · unavailable`, route.account));
+  account.value = route?.account ?? inherited ?? '';
+  account.required = true;
+  account.disabled = !!inherited;
+  const selected = () =>
+    deps.state.accounts?.find((a) => a.name === account.value && a.kind === kind);
+  const aws = kind === 'aws-sigv4';
+  if (aws) {
+    upstream.placeholder = 'https://bedrock-runtime.us-west-2.amazonaws.com';
+    function update() {
+      const runtime = selected()?.bedrock_runtime_url;
+      // Preserve existing routes and allow manual entry for operator overrides.
+      upstream.value = route && account.value === route.account ? route.upstream : (runtime ?? '');
+      upstream.readOnly = !account.value || (!!runtime && upstream.value === runtime);
+    }
+    account.addEventListener('change', update);
+    update();
+  }
+  if (kind && account.options.length === 1)
+    account.options[0].text = aws ? 'Add AWS keys below' : `Connect a ${kind} account to continue`;
+  const accountField = field('Trusted account', account);
+  if (kind && !options.signInOnly && !nativeProvider(kind) && !account.disabled)
+    accountField.append(
+      button(aws ? 'Add AWS keys' : 'Import account credentials', () =>
+        accountDialog(deps, host, kind, (stored) => {
+          add(stored);
+          account.value = stored.name;
+          account.dispatchEvent(new Event('change', { bubbles: true }));
+        }),
+      ),
+    );
+  return { account, accountField, selected };
 }
 
 // Opens the credential form in a modal so an unsaved route draft survives.
@@ -335,10 +439,13 @@ export function accountDialog(
       cancel: () => dialog.close(),
     }),
   );
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', () => {
+    dialog.querySelectorAll<HTMLInputElement>('.password-control input').forEach(clearPassword);
+    dialog.remove();
+  });
   host.append(dialog);
   dialog.showModal();
-  dialog.querySelector<HTMLInputElement>('input[type=password]')?.focus();
+  focusCredentials(dialog);
 }
 
 // Accounts no route references. Native sign-ins are managed with their routes.

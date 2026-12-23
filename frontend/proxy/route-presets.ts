@@ -27,6 +27,8 @@ export const embeddingModelHint =
 
 /** A blank profile has no default endpoint, so the operator must supply the root. */
 export function presetUpstreamHint(preset: ProxyPreset): string {
+  if (preset.account_kind === 'aws-sigv4')
+    return 'The AWS account’s region fills in this URL. Do not append a path or ARN.';
   if (preset.named_embedding)
     return 'Include the version prefix, such as https://tei.example.com/v1, but not /embeddings. srv:// URLs work too.';
   if (preset.family !== 'classification' || preset.upstream) return '';
@@ -50,7 +52,7 @@ const hints: Record<string, string> = {
   chatgpt: 'Includes dictation, embeddings and live',
   gemini: 'Includes Live',
   'opencode-go': 'Chat, Messages and Gemini',
-  bedrock: 'AWS account',
+  bedrock: 'AWS keys and model ARNs',
   elevenlabs: 'Speech and music',
   flux: 'Images',
   mistral: 'Transcription',

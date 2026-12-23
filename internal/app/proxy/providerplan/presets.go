@@ -62,7 +62,7 @@ var Notes = map[string]string{
 	"copilot":           "Only the responses, chat completions and models endpoints are forwarded.",
 	"claude-bin":        "Use Set up Claude, then sign in normally with term-llm proxy run claude.",
 	"agy-bin":           "Personal subscriptions only. Use Antigravity setup, then sign in with term-llm proxy run agy -- acp --login on Linux. The device receives a scoped proxy token, not Google credentials.",
-	"bedrock":           "Enter https://bedrock-runtime.<region>.amazonaws.com for the region stored with the account. The proxy signs each request; only model invoke and converse calls are forwarded.",
+	"bedrock":           "The proxy signs model invoke and converse requests with your AWS keys. Clients use their proxy token, not your keys.",
 	"opencode-go":       "One key, one grant, three protocols: Chat Completions and Responses at /, Messages at /messages/, and Gemini at /gemini/. The client still sends its own x-opencode-client and x-opencode-session headers.",
 	"elevenlabs":        "The client appends /v1 speech or music paths. Put the client token in its API key field.",
 	"ollama":            "Localhost is the proxy machine. Acknowledge HTTP below. No upstream key is substituted; clients still authenticate to the proxy with their client token.",
@@ -111,7 +111,7 @@ func NewPresets(profiles []proxyprofile.Profile, accountKind, native func(string
 		} else if p.ClassifyProvider != "" {
 			preset.Usage = "off"
 		}
-		if p.Account != "" && !native(p.Account) {
+		if p.Account != "" && p.Account != "aws-sigv4" && !native(p.Account) {
 			preset.Note = joinNote("Uses a trusted "+p.Account+" account held by the proxy; choose it below. No API key is stored on the route.", preset.Note)
 		}
 		if p.WebSocket {

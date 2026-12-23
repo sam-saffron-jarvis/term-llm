@@ -225,6 +225,57 @@ it('offers header summaries when a capture has no raw payload', async () => {
   expect(preview).toHaveBeenCalledExactlyOnceWith(id, file, 0, 65536);
 });
 
+it('decodes only the hinted response, follows wire cursors and restarts raw at zero', async () => {
+  const { open, lookup, preview } = setup();
+  const file = 'response.body';
+  lookup.mockResolvedValueOnce({
+    ...metadata,
+    files: ['request.body', file],
+    response_decoder: 'eventstream',
+  });
+  const page = {
+    id,
+    file,
+    offset: 0,
+    total_bytes: 90000,
+    bytes_returned: 20,
+    encoding: 'eventstream',
+    truncated: true,
+    content: '<b>Bedrock</b>',
+  } as const;
+  preview
+    .mockResolvedValueOnce({ ...page, file: 'request.body', encoding: 'utf8', content: 'prompt' })
+    .mockResolvedValueOnce({ ...page, next_offset: 71321 })
+    .mockResolvedValueOnce({ ...page, offset: 71321, content: 'second' })
+    .mockResolvedValueOnce({ ...page, encoding: 'base64', content: 'AP8=' })
+    .mockResolvedValueOnce({ ...page, encoding: 'websocket' });
+  const section = open();
+  const reveal = await waitFor(() => getByRole(section, 'button', revealName));
+  expect(preview).not.toHaveBeenCalled();
+  fireEvent.click(reveal);
+  await waitFor(() => expect(section).toHaveTextContent('prompt'));
+  expect(preview).toHaveBeenCalledExactlyOnceWith(id, 'request.body', 0, 65536);
+  expect(queryByRole(section, 'button', { name: 'Raw bytes' })).toBeNull();
+  fireEvent.change(getByRole(section, 'combobox'), { target: { value: file } });
+  await waitFor(() => expect(section).toHaveTextContent('Decoded AWS EventStream'));
+  expect(preview).toHaveBeenLastCalledWith(id, file, 0, 65536, 'decoded');
+  expect(section).not.toHaveTextContent('Compressed WebSocket');
+  expect(section.querySelector('pre')?.textContent).toBe(page.content);
+  expect(section.querySelector('b')).toBeNull();
+  const next = getByRole(section, 'button', { name: 'Next' });
+  fireEvent.click(next);
+  await waitFor(() => expect(section).toHaveTextContent('second'));
+  expect(preview).toHaveBeenLastCalledWith(id, file, 71321, 65536, 'decoded');
+  expect(next).toBeDisabled();
+  const raw = getByRole(section, 'button', { name: 'Raw bytes' });
+  fireEvent.click(raw);
+  await waitFor(() => expect(section).toHaveTextContent('AP8='));
+  expect(preview).toHaveBeenLastCalledWith(id, file, 0, 65536);
+  fireEvent.click(raw);
+  await waitFor(() => expect(section).toHaveTextContent('Preview unavailable.'));
+  expect(section.querySelector('pre')?.textContent).toBe('');
+});
+
 it('reveals a WebSocket capture decoded, with raw bytes available on demand', async () => {
   const { open, lookup, preview } = setup();
   const file = 'websocket-server.frames';

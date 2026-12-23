@@ -79,6 +79,12 @@
   margin-bottom: 0.3125rem;
 }
 
+@media (width > 610px) {
+  .cc-bedrock .cc-header-line {
+    grid-template-columns: 1fr 3fr 1.625rem;
+  }
+}
+
 .cc-header-line input,
 .cc-inline input,
 .cc-pair input,

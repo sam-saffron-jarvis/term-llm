@@ -497,6 +497,146 @@ it.each(planCases)(
   },
 );
 
+const bedrock: ProxyPreset = {
+  family: 'inference',
+  id: 'bedrock',
+  label: 'Bedrock',
+  upstream: '',
+  auth: { header: 'Authorization', prefix: 'Bearer ' },
+  account_kind: 'aws-sigv4',
+};
+const aws: ProxyAccount = {
+  name: 'work',
+  kind: 'aws-sigv4',
+  state: 'ready',
+  region: 'us-west-2',
+  bedrock_runtime_url: 'https://bedrock-runtime.us-west-2.amazonaws.com',
+  generation: 1,
+  updated: 1,
+};
+
+it('fills the Bedrock runtime from the saved signing account, including when switching regions', () => {
+  const china = {
+    ...aws,
+    name: 'china',
+    region: 'cn-north-1',
+    bedrock_runtime_url: 'https://bedrock-runtime.cn-north-1.amazonaws.com.cn',
+  };
+  const { root } = setup({ presets: [bedrock], accounts: [aws, china] });
+  choose(root, 'Bedrock');
+  const upstream = getByLabelText(root, 'Upstream base URL');
+  const account = getByLabelText(root, 'Trusted account');
+  expect(account).toHaveTextContent('us-west-2');
+  expect(queryByLabelText(root, 'Allow insecure HTTP upstream')).toBeNull();
+  fireEvent.change(account, { target: { value: aws.name } });
+  expect(upstream).toHaveValue(aws.bedrock_runtime_url);
+  expect(upstream).toHaveAttribute('readonly');
+  fireEvent.change(account, { target: { value: china.name } });
+  expect(upstream).toHaveValue(china.bedrock_runtime_url);
+  fireEvent.change(account, { target: { value: '' } });
+  expect(upstream).toHaveValue('');
+});
+
+it('keeps the saved Bedrock URL on edit and updates it when linking another account', async () => {
+  const eu = {
+    ...aws,
+    name: 'eu',
+    region: 'eu-west-1',
+    bedrock_runtime_url: 'https://bedrock-runtime.eu-west-1.amazonaws.com',
+  };
+  const route: ProxyAdminRoute = {
+    name: 'dev',
+    provider: 'dev',
+    profile: 'bedrock',
+    local_prefix: '/dev/',
+    upstream: aws.bedrock_runtime_url + '/',
+    account: aws.name,
+    caller_auth: bedrock.auth,
+    enabled: true,
+    allow_insecure_http: false,
+    serves: [],
+    set_headers: {},
+  };
+  const { root, save } = setup({ routes: [route], accounts: [aws, eu], presets: [bedrock] });
+  openProvider(root, route.name);
+  fireEvent.click(getByRole(root, 'button', { name: 'Change linked account' }));
+  const upstream = getByLabelText(root, 'Upstream base URL');
+  expect(upstream).toHaveValue(route.upstream);
+  fireEvent.change(getByLabelText(root, 'Trusted account'), { target: { value: eu.name } });
+  expect(upstream).toHaveValue(eu.bedrock_runtime_url);
+  fireEvent.click(getByRole(root, 'button', { name: 'Save route' }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1][0]).toMatchObject({
+    account: eu.name,
+    upstream: eu.bedrock_runtime_url,
+  });
+});
+
+it('creates one Bedrock provider with multiple named profile ARNs and picker defaults', async () => {
+  const { root, create, announce } = setup({ presets: [bedrock], accounts: [aws] });
+  choose(root, 'Bedrock');
+  fireEvent.change(getByLabelText(root, 'Trusted account'), { target: { value: aws.name } });
+  const add = getByRole(root, 'button', { name: '+ Add model mapping' });
+  const submit = getByRole(root, 'button', { name: 'Create provider' });
+  const arn = 'arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/';
+  const fill = (label: string, value: string) =>
+    fireEvent.input(getByLabelText(root, label), { target: { value } });
+  fireEvent.click(add);
+  fill('Model name 1', 'dev-haiku');
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(announce).toHaveBeenCalledWith(expect.stringContaining('model ID or ARN')),
+  );
+  fill('Model ID or ARN 1', `  ${arn}abc123  `);
+  fireEvent.click(add);
+  fill('Model name 2', 'dev-sonnet46');
+  fill('Model ID or ARN 2', arn.replace('us-west-2', 'eu-west-1') + 'def456');
+  fireEvent.click(submit);
+  await waitFor(() => expect(announce).toHaveBeenCalledWith(expect.stringContaining('us-west-2')));
+  expect(create).not.toHaveBeenCalled();
+  fill('Model ID or ARN 2', arn + 'def456');
+  fireEvent.change(getByLabelText(root, 'Default model'), { target: { value: 'dev-sonnet46' } });
+  fireEvent.change(getByLabelText(root, 'Fast model'), { target: { value: 'dev-haiku' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0][1]).toMatchObject({
+    preset: 'bedrock',
+    client: {
+      region: 'us-west-2',
+      model: 'dev-sonnet46',
+      fast_model: 'dev-haiku',
+      models: ['dev-haiku', 'dev-sonnet46'],
+      model_map: { 'dev-haiku': arn + 'abc123', 'dev-sonnet46': arn + 'def456' },
+    },
+  });
+});
+
+it('links a newly stored AWS key pair without sending the keys to provider creation', async () => {
+  const { root, create } = setup({ presets: [bedrock], accounts: [] });
+  choose(root, 'Bedrock');
+  const save = vi.spyOn(ProxyClient.prototype, 'saveAccount').mockResolvedValue({ account: aws });
+  fireEvent.click(getByRole(root, 'button', { name: 'Add AWS keys' }));
+  const dialog = root.querySelector('dialog')!;
+  for (const [label, value] of [
+    ['Account name', aws.name],
+    ['AWS region', 'us-west-2'],
+    ['AWS access key ID', 'synthetic-id'],
+    ['AWS secret access key', 'synthetic-secret'],
+  ])
+    fireEvent.input(getByLabelText(dialog, label), { target: { value } });
+  fireEvent.click(getByRole(dialog, 'button', { name: 'Store account credentials' }));
+  await waitFor(() => expect(getByLabelText(root, 'Trusted account')).toHaveValue(aws.name));
+  expect(save).toHaveBeenCalledOnce();
+  expect(getByLabelText(root, 'Upstream base URL')).toHaveValue(aws.bedrock_runtime_url);
+  fireEvent.click(getByRole(root, 'button', { name: 'Create provider' }));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0][1]).toMatchObject({
+    preset: 'bedrock',
+    routes: [{ account: 'work', upstream: aws.bedrock_runtime_url }],
+  });
+  expect(JSON.stringify(create.mock.calls)).not.toContain('synthetic-');
+});
+
 it.each(['copilot', 'chatgpt'] as const)(
   'imports the first %s account without losing the provider draft',
   async (kind) => {

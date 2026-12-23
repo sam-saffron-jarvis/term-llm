@@ -289,13 +289,8 @@ func accountOriginAllowed(a accountRecord, origin string) bool {
 	case "claude-bin":
 		hosts = []string{"https://" + claudeAPIHost + ":443"}
 	case "aws-sigv4":
-		if !validAWSRegion(a.operator.Region) {
-			return false
-		}
-		hosts = []string{"https://bedrock-runtime." + a.operator.Region + ".amazonaws.com:443"}
-		if strings.HasPrefix(a.operator.Region, "cn-") {
-			hosts = []string{"https://bedrock-runtime." + a.operator.Region + ".amazonaws.com.cn:443"}
-		}
+		runtime := bedrockRuntimeURL(a.operator.Region)
+		return runtime != "" && origin == runtime+":443"
 	}
 	for _, h := range hosts {
 		if origin == h {
@@ -304,6 +299,19 @@ func accountOriginAllowed(a accountRecord, origin string) bool {
 	}
 	return false
 }
+
+// Use the same regional endpoint for setup and the signing origin check.
+func bedrockRuntimeURL(region string) string {
+	if !validAWSRegion(region) {
+		return ""
+	}
+	base := "https://bedrock-runtime." + region + ".amazonaws.com"
+	if strings.HasPrefix(region, "cn-") {
+		base += ".cn"
+	}
+	return base
+}
+
 func validAWSRegion(region string) bool {
 	if len(region) > 40 || len(region) < 5 {
 		return false

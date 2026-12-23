@@ -4,6 +4,7 @@ import { ProxyClient, type ProxyAccount, type ProxyState } from '../src/api/prox
 import type { UIContext } from './dom';
 import {
   accountControls,
+  accountDialog,
   accountForm,
   accountStateLabel,
   parseAccountCredentials,
@@ -209,4 +210,120 @@ it('offers only proxy-held account kinds and can fix the kind for a route', () =
 
 it.each(['ready', 'needs_login', 'refreshing'])('keeps non-Claude provider status %s', (state) => {
   expect(accountStateLabel({ ...account, state })).toBe(state.replaceAll('_', ' '));
+});
+
+const aws: ProxyAccount = {
+  ...account,
+  name: 'aws-sigv4',
+  kind: 'aws-sigv4',
+  region: 'us-west-2',
+  state: 'ready',
+};
+
+function enterKeys(view: HTMLElement) {
+  const access = getByLabelText(view, 'AWS access key ID') as HTMLInputElement;
+  const secret = getByLabelText(view, 'AWS secret access key') as HTMLInputElement;
+  for (const input of [access, secret]) {
+    expect(input.type).toBe('password');
+    expect(input).toBeRequired();
+    expect(input.value).toBe('');
+  }
+  access.value = 'canary-id';
+  secret.value = 'canary-secret';
+  fireEvent.click(getByRole(view, 'button', { name: 'Show aws secret access key' }));
+  expect(secret.type).toBe('text');
+  return [access, secret];
+}
+
+function expectCleared(inputs: HTMLInputElement[]) {
+  for (const input of inputs) {
+    expect(input.value).toBe('');
+    expect(input.type).toBe('password');
+  }
+}
+
+it('focuses the ARN region first and sends keys only to the account request', async () => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.dispatchEvent(new Event('close'));
+  };
+  const { deps, api, view, announce } = setup();
+  const stored = vi.fn();
+  const save = vi.spyOn(api, 'saveAccount').mockResolvedValue({ account: aws });
+  accountDialog(deps, view, 'aws-sigv4', stored);
+  const region = getByLabelText(view, 'AWS region');
+  expect(region).toHaveFocus();
+  expect(region).toHaveAccessibleDescription(
+    /arn:aws:bedrock:us-west-2:.*application-inference-profile/,
+  );
+  fireEvent.input(region, { target: { value: 'us-west-2' } });
+  const keys = enterKeys(view);
+  fireEvent.click(getByRole(view, 'button', { name: 'Store account credentials' }));
+  expectCleared(keys);
+  expect(save).toHaveBeenCalledWith({
+    name: aws.name,
+    kind: aws.kind,
+    region: aws.region,
+    credentials: { access_key_id: 'canary-id', secret_access_key: 'canary-secret' },
+  });
+  await waitFor(() => expect(stored).toHaveBeenCalledWith(aws));
+  expect(JSON.stringify([deps.state, announce.mock.calls, stored.mock.calls])).not.toContain(
+    'canary',
+  );
+  expect(view.textContent).not.toContain('canary');
+});
+
+it('clears and conceals inactive fields on mode changes, kind changes and cancel', () => {
+  const { deps } = setup();
+  const view = accountForm(deps, { stored: vi.fn(), cancel: vi.fn(), name: 'example' });
+  document.body.append(view);
+  const kind = getByLabelText(view, 'Account kind');
+  fireEvent.change(kind, { target: { value: aws.kind } });
+  const keys = enterKeys(view);
+  fireEvent.click(getByLabelText(view, 'Use credential JSON instead'));
+  expectCleared(keys);
+  const paste = getByLabelText(view, 'Paste credential JSON (write-only)') as HTMLInputElement;
+  paste.value = 'canary-json';
+  fireEvent.click(getByRole(view, 'button', { name: /Show paste credential json/ }));
+  fireEvent.change(kind, { target: { value: 'copilot' } });
+  expectCleared([paste]);
+  paste.value = '{"github_token":"fixture"}';
+  expect(view.querySelector('form')!.checkValidity()).toBe(true);
+  fireEvent.change(kind, { target: { value: aws.kind } });
+  const next = enterKeys(view);
+  fireEvent.click(getByRole(view, 'button', { name: 'Cancel account edit' }));
+  expectCleared(next);
+});
+
+it('shows the known region and accepts temporary credential JSON on replacement', async () => {
+  const { api, view } = setup('bearer', aws);
+  expect(view.textContent).toContain('us-west-2 · ready');
+  fireEvent.click(getByRole(view, 'button', { name: 'Replace credentials' }));
+  expect(getByLabelText(view, 'AWS region')).toHaveValue('us-west-2');
+  expect(getByLabelText(view, 'AWS access key ID')).toHaveFocus();
+  fireEvent.click(getByLabelText(view, 'Use credential JSON instead'));
+  expect(view.textContent).toContain('session_token requires expires_at (Unix seconds)');
+  const paste = getByLabelText(view, 'Paste credential JSON (write-only)') as HTMLInputElement;
+  const credentials = {
+    access_key_id: 'canary-id',
+    secret_access_key: 'canary-key',
+    session_token: 'canary-token',
+    expires_at: 4102444800,
+  };
+  paste.value = JSON.stringify(credentials);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const save = vi.spyOn(api, 'saveAccount').mockResolvedValue({ account: aws });
+  fireEvent.click(getByRole(view, 'button', { name: 'Replace account credentials' }));
+  expectCleared([paste]);
+  expect(save).toHaveBeenCalledWith({
+    name: aws.name,
+    kind: aws.kind,
+    region: aws.region,
+    replace: true,
+    credentials,
+  });
+  await waitFor(() => expect(paste.isConnected).toBe(false));
+  expect(view.textContent).not.toContain('canary');
 });

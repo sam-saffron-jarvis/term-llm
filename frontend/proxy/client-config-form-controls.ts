@@ -131,11 +131,13 @@ export interface MapEditorOptions {
   addLabel: string;
   removeLabelPrefix: string;
   emptyKeyMessage?: string;
+  /** Require and trim values, showing this message for a blank entry. */
+  requiredValueMessage?: string;
   duplicateKeyMessage?: (key: string) => string;
   caseInsensitiveKeys?: boolean;
   maxEntries?: number;
   onLimitExceeded?: (limit: number) => void;
-  onWrite: (next: DynamicRecord | undefined) => void;
+  onWrite: (next: Record<string, string> | undefined) => void;
   onChange: () => void;
 }
 
@@ -201,6 +203,10 @@ export function createKeyValueEditor(opts: MapEditorOptions): MapEditorHandle {
         seen.set(norm, i);
       }
 
+      if (opts.requiredValueMessage && !pair.value.trim()) {
+        controls?.valueInput.setAttribute('aria-invalid', 'true');
+        firstIssue ??= { message: opts.requiredValueMessage, focusTarget: controls?.valueInput };
+      } else controls?.valueInput.removeAttribute('aria-invalid');
       if (controls) {
         if (rowInvalid) controls.keyInput.setAttribute('aria-invalid', 'true');
         else controls.keyInput.removeAttribute('aria-invalid');
@@ -213,10 +219,10 @@ export function createKeyValueEditor(opts: MapEditorOptions): MapEditorHandle {
 
   function syncToConfig(): void {
     if (validateRows()) return;
-    const next: DynamicRecord = {};
+    const next: Record<string, string> = {};
     for (const pair of rows) {
       const trimmedKey = pair.key.trim();
-      safeSetOwn(next, trimmedKey, pair.value);
+      safeSetOwn(next, trimmedKey, opts.requiredValueMessage ? pair.value.trim() : pair.value);
     }
     opts.onWrite(rows.length ? next : undefined);
   }

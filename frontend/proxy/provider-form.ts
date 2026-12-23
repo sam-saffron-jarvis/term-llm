@@ -4,7 +4,8 @@ import type {
   ProxyProviderCreate,
   ProxyState,
 } from '../src/api/proxy-client';
-import { accountDialog, accountStateLabel } from './accounts';
+import { accountPicker } from './accounts';
+import { bedrockSetup } from './bedrock';
 import { bindDraftTestEvents, draftTestSection } from './draft-test';
 import {
   actions,
@@ -49,12 +50,14 @@ export function providerForm(
   );
   const view = el('div', form);
   view.className = 'provider-onboarding';
+  const kind = preset.account_kind;
+  const bedrock = kind === 'aws-sigv4' ? bedrockSetup() : undefined;
   const upstream = input(preset.upstream);
   const [allowLabel, allowHTTP] = check('Allow insecure HTTP upstream', preset.billing === 'local');
   if (!preset.rules?.length) {
     upstream.required = true;
-    form.append(field('Upstream base URL', upstream, presetUpstreamHint(preset)));
-    form.append(allowLabel);
+    if (!bedrock)
+      form.append(field('Upstream base URL', upstream, presetUpstreamHint(preset)), allowLabel);
   } else {
     form.append(
       el('ul', ...preset.rules.map((rule) => el('li', `${rule.path_prefix} → ${rule.upstream}`))),
@@ -65,16 +68,13 @@ export function providerForm(
     model.required = true;
     form.append(field('Embedding model', model, embeddingModelHint));
   }
-  const kind = preset.account_kind;
-  const account = select([
-    ['', 'Choose account'],
-    ...(state.accounts ?? [])
-      .filter((candidate) => candidate.kind === kind)
-      .map((candidate): [string, string] => [
-        candidate.name,
-        `${candidate.name} · ${accountStateLabel(candidate)}`,
-      ]),
-  ]);
+  const { account, accountField, selected } = accountPicker(
+    { state, api, context },
+    view,
+    kind,
+    upstream,
+    { signInOnly: kind === 'grok' },
+  );
   const optionalKey = ['vllm', 'openai-compatible'].includes(preset.id) || !!preset.named_embedding;
   const usesKey = !kind && (!!preset.auth.header || !!preset.rules?.length);
   const value = input('', 'password');
@@ -93,21 +93,13 @@ export function providerForm(
     plainSecrets.some((s) => s.name === preset.id) ? preset.id : '',
   );
   if (kind) {
-    account.required = true;
-    form.append(field('Trusted account', account));
-    // Grok credentials come from sign-in; this form can only link a saved Grok account.
-    if (kind !== 'grok')
+    form.append(accountField);
+    if (bedrock) {
       form.append(
-        button('Import account credentials', () => {
-          accountDialog({ state, api, context }, view, kind, (stored) => {
-            const option = el('option', `${stored.name} · ${accountStateLabel(stored)}`);
-            option.value = stored.name;
-            account.append(option);
-            account.value = stored.name;
-            draftTest?.invalidate();
-          });
-        }),
+        field('Upstream base URL', upstream, presetUpstreamHint(preset)),
+        bedrock.element,
       );
+    }
   } else if (usesKey) {
     if (!optionalKey && plainSecrets.some((s) => s.name === preset.id)) source.value = 'existing';
     const keyField = field('API key', value, 'Stored once under the provider name.');
@@ -135,6 +127,11 @@ export function providerForm(
   function buildCreate(): Extract<ProxyProviderCreate, { preset: string }> {
     const id = name.readOnly ? preset.id : name.value.trim();
     requireProviderName(id, state);
+    const linked = selected();
+    if (kind && !linked)
+      throw new Error(
+        bedrock ? 'Choose an AWS account or add AWS keys.' : `Choose a saved ${kind} account.`,
+      );
     if (!preset.rules?.length && !upstream.value.trim()) {
       throw new Error('Enter an upstream base URL.');
     }
@@ -147,13 +144,7 @@ export function providerForm(
       if (!model.value.trim()) throw new Error('Enter the embedding model.');
       request.model = model.value.trim();
     }
-    if (
-      kind &&
-      !state.accounts?.some(
-        (candidate) => candidate.kind === kind && candidate.name === account.value,
-      )
-    )
-      throw new Error(`Choose a saved ${kind} account.`);
+    if (bedrock) request.client = bedrock.client(linked?.region);
     if (usesKey && source.value === 'new') {
       if (state.secrets.some((s) => s.name === id))
         throw new Error(

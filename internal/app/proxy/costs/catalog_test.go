@@ -154,6 +154,42 @@ func TestMoneyModelsDevUnknownEvidence(t *testing.T) {
 		})
 	}
 }
+func TestMoneyModelsDevBedrockReturnedModel(t *testing.T) {
+	const model = "anthropic.claude-haiku-4-5-20251001-v1:0"
+	catalog := proxyCatalog(t, `{"amazon-bedrock":{"models":{
+		"anthropic.claude-haiku-4-5-20251001-v1:0":{"cost":{"input":1.1,"output":5.5,"cache_read":0.11,"cache_write":1.375}},
+		"global.anthropic.claude-haiku-4-5-20251001-v1:0":{"cost":{"input":1,"output":5}}
+	}},"anthropic":{"models":{"claude-haiku-4-5":{"cost":{"input":1,"output":5}}}}}`)
+	route := providerplan.Route{Name: "work", Account: "prod", Upstream: "https://bedrock-runtime.us-west-2.amazonaws.com", Billing: "pay_as_you_go"}
+	for _, tc := range []struct {
+		model    string
+		protocol usagetap.Protocol
+		want     int64
+	}{
+		{model, usagetap.Bedrock, 1283}, // 1076 * 1.10 + 18 * 5.50, rounded once in micros.
+		{"global." + model, usagetap.Bedrock, 1166},
+		{"us." + model, usagetap.Bedrock, 0}, // No exact catalog entry in this snapshot.
+		{"claude-haiku-4-5", usagetap.Bedrock, 0},
+		{"", usagetap.Bedrock, 0},
+		{model, usagetap.Messages, 0},
+	} {
+		stream := usagetap.NewEventStream()
+		stream.Feed(usageBedrockChunk(fmt.Sprintf(`{"type":"message_start","message":{"model":%q,"usage":{"input_tokens":1076,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1,"service_tier":"standard"}}}`, tc.model)))
+		stream.Feed(usageBedrockChunk(`{"type":"message_delta","usage":{"output_tokens":18}}`))
+		o := usagetap.ObservedUsage{Protocol: tc.protocol, Usage: stream.Finish(true)}
+		rec := requesthistory.Record{Outcome: "complete", Status: 200, Path: "/model/arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/example/invoke-with-response-stream", Usage: &o}
+		finalizeWith(&rec, route, catalog)
+		m := rec.Money
+		if tc.want == 0 {
+			if m.Amount != nil {
+				t.Errorf("%s %q: unexpected price %+v", tc.protocol, tc.model, m)
+			}
+		} else if m.Kind != "estimated" || m.Amount == nil || *m.Amount != tc.want || m.Source != "models.dev/amazon-bedrock" || m.Rate == nil || m.Rate.Model != tc.model {
+			t.Errorf("%s %q: want %d micros, got %+v", tc.protocol, tc.model, tc.want, m)
+		}
+	}
+}
+
 func TestMoneyModelsDevProviderIdentity(t *testing.T) {
 	catalog := proxyCatalog(t, `{"independent":{"api":"https://independent.example/v1","models":{"fixture":{}}},"anthropic":{"models":{}}}`)
 	for _, test := range []struct{ upstream, account, want string }{
@@ -171,6 +207,14 @@ func TestMoneyModelsDevProviderIdentity(t *testing.T) {
 		{"https://daily-cloudcode-pa.googleapis.com", "", ""},
 		{"https://chatgpt.com/backend-api/codex", "", ""},
 		{"https://independent.example/v1", "", "independent"},
+		{"https://bedrock-runtime.us-west-2.amazonaws.com", "aws", "amazon-bedrock"},
+		{"https://BEDROCK-RUNTIME.ap-southeast-2.amazonaws.com:443/", "aws", "amazon-bedrock"},
+		{"https://bedrock-runtime.us-west-2.amazonaws.com", "", ""},
+		{"https://bedrock-runtime.us-west-2.amazonaws.com/v1", "aws", ""},
+		{"https://bedrock-runtime.us-west-2.amazonaws.com:8443", "aws", ""},
+		{"https://bedrock-runtime.us-west-2.amazonaws.com.attacker.example", "aws", ""},
+		{"https://bedrock-runtime.us-west-2.s3.amazonaws.com", "aws", ""},
+		{"https://bedrock-runtime.amazonaws.com", "aws", ""},
 		{"https://api.anthropic.com.attacker.example", "", ""},
 		{"https://api.anthropic.com?key=x", "", ""},
 		{"http://api.anthropic.com", "", ""},

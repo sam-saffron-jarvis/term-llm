@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"slices"
@@ -122,8 +123,8 @@ func (s *Service) payloadDebugAPI(w http.ResponseWriter, r *http.Request, path s
 	}
 	view := r.URL.Query()["view"]
 	decoded := len(view) == 1 && view[0] == "decoded"
-	if len(view) != 0 && (!decoded || (file != "websocket-client.frames" && file != "websocket-server.frames")) {
-		fail(w, 400, "Decoded view is only available for WebSocket frame files")
+	if len(view) != 0 && !decoded {
+		fail(w, 400, "Invalid capture view")
 		return true
 	}
 	s.previewPayloadCapture(w, id, file, offset, limit, decoded)
@@ -233,18 +234,19 @@ func (s *Service) lockDebugCapture(id string) func() {
 }
 
 type payloadCaptureSummary struct {
-	ID        string                     `json:"id"`
-	Started   int64                      `json:"started"`
-	Ended     int64                      `json:"ended,omitempty"`
-	Route     string                     `json:"route"`
-	Method    string                     `json:"method"`
-	LocalPath string                     `json:"local_path"`
-	Outcome   string                     `json:"outcome"`
-	Status    int                        `json:"status,omitempty"`
-	Finished  bool                       `json:"finished"`
-	WebSocket bool                       `json:"websocket"`
-	Files     []string                   `json:"files"`
-	Streams   map[string]*capturedStream `json:"streams,omitempty"`
+	ID              string                     `json:"id"`
+	Started         int64                      `json:"started"`
+	Ended           int64                      `json:"ended,omitempty"`
+	Route           string                     `json:"route"`
+	Method          string                     `json:"method"`
+	LocalPath       string                     `json:"local_path"`
+	Outcome         string                     `json:"outcome"`
+	Status          int                        `json:"status,omitempty"`
+	Finished        bool                       `json:"finished"`
+	WebSocket       bool                       `json:"websocket"`
+	ResponseDecoder string                     `json:"response_decoder,omitempty"`
+	Files           []string                   `json:"files"`
+	Streams         map[string]*capturedStream `json:"streams,omitempty"`
 }
 
 func (s *Service) listPayloadCaptures(limit int) ([]payloadCaptureSummary, error) {
@@ -317,6 +319,7 @@ func (s *Service) payloadCaptureSummary(root *os.Root, id string) (payloadCaptur
 		return summary, err
 	}
 	summary = payloadCaptureSummary{ID: id, Started: manifest.Started, Ended: manifest.Ended, Route: manifest.Route, Method: manifest.Method, LocalPath: manifest.LocalPath, Outcome: manifest.Outcome, Status: manifest.Status, Finished: manifest.Finished, WebSocket: manifest.WebSocket, Files: []string{}}
+	summary.ResponseDecoder = manifest.decoder("response.body")
 	summary.Files, err = payloadCaptureFiles(record, false)
 	summary.Streams = availableCaptureStreams(summary.Files, manifest.Streams)
 	return summary, err
@@ -413,6 +416,9 @@ func (s *Service) describePayloadCapture(w http.ResponseWriter, id string) {
 		return
 	}
 	result := map[string]any{"id": id, "finished": manifest.Finished, "files": files}
+	if decoder := manifest.decoder("response.body"); decoder != "" {
+		result["response_decoder"] = decoder
+	}
 	if streams := availableCaptureStreams(files, manifest.Streams); len(streams) > 0 {
 		result["streams"] = streams
 	}
@@ -432,6 +438,26 @@ func availableCaptureStreams(files []string, captured map[string]*capturedStream
 	return streams
 }
 
+// Use the stored response format, not the current route or a guess from bytes.
+// This also works for captures made before the decoded view was added.
+func (m *payloadManifest) decoder(name string) string {
+	if name == "websocket-client.frames" || name == "websocket-server.frames" {
+		return "websocket"
+	}
+	if name != "response.body" || m.WebSocket {
+		return ""
+	}
+	encoding := strings.TrimSpace(m.ResponseEncoding)
+	if encoding != "" && !strings.EqualFold(encoding, "identity") {
+		return ""
+	}
+	media, _, err := mime.ParseMediaType(m.ResponseContentType)
+	if err == nil && media == "application/vnd.amazon.eventstream" {
+		return "eventstream"
+	}
+	return ""
+}
+
 func (s *Service) previewPayloadCapture(w http.ResponseWriter, id, name string, offset, limit int64, decoded bool) {
 	unlock := s.lockDebugCapture(id)
 	defer unlock()
@@ -441,9 +467,18 @@ func (s *Service) previewPayloadCapture(w http.ResponseWriter, id, name string, 
 		return
 	}
 	defer record.Close()
-	if _, err := readPayloadManifest(record, id); err != nil {
+	manifest, err := readPayloadManifest(record, id)
+	if err != nil {
 		debugAPIFail(w, err)
 		return
+	}
+	var decoder string
+	if decoded {
+		decoder = manifest.decoder(name)
+		if decoder == "" {
+			fail(w, 400, "Decoded view requires WebSocket frames or an uncompressed AWS EventStream response")
+			return
+		}
 	}
 	f, err := openDebugFile(record, name)
 	if err != nil {
@@ -462,8 +497,14 @@ func (s *Service) previewPayloadCapture(w http.ResponseWriter, id, name string, 
 		return
 	}
 	if decoded {
-		content, next := debugws.Preview(f, offset, total, limit, name == "websocket-client.frames")
-		result := map[string]any{"id": id, "file": name, "encoding": "websocket", "content": content, "total_bytes": total, "bytes_returned": next - offset, "offset": offset, "truncated": offset > 0 || next < total}
+		var content string
+		var next int64
+		if decoder == "eventstream" {
+			content, next = previewEventStream(f, offset, total, limit)
+		} else {
+			content, next = debugws.Preview(f, offset, total, limit, name == "websocket-client.frames")
+		}
+		result := map[string]any{"id": id, "file": name, "encoding": decoder, "content": content, "total_bytes": total, "bytes_returned": next - offset, "offset": offset, "truncated": offset > 0 || next < total}
 		if next > offset && next < total {
 			result["next_offset"] = next
 		}

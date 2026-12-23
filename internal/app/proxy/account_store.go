@@ -15,16 +15,18 @@ const accountSchema = `CREATE TABLE accounts (name TEXT PRIMARY KEY, kind TEXT N
 // AccountInfo is the entire public account representation. Credentials, identity
 // IDs, fixture endpoints and bootstrap paths must never be exported.
 type AccountInfo struct {
-	RefreshFailure  string               `json:"refresh_failure,omitempty"`
-	RetryAfter      int64                `json:"retry_after,omitempty"`
-	DeviceReconnect deviceflow.Reconnect `json:"device_reconnect,omitempty"`
-	Name            string               `json:"name"`
-	Kind            string               `json:"kind"`
-	AuthMode        string               `json:"auth_mode,omitempty"`
-	State           string               `json:"state"`
-	Generation      int64                `json:"generation"`
-	ExpiresAt       int64                `json:"expires_at,omitempty"`
-	Updated         int64                `json:"updated"`
+	RefreshFailure    string               `json:"refresh_failure,omitempty"`
+	RetryAfter        int64                `json:"retry_after,omitempty"`
+	DeviceReconnect   deviceflow.Reconnect `json:"device_reconnect,omitempty"`
+	Name              string               `json:"name"`
+	Kind              string               `json:"kind"`
+	AuthMode          string               `json:"auth_mode,omitempty"`
+	Region            string               `json:"region,omitempty"`
+	BedrockRuntimeURL string               `json:"bedrock_runtime_url,omitempty"`
+	State             string               `json:"state"`
+	Generation        int64                `json:"generation"`
+	ExpiresAt         int64                `json:"expires_at,omitempty"`
+	Updated           int64                `json:"updated"`
 }
 
 type accountRecord struct {
@@ -220,6 +222,13 @@ func (s *store) interruptAccounts(ctx context.Context) error {
 func (a accountRecord) publicInfo() AccountInfo {
 	info := a.AccountInfo
 	info.RefreshFailure, info.RetryAfter = "", 0
+	// Only advertise the standard regional runtime, never private origin overrides.
+	info.Region, info.BedrockRuntimeURL = "", ""
+	if a.Kind == "aws-sigv4" && len(a.operator.Origins) == 0 {
+		if runtime := bedrockRuntimeURL(a.operator.Region); runtime != "" {
+			info.Region, info.BedrockRuntimeURL = a.operator.Region, runtime
+		}
+	}
 	if a.claudeShared() && a.State != "refreshing" {
 		switch a.refresh.Failure {
 		case "network", "rate_limited", "issuer_unavailable", "interrupted", "login_required":
