@@ -60,8 +60,8 @@ export interface RunningSessions {
 }
 
 /**
- * Running conversations across every node. Nodes list only their first few
- * active sessions, so each node's count also reports the ones left unlisted.
+ * An attention snapshot can count runs that are missing from session status.
+ * Older Hubs also list only the first two active sessions per node.
  */
 export function runningSessions(nodes: HubNode[]): RunningSessions {
   const result: RunningSessions = { sessions: [], more: [], total: 0 };

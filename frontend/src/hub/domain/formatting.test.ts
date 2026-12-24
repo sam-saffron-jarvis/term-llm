@@ -112,12 +112,12 @@ describe('Hub formatting', () => {
       active_count: 5,
       active: [session('a1'), session('a2', { interaction_required: true })],
     });
-    const beta = node({ count_label: '', active: [session('b1')] });
+    const beta = node({ count_label: '', active: [session('b1'), session('b2'), session('b3')] });
     const idle = node({ count_label: '', active_count: 0 });
     const running = runningSessions([alpha, idle, beta]);
-    expect(running.sessions.map(({ session }) => session.id)).toEqual(['a1', 'b1']);
+    expect(running.sessions.map(({ session }) => session.id)).toEqual(['a1', 'b1', 'b2', 'b3']);
     expect(running.more).toEqual([{ node: alpha, count: 3 }]);
-    expect(running.total).toBe(5);
+    expect(running.total).toBe(7);
   });
 
   it('ignores malformed active lists and counts when listing running sessions', () => {

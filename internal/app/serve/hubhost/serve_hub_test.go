@@ -1205,14 +1205,15 @@ func TestHubNodesAPIIncludesBoundedSessionSummary(t *testing.T) {
 		case "/chat/v1/sessions/status":
 			sessionsAuth = r.Header.Get("Authorization")
 			type sess struct {
-				ID            string `json:"id"`
-				Number        int64  `json:"number"`
-				ShortTitle    string `json:"short_title"`
-				LongTitle     string `json:"long_title"`
-				Pinned        bool   `json:"pinned,omitempty"`
-				ActiveRun     bool   `json:"active_run,omitempty"`
-				LastMessageAt int64  `json:"last_message_at"`
-				MessageCount  int    `json:"message_count"`
+				ID             string `json:"id"`
+				Number         int64  `json:"number"`
+				ShortTitle     string `json:"short_title"`
+				LongTitle      string `json:"long_title"`
+				Pinned         bool   `json:"pinned,omitempty"`
+				ActiveRun      bool   `json:"active_run,omitempty"`
+				ActiveChildren bool   `json:"active_children,omitempty"`
+				LastMessageAt  int64  `json:"last_message_at"`
+				MessageCount   int    `json:"message_count"`
 			}
 			sessions := make([]sess, 0, 100)
 			for i := 0; i < 100; i++ {
@@ -1230,6 +1231,8 @@ func TestHubNodesAPIIncludesBoundedSessionSummary(t *testing.T) {
 			sessions[5].ID = "sess_busy"
 			sessions[5].ShortTitle = "Busy session"
 			sessions[5].ActiveRun = true
+			sessions[6].ActiveChildren = true
+			sessions[99].ActiveRun = true
 			_ = json.NewEncoder(w).Encode(map[string]any{"sessions": sessions})
 		default:
 			http.NotFound(w, r)
@@ -1278,8 +1281,14 @@ func TestHubNodesAPIIncludesBoundedSessionSummary(t *testing.T) {
 	if n.Sessions.CountLabel != "100+ sessions" || !n.Sessions.HasMore {
 		t.Fatalf("session count = %q has_more=%v", n.Sessions.CountLabel, n.Sessions.HasMore)
 	}
-	if len(n.Sessions.Active) != 1 || n.Sessions.Active[0].ID != "sess_busy" || n.Sessions.ActiveCount != 1 {
+	if len(n.Sessions.Active) != 3 || n.Sessions.ActiveCount != 3 {
 		t.Fatalf("active sessions = %+v active_count=%d", n.Sessions.Active, n.Sessions.ActiveCount)
+	}
+	// Active links must not be limited to the first two or the recent window.
+	for i, number := range []int{1005, 1006, 1099} {
+		if got, want := n.Sessions.Active[i].ResumePath, fmt.Sprintf("/hub/node/alpha/chat/%d", number); got != want {
+			t.Fatalf("active[%d] resume path = %q, want %q", i, got, want)
+		}
 	}
 	if n.Sessions.ResumePath != "/hub/node/alpha/chat/1005" {
 		t.Fatalf("resume path = %q", n.Sessions.ResumePath)

@@ -174,7 +174,6 @@ func (s *hubServer) collectSidebarNodes(ctx context.Context) ([]hubNodeView, err
 }
 
 const (
-	hubNodeSessionActiveLimit = 2
 	hubNodeSessionRecentLimit = 4
 	hubNodeSessionCountCap    = 100
 	hubNodeSessionsMaxBytes   = 1 << 20
@@ -340,12 +339,10 @@ func (s *hubServer) buildHubNodeSessionsView(n hub.Node, entries []hubNodeSessio
 			out.InputRequiredCount++
 		}
 		if sess.ActiveRun || sess.ActiveChildren {
-			out.ActiveCount++
-			if len(out.Active) < hubNodeSessionActiveLimit {
-				out.Active = append(out.Active, sess)
-			}
+			out.Active = append(out.Active, sess)
 		}
 	}
+	out.ActiveCount = len(out.Active)
 	out.Recent = hubNodeRecentSessions(all)
 	if len(out.Active) > 0 {
 		out.ResumePath = out.Active[0].ResumePath
