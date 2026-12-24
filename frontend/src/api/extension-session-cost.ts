@@ -47,14 +47,25 @@ export type SessionCostListener = (cost: ExtensionSessionCost | null) => void;
  */
 export class SessionCostWatch {
   private readonly current = signal<ExtensionSessionCost | null>(null);
-  private subscribers = 0;
+  private listeners = 0;
+  private details = 0;
   private stop = () => {};
 
   constructor(private readonly store: AppStore) {}
 
-  subscribe(listener: SessionCostListener, report: (error: unknown) => void): () => void {
+  subscribe(
+    listener: SessionCostListener,
+    report: (error: unknown) => void,
+    agents: boolean,
+    activation?: AbortSignal,
+  ): () => void {
     if (typeof listener !== 'function') throw new TypeError('Expected a cost listener');
-    if (!this.subscribers++) this.stop = this.start();
+    const events = this.store.serverEventCoordinator;
+    const lifetime = activation ? AbortSignal.any([activation, events.signal]) : events.signal;
+    if (lifetime.aborted) return () => {};
+    if (agents) this.details++;
+    if (!this.listeners++) this.stop = this.start();
+    else if (agents && this.details === 1) events.usageChanged?.();
     const unsubscribe = effect(() => {
       const cost = this.current.value;
       untracked(() => {
@@ -66,12 +77,17 @@ export class SessionCostWatch {
       });
     });
     let active = true;
-    return () => {
+    const stop = () => {
       if (!active) return;
       active = false;
+      lifetime.removeEventListener('abort', stop);
       unsubscribe();
-      if (!--this.subscribers) this.stop();
+      if (agents) this.details--;
+      if (!--this.listeners) this.stop();
     };
+    if (lifetime.aborted) stop();
+    else lifetime.addEventListener('abort', stop);
+    return stop;
   }
 
   private start(): () => void {
@@ -84,7 +100,7 @@ export class SessionCostWatch {
       const controller = (request = new AbortController());
       dirty = false;
       try {
-        const cost = await endpoints.sessionCost(id, controller.signal);
+        const cost = await endpoints.sessionCost(id, controller.signal, this.details > 0);
         if (request === controller) this.current.value = project(cost);
       } catch {
         // Keep the last figure for this session. The next change, or the feed
@@ -117,15 +133,18 @@ export class SessionCostWatch {
       const id = activeSessionId.value;
       untracked(() => {
         reset();
-        events.updateUsageInterest(id);
-        if (id && !events.signal.aborted) void load(id);
+        events.updateInterest(id, id);
+        // Fold the ready event and replay into the initial read. Don't wait
+        // indefinitely for a slow or unsupported feed.
+        schedule();
       });
     });
     return () => {
       unfollow();
       reset();
       events.usageChanged = undefined;
-      events.updateUsageInterest('');
+      const id = activeSessionId.peek();
+      events.updateInterest(id, id);
     };
   }
 }

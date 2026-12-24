@@ -65,7 +65,7 @@ func (s *SQLiteStore) ListModelUsage(ctx context.Context, sessionID string) ([]M
 	if sessionID == "" {
 		return nil, nil
 	}
-	return modelusagedb.List(ctx, s.db, s.ReadOnly(), sessionID)
+	return modelusagedb.List(ctx, s.queryDB(), s.ReadOnly(), sessionID)
 }
 
 // UsageTreeSession is one session of a delegation tree with its recorded usage.
@@ -73,12 +73,12 @@ type UsageTreeSession = modelusagedb.TreeSession
 
 // UsageTree returns a session followed by everything it delegated, at any
 // depth. ok is false for a store that cannot answer.
-func UsageTree(ctx context.Context, store Store, rootID string) (tree []UsageTreeSession, ok bool, err error) {
+func UsageTree(ctx context.Context, store Store, rootID string, details bool) (tree []UsageTreeSession, ok bool, err error) {
 	switch s := store.(type) {
 	case *LoggingStore:
-		return UsageTree(ctx, s.Store, rootID)
+		return UsageTree(ctx, s.Store, rootID, details)
 	case *SQLiteStore:
-		tree, err = modelusagedb.Tree(ctx, s.db, s.ReadOnly(), rootID)
+		tree, err = modelusagedb.Tree(ctx, s.queryDB(), s.ReadOnly(), rootID, details)
 		return tree, true, err
 	}
 	return nil, false, nil
@@ -90,7 +90,7 @@ func DelegationAncestors(ctx context.Context, store Store, sessionID string) ([]
 	case *LoggingStore:
 		return DelegationAncestors(ctx, s.Store, sessionID)
 	case *SQLiteStore:
-		return modelusagedb.Ancestors(ctx, s.db, sessionID)
+		return modelusagedb.Ancestors(ctx, s.queryDB(), sessionID)
 	}
 	return nil, nil
 }
@@ -102,7 +102,7 @@ func ChildWebSearches(ctx context.Context, store Store, parentID string) (map[st
 	case *LoggingStore:
 		return ChildWebSearches(ctx, s.Store, parentID)
 	case *SQLiteStore:
-		return modelusagedb.ChildWebSearches(ctx, s.db, parentID)
+		return modelusagedb.ChildWebSearches(ctx, s.queryDB(), parentID)
 	}
 	return nil, nil
 }

@@ -113,6 +113,8 @@ describe('ServerEventCoordinator', () => {
     const { coordinator, services, endpoints, diagnostics } = harness();
     const dbChanged = vi.fn();
     coordinator.extensionDBChanged = dbChanged;
+    const usage = vi.fn();
+    coordinator.usageChanged = usage;
     const ready = new TextEncoder().encode(
       `event: ready\ndata: ${JSON.stringify({
         v: 1,
@@ -149,6 +151,15 @@ describe('ServerEventCoordinator', () => {
     expect(endpoints.serverEventPoll).not.toHaveBeenCalled();
     expect(diagnostics).not.toContain('serverEventPollFallbacks');
     await vi.waitFor(() => expect(dbChanged).toHaveBeenCalledTimes(2));
+    expect(usage).toHaveBeenCalledOnce(); // initial ready, not the chat switch
+    expect(endpoints.serverEventStream.mock.calls[1][1]).toEqual([
+      'session:s2',
+      'files:s2',
+      'usage:s2',
+    ]);
+    coordinator.park();
+    coordinator.resume();
+    await vi.waitFor(() => expect(usage).toHaveBeenCalledTimes(2));
     coordinator.dispose();
     expect(services.eventFeedHealthy.value).toBe(false);
   });
@@ -355,8 +366,8 @@ describe('ServerEventCoordinator', () => {
 describe('activity scope event interest', () => {
   it('follows usage only on request, beside the session channels', async () => {
     const { coordinator, endpoints } = harness();
+    coordinator.usageChanged = vi.fn();
     coordinator.updateInterest('s1');
-    coordinator.updateUsageInterest('s1');
     void coordinator.prepare();
     await vi.waitFor(() => expect(endpoints.serverEventStream).toHaveBeenCalled());
     expect(endpoints.serverEventStream.mock.calls[0][1]).toEqual([
@@ -364,7 +375,8 @@ describe('activity scope event interest', () => {
       'files:s1',
       'usage:s1',
     ]);
-    coordinator.updateUsageInterest('');
+    coordinator.usageChanged = undefined;
+    coordinator.updateInterest('s1');
     await vi.waitFor(() => expect(endpoints.serverEventStream).toHaveBeenCalledTimes(2));
     expect(endpoints.serverEventStream.mock.calls[1][1]).toEqual(['session:s1', 'files:s1']);
     coordinator.dispose();

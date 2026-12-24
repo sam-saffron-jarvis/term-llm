@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/ui"
+	"github.com/term-llm/term-llm/internal/usage"
 )
 
 // maxAgents bounds the breakdown, never the totals.
@@ -55,30 +56,36 @@ type Agent struct {
 	Total           Cost   `json:"total"`
 }
 
-// Report is the cost of a session. Agents lists the tree in order, the session
-// itself first.
+// Report includes the bounded, root-first agent list only on request.
 type Report struct {
 	SessionID       string  `json:"session_id"`
 	Total           Cost    `json:"total"`
 	Own             Cost    `json:"own"`
 	Descendants     Cost    `json:"descendants"`
-	Agents          []Agent `json:"agents"`
+	Agents          []Agent `json:"agents,omitempty"`
 	AgentsTruncated bool    `json:"agents_truncated,omitempty"`
 }
 
 // Load reports a session's recorded cost. ok is false when the session is not
 // recorded, or the store keeps no usage.
-func Load(ctx context.Context, store session.Store, sessionID string) (report Report, ok bool, err error) {
-	tree, ok, err := session.UsageTree(ctx, store, sessionID)
+func Load(ctx context.Context, store session.Store, sessionID string, details bool) (report Report, ok bool, err error) {
+	tree, ok, err := session.UsageTree(ctx, store, sessionID, details)
 	if err != nil || !ok || len(tree) == 0 {
 		return Report{}, false, err
 	}
-	return Rollup(sessionID, tree), true, nil
+	return rollupTree(sessionID, tree, details), true, nil
 }
 
-// Rollup totals a tree of sessions under rootID.
+// Rollup totals a tree of sessions under rootID, including the agent breakdown.
 func Rollup(rootID string, tree []session.UsageTreeSession) Report {
-	r := rollup{children: map[string][]*session.UsageTreeSession{}, unpriced: map[string]bool{}, report: Report{SessionID: rootID, Agents: []Agent{}}}
+	return rollupTree(rootID, tree, true)
+}
+
+func rollupTree(rootID string, tree []session.UsageTreeSession, details bool) Report {
+	r := rollup{
+		prices: usage.NewPricingFetcher(), children: map[string][]*session.UsageTreeSession{},
+		unpriced: map[string]bool{}, report: Report{SessionID: rootID}, details: details,
+	}
 	var root *session.UsageTreeSession
 	for i := range tree {
 		if node := &tree[i]; node.ID == rootID {
@@ -97,6 +104,8 @@ func Rollup(rootID string, tree []session.UsageTreeSession) Report {
 }
 
 type rollup struct {
+	details  bool
+	prices   *usage.PricingFetcher
 	children map[string][]*session.UsageTreeSession
 	unpriced map[string]bool // Looking up a missing price again is slow.
 	report   Report
@@ -110,7 +119,7 @@ type rollup struct {
 // after one is deleted.
 func (r *rollup) add(node *session.UsageTreeSession, depth int) (own, delegated tally) {
 	index := len(r.report.Agents)
-	if listed := index < maxAgents; listed {
+	if r.details && index < maxAgents {
 		r.report.Agents = append(r.report.Agents, Agent{
 			SessionID: node.ID, ParentSessionID: node.ParentID, Depth: depth,
 			Agent: node.Agent, Title: node.Title, Model: node.Model,
@@ -119,7 +128,7 @@ func (r *rollup) add(node *session.UsageTreeSession, depth int) (own, delegated 
 			r.report.Agents[index].Own = own.cost()
 			r.report.Agents[index].Total = own.plus(delegated).cost()
 		}()
-	} else {
+	} else if r.details {
 		r.report.AgentsTruncated = true
 	}
 	own, recorded := r.priceSession(node)
@@ -212,7 +221,7 @@ func (r *rollup) listPrice(model string, usage core.Usage) (float64, bool) {
 	if r.unpriced[key] {
 		return 0, false
 	}
-	estimate := ui.PriceAggregateUsage(key, usage)
+	estimate := ui.PriceAggregateUsageWith(r.prices, key, usage)
 	if estimate.Priced == 0 {
 		r.unpriced[key] = true
 	}

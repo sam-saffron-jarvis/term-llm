@@ -3,7 +3,6 @@ package usage
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/providerhttp"
 	"io"
 	"net/http"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/providerhttp"
 )
 
 const (
@@ -467,9 +468,17 @@ func (p *PricingFetcher) fetch() error {
 
 // parseData parses the LiteLLM pricing JSON
 func (p *PricingFetcher) parseData(data []byte) error {
+	prices, err := parsePricing(data)
+	if err == nil {
+		p.cache, p.lastFetch = prices, time.Now()
+	}
+	return err
+}
+
+func parsePricing(data []byte) (map[string]ModelPricing, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("failed to parse pricing JSON: %w", err)
+		return nil, fmt.Errorf("failed to parse pricing JSON: %w", err)
 	}
 
 	newCache := make(map[string]ModelPricing)
@@ -481,9 +490,7 @@ func (p *PricingFetcher) parseData(data []byte) error {
 		newCache[key] = pricing
 	}
 
-	p.cache = newCache
-	p.lastFetch = time.Now()
-	return nil
+	return newCache, nil
 }
 
 // GetPricingLocal returns bundled pricing or pricing from the existing on-disk
@@ -518,16 +525,47 @@ func (p *PricingFetcher) GetExactPricingLocal(modelName string) (ModelPricing, b
 	return p.lookupExactPricing(modelName)
 }
 
+// Reports use short-lived fetchers. Share one immutable fallback catalog, not
+// the fetcher (which also owns network refresh state). A new fetcher checks
+// for both in-place updates and atomic replacements, once per report.
+var localCatalog struct {
+	sync.Mutex
+	path   string
+	file   os.FileInfo
+	prices map[string]ModelPricing
+	err    error
+}
+
+func readLocalPricing(path string) (map[string]ModelPricing, error) {
+	localCatalog.Lock()
+	defer localCatalog.Unlock()
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if old := localCatalog.file; old != nil && path == localCatalog.path &&
+		old.Size() == info.Size() && old.ModTime().Equal(info.ModTime()) && os.SameFile(old, info) {
+		return localCatalog.prices, localCatalog.err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	// A malformed directory should not cost another parse on every update.
+	localCatalog.prices, localCatalog.err = parsePricing(data)
+	localCatalog.path, localCatalog.file = path, info
+	return localCatalog.prices, localCatalog.err
+}
+
 func (p *PricingFetcher) loadLocal() error {
 	p.localOnce.Do(func() {
-		cacheFile := filepath.Join(p.cacheDir, "pricing.json")
-		data, err := os.ReadFile(cacheFile)
+		prices, err := readLocalPricing(filepath.Join(p.cacheDir, "pricing.json"))
 		if err != nil {
 			p.localLoadErr = fmt.Errorf("local pricing unavailable: %w", err)
 			return
 		}
 		p.mu.Lock()
-		p.localLoadErr = p.parseData(data)
+		p.cache, p.lastFetch = prices, time.Now()
 		p.mu.Unlock()
 	})
 	return p.localLoadErr

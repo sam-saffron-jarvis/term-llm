@@ -32,7 +32,7 @@ beforeEach(() => {
   store = new AppStore(testConfig);
   read = vi.fn(async (id: string) => report(id, 5));
   store.endpoints.sessionCost = read as never;
-  interest = vi.spyOn(store.serverEventCoordinator, 'updateUsageInterest') as never;
+  interest = vi.spyOn(store.serverEventCoordinator, 'updateInterest') as never;
 });
 
 afterEach(() => {
@@ -49,10 +49,12 @@ describe('session cost', () => {
     store.activeSessionId.value = 's1';
     expect(read).not.toHaveBeenCalled();
     const stopFirst = ui.onSessionCostChanged(first);
-    const stopSecond = extensionHost(store, 'other').onSessionCostChanged(second);
+    const stopSecond = extensionHost(store, 'other').onSessionCostChanged(second, { agents: true });
+    store.serverEventCoordinator.usageChanged!(); // feed ready
     await settle();
     expect(read).toHaveBeenCalledOnce();
-    expect(interest).toHaveBeenLastCalledWith('s1');
+    expect(interest).toHaveBeenLastCalledWith('s1', 's1');
+    expect(read).toHaveBeenCalledWith('s1', expect.anything(), true);
     expect(first).toHaveBeenLastCalledWith({
       sessionId: 's1',
       total: {
@@ -79,10 +81,24 @@ describe('session cost', () => {
     expect(store.serverEventCoordinator.usageChanged).toBeDefined();
     stopSecond();
     expect(store.serverEventCoordinator.usageChanged).toBeUndefined();
-    expect(interest).toHaveBeenLastCalledWith('');
+    expect(interest).toHaveBeenLastCalledWith('s1', 's1');
     store.activeSessionId.value = 's2';
     await settle();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests a breakdown only while someone wants one, without reconnecting', async () => {
+    store.activeSessionId.value = 's1';
+    const ui = extensionHost(store, 'meter');
+    ui.onSessionCostChanged(vi.fn());
+    await settle();
+    const stop = ui.onSessionCostChanged(vi.fn(), { agents: true });
+    await settle();
+    stop();
+    store.serverEventCoordinator.usageChanged!();
+    await settle();
+    expect(read.mock.calls.map((args) => args[2])).toEqual([false, true, false]);
+    expect(interest).toHaveBeenCalledOnce();
   });
 
   it('never shows one session the cost of another', async () => {
@@ -91,6 +107,7 @@ describe('session cost', () => {
     const listener = vi.fn();
     store.activeSessionId.value = 's1';
     extensionHost(store, 'meter').onSessionCostChanged(listener);
+    await settle();
     store.activeSessionId.value = 's2';
     slow.resolve(report('s1', 99));
     await settle();
@@ -117,6 +134,20 @@ describe('session cost', () => {
     await settle();
     expect(read).toHaveBeenCalledTimes(3);
     expect(values(listener)).toEqual([undefined, 5, 7]);
+  });
+
+  it('drops pending reads on disposal and ignores late activation callbacks', async () => {
+    const activation = new AbortController();
+    const ui = extensionHost(store, 'meter', undefined, activation.signal);
+    store.activeSessionId.value = 's1';
+    activation.abort();
+    ui.onSessionCostChanged(vi.fn());
+    expect(interest).not.toHaveBeenCalled();
+    extensionHost(store, 'other').onSessionCostChanged(vi.fn());
+    store.serverEventCoordinator.dispose();
+    await settle();
+    expect(read).not.toHaveBeenCalled();
+    expect(store.serverEventCoordinator.usageChanged).toBeUndefined();
   });
 
   it('reports a broken listener without breaking the others, and stops with its activation', async () => {

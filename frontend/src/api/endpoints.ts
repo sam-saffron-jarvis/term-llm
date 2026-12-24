@@ -372,8 +372,11 @@ export const endpoints = (api: APIClient) => ({
     api.get<CompactionsDetails>(`/v1/sessions/${encoded(id)}/compactions/${sequence}`, signal),
   sessionStats: (id: string, signal?: AbortSignal) =>
     api.get<SessionStats>(`/v1/sessions/${encoded(id)}/stats`, signal),
-  sessionCost: (id: string, signal?: AbortSignal) =>
-    api.get<SessioncostReport>(`/v1/sessions/${encoded(id)}/cost`, signal),
+  sessionCost: (id: string, signal: AbortSignal, agents: boolean) =>
+    api.get<SessioncostReport>(
+      `/v1/sessions/${encoded(id)}/cost${agents ? '?agents=1' : ''}`,
+      signal,
+    ),
   sessionChildren: async (
     id: string,
     signal?: AbortSignal,

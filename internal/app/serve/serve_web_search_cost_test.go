@@ -29,7 +29,7 @@ func TestChildCostsIncludeWebSearches(t *testing.T) {
 	}
 
 	const want = 5.03 // $5 of input and three 1-cent searches
-	if got, _, err := sessioncost.Load(ctx, store, "wake-parent"); err != nil || math.Abs(got.Descendants.APIValue.Known()-want) > 1e-9 || got.Descendants.APIValue.Partial {
+	if got, _, err := sessioncost.Load(ctx, store, "wake-parent", false); err != nil || math.Abs(got.Descendants.APIValue.Known()-want) > 1e-9 || got.Descendants.APIValue.Partial {
 		t.Fatalf("delegated cost = %+v, %v, want %g", got, err, want)
 	}
 	projection, err := srv.projectSessionChildren(ctx, "wake-parent")

@@ -212,14 +212,14 @@ Agent, skill, AI, memory, job, cost and title-refresh helpers are owner-only (no
 export function activate(ui) {
   ui.header.mount(({ element }) => ui.onSessionCostChanged(cost => {
     const { usd, partial } = cost?.total.spend ?? {};
-    element.textContent = usd == null ? '' : `$${usd.toFixed(2)}${partial ? '+' : ''}`;
+    element.textContent = usd ? `${partial ? '≥' : ''}$${usd.toFixed(2)}` : '';
   }));
 }
 ```
 
 `ui.header.mount` returns unregister. Its slot persists across chats beside the controls (title row on phones). Here the renderer returns the `onSessionCostChanged` unsubscribe function for cleanup.
 
-Callbacks fire immediately and on recorded usage (`null` for drafts, loading or unavailable data). `total` combines `own` and `descendants` across nested and archived agents. `agents` lists `own` and `total` for up to 200 sessions; `agentsTruncated` never limits totals.
+Callbacks fire immediately and on recorded usage (`null` for drafts, loading or unavailable data). `total` combines `own` and `descendants` across nested and archived agents. Pass `{ agents: true }` as the second argument for `agents` (up to 200 sessions with `own` and `total`). `agentsTruncated` never limits totals.
 
 - `spend.usd`: OpenRouter charges (`reportedUsd`) plus estimated metered usage (`estimatedUsd`). Subscriptions add zero.
 - `apiValue.usd`: all usage at API list prices, including subscriptions. Never add it to spend.

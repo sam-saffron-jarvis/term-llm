@@ -21,15 +21,19 @@ type TreeSession struct {
 // archived sessions. Branches and side chats are not delegated work and have no
 // parent_id. It is one statement, so every count is from the same moment, and
 // UNION stops a corrupt parent cycle.
-func Tree(ctx context.Context, db *sql.DB, readOnly bool, rootID string) ([]TreeSession, error) {
+func Tree(ctx context.Context, db *sql.DB, readOnly bool, rootID string, details bool) ([]TreeSession, error) {
+	// Headline totals don't need to fetch potentially large session summaries.
+	labels := `'', ''`
+	if details {
+		labels = `COALESCE(s.agent, ''), COALESCE(NULLIF(s.name, ''), NULLIF(s.generated_short_title, ''), s.summary, '')`
+	}
 	rows, err := db.QueryContext(ctx, `
 WITH RECURSIVE tree(id) AS (
 	SELECT id FROM sessions WHERE id = ?1
 	UNION
 	SELECT s.id FROM tree JOIN sessions s ON s.parent_id = tree.id
 )
-SELECT s.id, COALESCE(s.parent_id, ''), COALESCE(s.agent, ''),
-       COALESCE(NULLIF(s.name, ''), NULLIF(s.generated_short_title, ''), s.summary, ''),
+SELECT s.id, COALESCE(s.parent_id, ''), `+labels+`,
        COALESCE(s.provider, ''), COALESCE(s.model, ''),
        COALESCE(s.input_tokens, 0), COALESCE(s.output_tokens, 0), COALESCE(s.cached_input_tokens, 0), COALESCE(s.cache_write_tokens, 0),
        u.session_id IS NOT NULL, `+selectColumns(db, readOnly)+`

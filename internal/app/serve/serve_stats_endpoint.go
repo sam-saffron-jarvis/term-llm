@@ -404,7 +404,7 @@ func (s *serveServer) handleSessionStats(w http.ResponseWriter, r *http.Request,
 	}
 	out := statsResponseForRuntime(rt)
 	if s.store != nil && meta != nil {
-		entries, err := s.store.ListModelUsage(r.Context(), id)
+		cost, entries, err := sessioncost.ForStats(r.Context(), s.store, meta)
 		if err != nil {
 			// A failed read is not an empty attribution: reporting it as one
 			// would drop the session's cost and turn every recorded token into
@@ -413,22 +413,6 @@ func (s *serveServer) handleSessionStats(w http.ResponseWriter, r *http.Request,
 			out.CostPartial = true
 			out.Unavailable = append(out.Unavailable, "recorded_attribution")
 		} else {
-			for i, entry := range entries {
-				entries[i].Billing = sessioncost.RowBilling(meta.Provider, meta.Model, entry)
-			}
-			// Run this even with no rows at all: a session recorded before
-			// attribution existed has its whole bucket to report as
-			// unattributed, and that is precisely the session that otherwise
-			// shows nothing.
-			cost, found, err := sessioncost.Load(r.Context(), s.store, id)
-			if err != nil {
-				log.Printf("[serve] session cost unavailable for %s: %v", id, err)
-			}
-			if !found {
-				// Losing the tree must not blank the prices we did read.
-				cost = sessioncost.Rollup(id, []session.UsageTreeSession{{ID: id, Usage: entries}})
-				out.CostPartial = true
-			}
 			s.applyDurableSessionTotals(out, rt, entries, cost, webSessionMetrics{
 				InputTokens: meta.InputTokens, OutputTokens: meta.OutputTokens,
 				CachedInputTokens: meta.CachedInputTokens, CacheWriteTokens: meta.CacheWriteTokens,

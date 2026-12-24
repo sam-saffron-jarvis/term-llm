@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
@@ -105,13 +106,19 @@ var usageColumns = []struct{ name, missing string }{
 // selectColumns selects usageColumns from alias u. Only a read-only connection
 // can be open on an older schema.
 func selectColumns(db sqliteutil.Executor, readOnly bool) string {
+	var columns []string
+	if readOnly {
+		// One schema probe for all optional columns, even on pre-v86 stores.
+		if rows, err := db.Query(`SELECT * FROM session_model_usage LIMIT 0`); err == nil {
+			columns, _ = rows.Columns()
+			rows.Close()
+		}
+	}
 	var out []string
 	for _, column := range usageColumns {
-		if readOnly {
-			if exists, err := sqliteutil.ColumnExists(db, "session_model_usage", column.name); err == nil && !exists {
-				out = append(out, column.missing)
-				continue
-			}
+		if columns != nil && !slices.Contains(columns, column.name) {
+			out = append(out, column.missing)
+			continue
 		}
 		out = append(out, "COALESCE(u."+column.name+", "+column.missing+")")
 	}

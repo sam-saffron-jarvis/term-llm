@@ -49,7 +49,7 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   getContextUsage(): Readonly<ContextUsage> | null;
   onContextUsageChanged(callback: (usage: Readonly<ContextUsage> | null) => void): () => void;
   /** Null while loading, for an unsent chat, and when no cost is available. */
-  onSessionCostChanged(callback: SessionCostListener): () => void;
+  onSessionCostChanged(callback: SessionCostListener, options?: { agents?: boolean }): () => void;
   insertComposerText(text: string): void;
   /** A line icon drawn like the app's own, including any extension replacement. */
   icon(name: string): SVGSVGElement;
@@ -90,11 +90,13 @@ export function extensionHost(
     getContextUsage: publicContextUsage,
     onContextUsageChanged: (callback: (usage: Readonly<ContextUsage> | null) => void) =>
       effect(() => callback(publicContextUsage(contextUsage.value))),
-    onSessionCostChanged: (callback: SessionCostListener) => {
-      const stop = projects.cost.subscribe(callback, (error) => reportExtensionError(id, error));
-      activation?.addEventListener('abort', stop, { once: true });
-      return stop;
-    },
+    onSessionCostChanged: (callback: SessionCostListener, options?: { agents?: boolean }) =>
+      projects.cost.subscribe(
+        callback,
+        (error) => reportExtensionError(id, error),
+        options?.agents === true,
+        activation,
+      ),
     insertComposerText: (text: string) => {
       store.composer.prompt.value += String(text);
     },

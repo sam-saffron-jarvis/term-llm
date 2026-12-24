@@ -128,7 +128,7 @@ export type SessioncostAgent = { "session_id": string; "parent_session_id"?: str
 
 export type SessioncostCost = { "spend": SessioncostSpend; "api_value": SessioncostAPIValue; };
 
-export type SessioncostReport = { "session_id": string; "total": SessioncostCost; "own": SessioncostCost; "descendants": SessioncostCost; "agents": (SessioncostAgent)[] | null; "agents_truncated"?: boolean; };
+export type SessioncostReport = { "session_id": string; "total": SessioncostCost; "own": SessioncostCost; "descendants": SessioncostCost; "agents"?: (SessioncostAgent)[]; "agents_truncated"?: boolean; };
 
 export type SessioncostSpend = { "usd": number | null; "reported_usd": number; "estimated_usd": number; "partial": boolean; };
 

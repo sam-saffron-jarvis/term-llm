@@ -1,12 +1,14 @@
 package sessioncost
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -180,6 +182,20 @@ func TestHandle(t *testing.T) {
 		if err := json.Unmarshal(rr.Body.Bytes(), &report); err != nil || rr.Code != http.StatusOK || report.SessionID != id || dollars(report.Total) != want {
 			t.Errorf("%s: %d %s (%v), want %s", id, rr.Code, rr.Body, err, want)
 		}
+	}
+	summary := get(http.MethodGet, "root")
+	if bytes.Contains(summary.Body.Bytes(), []byte(`"agents`)) {
+		t.Fatalf("unexpected breakdown: %s", summary.Body)
+	}
+	detail := httptest.NewRecorder()
+	Handle(detail, httptest.NewRequest(http.MethodGet, "/?agents=1", nil), store, "root")
+	var full, compact Report
+	if json.Unmarshal(detail.Body.Bytes(), &full) != nil || len(full.Agents) != 3 || json.Unmarshal(summary.Body.Bytes(), &compact) != nil {
+		t.Fatalf("detail response: %s", detail.Body)
+	}
+	full.Agents = nil
+	if !reflect.DeepEqual(full, compact) {
+		t.Fatal("opting into details changed cost totals")
 	}
 	if rr := get(http.MethodGet, "missing"); rr.Code != http.StatusNotFound {
 		t.Errorf("missing session: %d", rr.Code)

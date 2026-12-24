@@ -15,7 +15,7 @@ func Handle(w http.ResponseWriter, r *http.Request, store session.Store, session
 		wire.WriteOpenAIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method not allowed")
 		return
 	}
-	report, ok, err := Load(r.Context(), store, sessionID)
+	report, ok, err := Load(r.Context(), store, sessionID, r.URL.Query().Get("agents") == "1")
 	switch {
 	case err != nil:
 		log.Printf("[serve] session cost unavailable for %s: %v", sessionID, err)
