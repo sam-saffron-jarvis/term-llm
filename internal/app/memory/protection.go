@@ -117,18 +117,6 @@ func (p *memoryProtection) fragment(fragPath, content string) error {
 	return nil
 }
 
-var errRecentSize = errors.New("recent summary exceeds byte budget after compaction")
-
-func (p *memoryProtection) recent(content string, maxBytes int) error {
-	if strings.TrimSpace(content) == "" {
-		return errors.New("recent summary is empty")
-	}
-	if maxBytes <= 0 || len(content) > maxBytes {
-		return errRecentSize
-	}
-	return p.check(content)
-}
-
 // Unchecked provider output may contain secrets even when input was sanitized.
 // Keep useful diagnostics, redacting by the same owner policy; never retain an
 // unsafe error body in an unwrap chain. Cancellation identity is preserved.
@@ -198,19 +186,6 @@ func (p *memoryProtection) message(msg session.Message) session.Message {
 		}
 	}
 	return msg
-}
-
-func (p *memoryProtection) promotePrompt(changed []memorydb.Fragment, existingRecent string) string {
-	safe := make([]memorydb.Fragment, 0, len(changed))
-	for _, frag := range changed {
-		if p.excluded(frag.Path) {
-			continue
-		}
-		frag.Path = p.sanitize(frag.Path)
-		frag.Content = p.sanitize(frag.Content)
-		safe = append(safe, frag)
-	}
-	return p.sanitize(buildPromotePrompt(safe, p.sanitize(existingRecent)))
 }
 
 // Check both the model's original fields and the exact normalized values used

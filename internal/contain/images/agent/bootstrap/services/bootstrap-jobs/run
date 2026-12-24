@@ -49,7 +49,7 @@ term-llm jobs create --data "{
   \"misfire_policy\": \"skip\"
 }"
 
-# update-recent — promote recent fragments into the agent's recent.md
+# update-recent — update the agent's recent.md from new session activity
 term-llm jobs create --data "{
   \"name\": \"update-recent\",
   \"enabled\": true,

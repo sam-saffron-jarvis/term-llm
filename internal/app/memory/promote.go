@@ -2,39 +2,26 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/session"
 )
 
 const (
+	// DefaultRecentMaxBytes caps recent.md for every command that writes it.
 	DefaultRecentMaxBytes         = 10000
 	defaultInitialPromoteLookback = 7 * 24 * time.Hour
-
-	// estimatedCharsPerWord is used to derive a word target from the byte cap.
-	estimatedCharsPerWord = 6
-
-	memoryPromoteSystemInstructionTemplate = `You are a memory curator. Given recently changed memory fragments and the current recent.md, produce an updated recent.md.
-
-Rules:
-- Target **%d words maximum** — treat this as a hard limit, not a guideline.
-- Compress aggressively: merge related facts, drop low-value or stale details, prefer dense bullet points over prose.
-- Prioritise: active projects, recent events, infrastructure facts, preferences, API/config details that would be painful to re-derive.
-- Keep memory-palace shape: group facts into stable rooms such as User / Preferences, Projects, Infrastructure / tools, Open loops, and Recent work when those rooms are useful.
-- Drop: transient observations, resolved issues, one-off tasks, anything already obvious from context.
-- Incorporate new/changed fragments; if they conflict with existing content, prefer the newer version.
-- Preserve useful structure (dates, headers, palace rooms) but trim ruthlessly within each section.
-- Replace superseded facts instead of preserving history.
-- Output ONLY the raw markdown — no commentary, no code fences.`
 )
 
 // PromoteOptions configures `memory promote`.
@@ -57,8 +44,8 @@ type memoryPromoteOptions struct {
 // Promote promotes recently changed fragments into recent.md.
 func Promote(opts PromoteOptions) error {
 	env := opts.Env
-	if opts.RecentMaxBytes <= 0 {
-		return fmt.Errorf("--recent-max-bytes must be > 0")
+	if _, err := recentBudget("--recent-max-bytes", opts.RecentMaxBytes, 1); err != nil {
+		return err
 	}
 
 	cfg, err := env.LoadConfig()
@@ -78,19 +65,13 @@ func Promote(opts PromoteOptions) error {
 		cfg.ApplyOverrides("", strings.TrimSpace(opts.Model))
 	}
 
-	provider, err := llm.NewProvider(cfg)
-	if err != nil {
-		return err
-	}
-	engine := env.NewEngine(provider, cfg)
-
 	store, err := env.OpenStore()
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 
-	_, err = runMemoryPromoteFlow(context.Background(), env, cfg, engine, store, memoryPromoteOptions{
+	_, err = runMemoryPromoteFlow(context.Background(), env, cfg, nil, store, memoryPromoteOptions{
 		Agent:          env.AgentFilter(),
 		Since:          opts.Since,
 		RecentMaxBytes: opts.RecentMaxBytes,
@@ -100,6 +81,8 @@ func Promote(opts PromoteOptions) error {
 	return err
 }
 
+// runMemoryPromoteFlow uses engine when given one, and otherwise builds one only
+// if there is evidence to send: an idle run needs no provider.
 func runMemoryPromoteFlow(ctx context.Context, env Env, cfg *config.Config, engine *engine.Engine, store *memorydb.Store, opts memoryPromoteOptions) (int, error) {
 	var err error
 	env, err = env.withProtection(cfg)
@@ -116,107 +99,99 @@ func runMemoryPromoteFlow(ctx context.Context, env Env, cfg *config.Config, engi
 	if maxBytes <= 0 {
 		maxBytes = DefaultRecentMaxBytes
 	}
-	maxWords := maxBytes / estimatedCharsPerWord
 
 	recentPath, err := resolveAgentRecentPath(env, cfg, agentName)
 	if err != nil {
 		return 0, err
 	}
 
-	buildUpdatedRecent := func(changed []memorydb.Fragment, existingRecent string) (string, error) {
-		prompt := env.protection.promotePrompt(changed, existingRecent)
-		updatedRecent, err := runMemoryPromoteRequest(ctx, engine, strings.TrimSpace(opts.Model), prompt, maxWords, env.debugRaw(), env.protection)
-		if err != nil {
-			return "", err
-		}
-		if err := env.protection.check(updatedRecent); err != nil {
-			return "", err
-		}
-		updatedRecent = strings.TrimSpace(updatedRecent)
-		updatedRecent, err = fitUpdatedRecentWithinBudget(ctx, engine, strings.TrimSpace(opts.Model), updatedRecent, maxWords, maxBytes, maxBytes, env.debugRaw(), env.protection)
-		if err != nil {
-			return "", err
-		}
-		if err := env.protection.check(updatedRecent); err != nil {
-			return "", err
-		}
-		updatedRecent = strings.TrimSpace(updatedRecent)
-		if err := env.protection.recent(updatedRecent, maxBytes); err != nil {
-			return "", err
-		}
-		return updatedRecent, nil
-	}
-
-	if opts.DryRun {
-		now := time.Now().UTC()
-		changed, _, err := collectPromoteChangedFragments(ctx, store, agentName, opts.Since, now)
-		if err != nil {
-			return 0, err
-		}
-		changed = env.protection.included(changed)
-		if len(changed) == 0 {
-			if !opts.QuietNothing {
-				fmt.Println("Nothing to promote.")
+	promoted := 0
+	editor := recentEditor{
+		Store: store, Agent: agentName, Path: recentPath, MaxBytes: maxBytes, DryRun: opts.DryRun, Protection: env.protection,
+		Collect: func(now time.Time, missing bool) (recentInput, error) {
+			input, count, err := collectPromoteInput(ctx, env, cfg, store, agentName, opts.Since, now, missing)
+			promoted = count
+			return input, err
+		},
+		Propose: func(prompt string) ([]json.RawMessage, error) {
+			if engine == nil {
+				provider, err := llm.NewProvider(cfg)
+				if err != nil {
+					return nil, err
+				}
+				engine = env.NewEngine(provider, cfg)
 			}
-			return 0, nil
-		}
-		existingRecent, err := loadRecentContent(recentPath)
-		if err != nil {
-			return 0, err
-		}
-		updatedRecent, err := buildUpdatedRecent(changed, existingRecent)
-		if err != nil {
-			return 0, err
-		}
-		fmt.Print(updatedRecent)
-		if !strings.HasSuffix(updatedRecent, "\n") {
-			fmt.Println()
-		}
-		return len(changed), nil
+			return requestRecentEdits(ctx, engine, opts.Model, prompt, maxBytes, env.debugRaw(), env.protection)
+		},
 	}
-
-	promotedCount := 0
-	if err := withLockedRecentFile(recentPath, func() error {
-		now := time.Now().UTC()
-		changed, _, err := collectPromoteChangedFragments(ctx, store, agentName, opts.Since, now)
-		if err != nil {
-			return err
-		}
-		changed = env.protection.included(changed)
-		if len(changed) == 0 {
-			if !opts.QuietNothing {
-				fmt.Println("Nothing to promote.")
-			}
-			return nil
-		}
-
-		existingRecent, err := loadRecentContent(recentPath)
-		if err != nil {
-			return err
-		}
-
-		updatedRecent, err := buildUpdatedRecent(changed, existingRecent)
-		if err != nil {
-			return err
-		}
-		if err := writeRecentFileAtomically(recentPath, updatedRecent); err != nil {
-			return fmt.Errorf("write recent.md: %w", err)
-		}
-
-		if err := store.SetMeta(ctx, memoryPromoteMetaKey(agentName), now.Format(time.RFC3339)); err != nil {
-			return fmt.Errorf("update last promoted timestamp: %w", err)
-		}
-
-		promotedCount = len(changed)
-		return nil
-	}); err != nil {
+	if err := editor.run(ctx); err != nil {
 		return 0, err
 	}
-
-	if promotedCount > 0 {
-		fmt.Printf("Promoted %d fragments into recent.md\n", promotedCount)
+	if promoted == 0 && !opts.QuietNothing {
+		fmt.Println("Nothing to promote: no changed fragments.")
 	}
-	return promotedCount, nil
+	if promoted > 0 && !opts.DryRun {
+		fmt.Printf("Promoted %d fragments into recent.md\n", promoted)
+	}
+	return promoted, nil
+}
+
+// collectPromoteInput supplies every fragment changed since the last promotion.
+// For a missing file it adds other recent fragments, without moving a checkpoint
+// for them.
+func collectPromoteInput(ctx context.Context, env Env, cfg *config.Config, store *memorydb.Store, agentName string, since time.Duration, now time.Time, missing bool) (input recentInput, promoted int, err error) {
+	changed, cutoff, err := collectPromoteChangedFragments(ctx, store, agentName, since, now)
+	if err != nil {
+		return input, 0, err
+	}
+	changed = env.protection.included(changed)
+	var others []memorydb.Fragment
+	if missing {
+		if others, err = listRecentFragments(ctx, store, agentName, env.protection); err != nil {
+			return input, 0, err
+		}
+		others = slices.DeleteFunc(others, func(frag memorydb.Fragment) bool {
+			return slices.ContainsFunc(changed, func(c memorydb.Fragment) bool { return c.ID == frag.ID })
+		})
+	}
+	if len(changed)+len(others) == 0 {
+		return input, 0, nil
+	}
+
+	var sessions session.Store
+	if env.SessionStoreConfig != nil {
+		// Sessions only date mined facts. Without them those facts may be added
+		// but cannot change anything.
+		if opened, err := openReadOnlySessionStore(env, cfg); err == nil {
+			defer opened.Close()
+			sessions = opened
+		}
+	}
+	var evidence recentEvidence
+	if err := evidence.addFragments(ctx, store, sessions, changed, math.MaxInt, env.protection); err != nil {
+		return input, 0, err
+	}
+	if err := evidence.addFragments(ctx, store, sessions, others, DefaultUpdateRecentFragmentChars, env.protection); err != nil {
+		return input, 0, err
+	}
+	input.Evidence, input.Sources = evidence.String(), evidence.sources
+
+	if len(changed) == 0 {
+		return input, 0, nil
+	}
+	if since > 0 {
+		// A --since window can be narrower than the backlog. Fragments it left
+		// unread must not be marked promoted.
+		backlog, _, err := collectPromoteChangedFragments(ctx, store, agentName, 0, now)
+		if err != nil {
+			return input, 0, err
+		}
+		if slices.ContainsFunc(env.protection.included(backlog), func(frag memorydb.Fragment) bool { return !frag.UpdatedAt.After(cutoff) }) {
+			return input, len(changed), nil
+		}
+	}
+	input.Checkpoints = []memorydb.MetaUpdate{{Key: memoryPromoteMetaKey(agentName), Value: now.Format(time.RFC3339Nano), Merge: memorydb.MetaMaxTime}}
+	return input, len(changed), nil
 }
 
 func collectPromoteChangedFragments(ctx context.Context, store *memorydb.Store, agentName string, since time.Duration, now time.Time) ([]memorydb.Fragment, time.Time, error) {
@@ -235,7 +210,7 @@ func collectPromoteChangedFragments(ctx context.Context, store *memorydb.Store, 
 
 	changed := make([]memorydb.Fragment, 0, len(fragments))
 	for _, frag := range fragments {
-		if frag.UpdatedAt.After(cutoff) {
+		if frag.UpdatedAt.After(cutoff) && !frag.UpdatedAt.After(now) {
 			changed = append(changed, frag)
 		}
 	}
@@ -307,74 +282,6 @@ func resolveAgentRecentPath(env Env, cfg *config.Config, agentName string) (stri
 		return "", fmt.Errorf("resolve config dir: %w", err)
 	}
 	return filepath.Join(configDir, "agents", agentName, "memory", "recent.md"), nil
-}
-
-func loadRecentContent(recentPath string) (string, error) {
-	data, err := os.ReadFile(recentPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil
-		}
-		return "", fmt.Errorf("read current recent.md: %w", err)
-	}
-	return string(data), nil
-}
-
-func buildPromotePrompt(changed []memorydb.Fragment, existingRecent string) string {
-	var b strings.Builder
-	for _, frag := range changed {
-		b.WriteString("## ")
-		b.WriteString(frag.Path)
-		b.WriteString("\n\n")
-		b.WriteString(strings.TrimSpace(frag.Content))
-		b.WriteString("\n\n---\n\n")
-	}
-	b.WriteString("## Current recent.md:\n\n")
-	b.WriteString(existingRecent)
-	return b.String()
-}
-
-func runMemoryPromoteRequest(ctx context.Context, engine *engine.Engine, model, prompt string, maxWords int, debugRaw bool, protection *memoryProtection) (string, error) {
-	prompt = protection.sanitize(prompt)
-	debugRaw = protection.prepareDebug(engine, debugRaw)
-	sysInstruction := fmt.Sprintf(memoryPromoteSystemInstructionTemplate, maxWords)
-	req := core.Request{
-		Model:     strings.TrimSpace(model),
-		Ephemeral: true,
-		Messages: []core.Message{
-			core.SystemText(sysInstruction),
-			core.UserText(prompt),
-		},
-		MaxTurns: 1,
-		DebugRaw: debugRaw,
-	}
-
-	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		return "", protection.providerError("memory promotion provider operation failed", err)
-	}
-	defer stream.Close()
-
-	var b strings.Builder
-	for {
-		ev, err := stream.Recv()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", protection.providerError("memory promotion provider operation failed", err)
-		}
-		switch ev.Type {
-		case core.EventTextDelta:
-			b.WriteString(ev.Text)
-		case core.EventError:
-			if ev.Err != nil {
-				return "", protection.providerError("memory promotion provider operation failed", ev.Err)
-			}
-		}
-	}
-
-	return b.String(), nil
 }
 
 func memoryPromoteMetaKey(agent string) string {

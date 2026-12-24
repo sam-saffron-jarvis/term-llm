@@ -2,8 +2,8 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -14,16 +14,16 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
 )
 
 const (
 	DefaultUpdateRecentMaxInputChars = 120000
-	DefaultUpdateRecentTargetTokens  = 4000
-	memoryUpdateRecentHighWaterPct   = 120 // high water mark = target * 120 / 100
-	memoryUpdateRecentCharsPerToken  = 4   // chars-per-token estimate
+	// DefaultUpdateRecentTargetTokens gives update-recent the same cap as promote.
+	DefaultUpdateRecentTargetTokens = DefaultRecentMaxBytes / memoryUpdateRecentBytesPerToken
+	memoryUpdateRecentBytesPerToken = 4   // estimate
+	memoryUpdateRecentLabelBytes    = 120 // session title or origin
 
 	memoryUpdateRecentUserCharCap      = 2000
 	memoryUpdateRecentAssistantCharCap = 2000
@@ -46,20 +46,20 @@ type memoryUpdateRecentSession struct {
 	Number    int64
 	Status    session.SessionStatus
 	UpdatedAt time.Time
+	Origin    string
+	Title     string
 }
 
-// UpdateRecent updates recent.md with terse summaries of new session activity.
+// UpdateRecent applies new session activity to recent.md.
 func UpdateRecent(opts UpdateRecentOptions) error {
 	env := opts.Env
 	if opts.MaxInputChars <= 0 {
 		return fmt.Errorf("--max-input-chars must be > 0")
 	}
-	if opts.TargetTokens <= 0 {
-		return fmt.Errorf("--target-recent-tokens must be > 0")
+	maxBytes, err := recentBudget("--target-recent-tokens", opts.TargetTokens, memoryUpdateRecentBytesPerToken)
+	if err != nil {
+		return err
 	}
-
-	targetChars := opts.TargetTokens * memoryUpdateRecentCharsPerToken
-	highWaterChars := targetChars * memoryUpdateRecentHighWaterPct / 100
 
 	cfg, err := env.LoadConfig()
 	if err != nil {
@@ -94,134 +94,58 @@ func UpdateRecent(opts UpdateRecentOptions) error {
 		return err
 	}
 
-	var engine *engine.Engine
-	var reqModel string
-	buildUpdatedRecent := func(sessionSnippets, existingRecent, fragmentsText string) (string, error) {
-		if engine == nil {
-			provider, model, err := newMemoryUpdateRecentProvider(cfg, strings.TrimSpace(opts.Model))
+	editor := recentEditor{
+		Store: store, Agent: agentName, Path: recentPath, MaxBytes: maxBytes, DryRun: env.DryRun, Protection: env.protection,
+		Collect: func(now time.Time, missing bool) (recentInput, error) {
+			return collectUpdateRecent(ctx, store, sessStore, agentName, opts, now, missing, env.protection)
+		},
+		Propose: func(prompt string) ([]json.RawMessage, error) {
+			// An idle run needs no provider, so build one only when asked.
+			provider, model, err := newMemoryUpdateRecentProvider(cfg, opts.Model)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			reqModel = model
-			engine = env.NewEngine(provider, cfg)
-		}
-
-		updatedRecent, err := runMemoryUpdateRecentRequest(ctx, engine, reqModel, protectionOrDefault(env.protection).sanitize(sessionSnippets), protectionOrDefault(env.protection).sanitize(existingRecent), protectionOrDefault(env.protection).sanitize(fragmentsText), opts.TargetTokens, targetChars, env.debugRaw(), env.protection)
-		if err != nil {
-			return "", err
-		}
-		if err := protectionOrDefault(env.protection).check(updatedRecent); err != nil {
-			return "", err
-		}
-		updatedRecent = strings.TrimSpace(updatedRecent)
-		updatedRecent, err = fitUpdatedRecentWithinBudget(ctx, engine, reqModel, updatedRecent, opts.TargetTokens, targetChars, highWaterChars, env.debugRaw(), env.protection)
-		if err != nil {
-			return "", err
-		}
-		if err := protectionOrDefault(env.protection).check(updatedRecent); err != nil {
-			return "", err
-		}
-		updatedRecent = strings.TrimSpace(updatedRecent)
-		if err := protectionOrDefault(env.protection).recent(updatedRecent, highWaterChars); err != nil {
-			return "", err
-		}
-		return updatedRecent, nil
+			return requestRecentEdits(ctx, env.NewEngine(provider, cfg), model, prompt, maxBytes, env.debugRaw(), env.protection)
+		},
 	}
+	return editor.run(ctx)
+}
 
-	if env.DryRun {
-		lastUpdatedRecentAt, err := readLastUpdatedRecentAt(ctx, store, agentName)
-		if err != nil {
-			return err
-		}
-		input, err := collectMemoryUpdateRecentInput(ctx, store, sessStore, agentName, lastUpdatedRecentAt, opts.MaxInputChars, env.protection)
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(input.Text) == "" {
-			return nil
-		}
-		existingRecent, err := loadRecentContent(recentPath)
-		if err != nil {
-			return err
-		}
-		fragmentsText, err := loadRecentFragmentsText(ctx, store, agentName, opts.FragmentChars, env.protection)
-		if err != nil {
-			return err
-		}
-		updatedRecent, err := buildUpdatedRecent(input.Text, existingRecent, fragmentsText)
-		if err != nil {
-			return err
-		}
-		fmt.Print(updatedRecent)
-		if !strings.HasSuffix(updatedRecent, "\n") {
-			fmt.Println()
-		}
-		return nil
+// collectUpdateRecent supplies unread messages, with recent fragments beside
+// them for context. Fragments alone are evidence only when the file is missing.
+func collectUpdateRecent(ctx context.Context, store *memorydb.Store, sessStore session.Store, agentName string, opts UpdateRecentOptions, now time.Time, missing bool, protection *memoryProtection) (recentInput, error) {
+	lastUpdatedRecentAt, err := readLastUpdatedRecentAt(ctx, store, agentName)
+	if err != nil {
+		return recentInput{}, err
 	}
-
-	if err := withLockedRecentFile(recentPath, func() error {
-		lastUpdatedRecentAt, err := readLastUpdatedRecentAt(ctx, store, agentName)
-		if err != nil {
-			return err
-		}
-		// Capture the next checkpoint before enumerating sessions so activity that
-		// arrives during this run remains eligible for the next one.
-		nextUpdatedRecentAt := time.Now().UTC()
-
-		input, err := collectMemoryUpdateRecentInput(ctx, store, sessStore, agentName, lastUpdatedRecentAt, opts.MaxInputChars, env.protection)
-		if err != nil {
-			return err
-		}
-		nextUpdatedRecentAt = nextUpdateRecentCheckpoint(nextUpdatedRecentAt, input)
-		if strings.TrimSpace(input.Text) == "" {
-			if input.Exhausted {
-				if err := store.SetMeta(ctx, memoryUpdateRecentMetaKey(agentName), nextUpdatedRecentAt.Format(time.RFC3339)); err != nil {
-					return fmt.Errorf("update last update-recent timestamp: %w", err)
-				}
-			}
-			return nil
-		}
-
-		fragmentsText, err := loadRecentFragmentsText(ctx, store, agentName, opts.FragmentChars, env.protection)
-		if err != nil {
-			return err
-		}
-		existingRecent, err := loadRecentContent(recentPath)
-		if err != nil {
-			return err
-		}
-
-		updatedRecent, err := buildUpdatedRecent(input.Text, existingRecent, fragmentsText)
-		if err != nil {
-			return err
-		}
-		if err := writeRecentFileAtomically(recentPath, updatedRecent); err != nil {
-			return fmt.Errorf("write recent.md: %w", err)
-		}
-
-		sessionIDs := make([]string, 0, len(input.Offsets))
-		for sessionID := range input.Offsets {
-			sessionIDs = append(sessionIDs, sessionID)
-		}
-		sort.Strings(sessionIDs)
-		for _, sessionID := range sessionIDs {
-			if err := store.SetMeta(ctx, updateRecentOffsetMetaKey(sessionID), strconv.Itoa(input.Offsets[sessionID])); err != nil {
-				return fmt.Errorf("persist update-recent offset for session %s: %w", sessionID, err)
-			}
-		}
-
-		if input.Exhausted {
-			if err := store.SetMeta(ctx, memoryUpdateRecentMetaKey(agentName), nextUpdatedRecentAt.Format(time.RFC3339)); err != nil {
-				return fmt.Errorf("update last update-recent timestamp: %w", err)
-			}
-		}
-
-		return nil
-	}); err != nil {
-		return err
+	read, err := collectMemoryUpdateRecentInput(ctx, store, sessStore, agentName, lastUpdatedRecentAt, opts.MaxInputChars, protection)
+	if err != nil {
+		return recentInput{}, err
 	}
-
-	return nil
+	input := recentInput{Evidence: read.Text, Sources: read.Sources}
+	for sessionID, offset := range read.Offsets {
+		input.Checkpoints = append(input.Checkpoints, memorydb.MetaUpdate{Key: updateRecentOffsetMetaKey(sessionID), Value: strconv.Itoa(offset), Merge: memorydb.MetaMaxInt})
+	}
+	if read.Exhausted && (len(read.Offsets) > 0 || read.Changed) {
+		// now predates the session listing, so activity that arrives during this
+		// run remains eligible for the next one.
+		next := nextUpdateRecentCheckpoint(now, read)
+		input.Checkpoints = append(input.Checkpoints, memorydb.MetaUpdate{Key: memoryUpdateRecentMetaKey(agentName), Value: next.Format(time.RFC3339Nano), Merge: memorydb.MetaMaxTime})
+	}
+	if (len(input.Sources) == 0 && !missing) || opts.FragmentChars <= 0 {
+		return input, nil
+	}
+	fragments, err := listRecentFragments(ctx, store, agentName, protection)
+	if err != nil {
+		return recentInput{}, err
+	}
+	evidence := recentEvidence{sources: input.Sources}
+	evidence.WriteString(input.Evidence)
+	if err := evidence.addFragments(ctx, store, sessStore, fragments, opts.FragmentChars, protection); err != nil {
+		return recentInput{}, err
+	}
+	input.Evidence, input.Sources = evidence.String(), evidence.sources
+	return input, nil
 }
 
 // resolveUpdateRecentPath returns the path to recent.md, honouring the -f flag.
@@ -270,201 +194,6 @@ func newMemoryUpdateRecentProvider(cfg *config.Config, modelOverride string) (co
 	return provider, modelOverride, nil
 }
 
-func runMemoryUpdateRecentRequest(ctx context.Context, engine *engine.Engine, model, sessionSnippets, existingRecent, fragmentsText string, targetTokens, targetChars int, debugRaw bool, protection *memoryProtection) (string, error) {
-	debugRaw = protection.prepareDebug(engine, debugRaw)
-	req := core.Request{
-		Model:     strings.TrimSpace(model),
-		Ephemeral: true,
-		Messages: []core.Message{
-			core.SystemText(memoryUpdateRecentSystemPrompt(targetTokens, targetChars)),
-			core.UserText(protection.sanitize(memoryUpdateRecentUserPrompt(sessionSnippets, existingRecent, fragmentsText))),
-		},
-		MaxTurns: 1,
-		DebugRaw: debugRaw,
-	}
-
-	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		return "", protection.providerError("recent-memory provider operation failed", err)
-	}
-	defer stream.Close()
-
-	var b strings.Builder
-	for {
-		ev, err := stream.Recv()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", protection.providerError("recent-memory provider operation failed", err)
-		}
-		switch ev.Type {
-		case core.EventTextDelta:
-			b.WriteString(ev.Text)
-		case core.EventError:
-			if ev.Err != nil {
-				return "", protection.providerError("recent-memory provider operation failed", ev.Err)
-			}
-		}
-	}
-
-	content := b.String()
-	if strings.TrimSpace(content) == "" {
-		return "", fmt.Errorf("update-recent generation returned empty text; recent.md and checkpoints are unchanged; retry the update")
-	}
-	return content, nil
-}
-
-func runMemoryCompactRecentRequest(ctx context.Context, engine *engine.Engine, model, candidateRecent string, targetTokens, targetChars int, debugRaw bool, protection *memoryProtection) (string, error) {
-	debugRaw = protection.prepareDebug(engine, debugRaw)
-	req := core.Request{
-		Model:     strings.TrimSpace(model),
-		Ephemeral: true,
-		Messages: []core.Message{
-			core.SystemText(memoryCompactRecentSystemPrompt(targetTokens, targetChars)),
-			core.UserText(protection.sanitize(memoryCompactRecentUserPrompt(candidateRecent))),
-		},
-		MaxTurns: 1,
-		DebugRaw: debugRaw,
-	}
-
-	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		return "", protection.providerError("recent-memory provider operation failed", err)
-	}
-	defer stream.Close()
-
-	var b strings.Builder
-	for {
-		ev, err := stream.Recv()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", protection.providerError("recent-memory provider operation failed", err)
-		}
-		switch ev.Type {
-		case core.EventTextDelta:
-			b.WriteString(ev.Text)
-		case core.EventError:
-			if ev.Err != nil {
-				return "", protection.providerError("recent-memory provider operation failed", ev.Err)
-			}
-		}
-	}
-
-	content := b.String()
-	if strings.TrimSpace(content) == "" {
-		return "", fmt.Errorf("update-recent compaction returned empty text; recent.md and checkpoints are unchanged; retry the update")
-	}
-	return content, nil
-}
-
-func fitUpdatedRecentWithinBudget(ctx context.Context, engine *engine.Engine, model, updatedRecent string, targetTokens, targetChars, highWaterChars int, debugRaw bool, protection *memoryProtection) (string, error) {
-	if len([]byte(updatedRecent)) <= highWaterChars {
-		return updatedRecent, nil
-	}
-
-	compacted, err := runMemoryCompactRecentRequest(ctx, engine, model, updatedRecent, targetTokens, targetChars, debugRaw, protection)
-	if err != nil {
-		return "", err
-	}
-	if len([]byte(compacted)) <= highWaterChars {
-		return compacted, nil
-	}
-	return "", errRecentSize
-}
-
-func memoryUpdateRecentSystemPrompt(targetTokens, targetChars int) string {
-	return fmt.Sprintf(`You are a memory curator. You maintain a concise recent memory file for an AI assistant named Jarvis.
-
-Given RECENT MEMORY FRAGMENTS (distilled facts from past sessions), RECENT SESSION SNIPPETS (raw recent activity), and the CURRENT RECENT MEMORY, output the complete updated memory file integrating the new activity.
-
-The fragments are the primary source of truth for established facts. The session snippets capture the latest activity not yet in fragments.
-
-The file is a compact current-state working memory, not a changelog.
-
-Rules:
-- Target total output: ~%d tokens (~%d characters). Treat this as a soft ceiling on the whole document.
-- Use this structure when relevant: ## Current state, then compact ### memory-palace rooms such as User / preferences, Projects, Infrastructure / tools, Active work, Open issues / quirks, Recent completed work, Temporary notes.
-- Prefer latest truth over historical sequence.
-- Replace superseded facts instead of keeping old and new versions.
-- Drop resolved or stale items unless they still affect current behaviour over the next few days.
-- Keep durable long-term facts out unless they are actively relevant right now or needed to orient the palace.
-- Be extremely terse: facts only, no prose, no filler.
-- Output only the content, no code fences, no commentary.`, targetTokens, targetChars)
-}
-
-func memoryCompactRecentSystemPrompt(targetTokens, targetChars int) string {
-	return fmt.Sprintf(`You are compacting a recent memory file for Jarvis.
-
-Given a candidate recent.md that is too large, rewrite it into a smaller current-state working memory file.
-
-Rules:
-- Target total output: ~%d tokens (~%d characters). Treat this as a hard target.
-- Preserve the newest and most actionable facts.
-- Prefer latest truth over history; replace superseded facts.
-- Keep stable palace rooms only when they help retrieval; merge tiny or empty rooms.
-- Drop resolved, duplicated, stale, or low-value detail aggressively.
-- Keep the file as compact current-state memory, not a dated log or archive.
-- Use short headings and bullets only when they earn their keep.
-- Output only the content, no code fences, no commentary.`, targetTokens, targetChars)
-}
-
-func memoryUpdateRecentUserPrompt(sessionSnippets, existingRecent, fragmentsText string) string {
-	var b strings.Builder
-	if fragmentsText != "" {
-		b.WriteString("RECENT MEMORY FRAGMENTS:\n\n")
-		b.WriteString(fragmentsText)
-		b.WriteString("\n\n===\n\n")
-	}
-	b.WriteString("RECENT SESSION SNIPPETS:\n\n")
-	b.WriteString(sessionSnippets)
-	b.WriteString("\n\n===\n\nCURRENT RECENT MEMORY:\n\n")
-	b.WriteString(existingRecent)
-	return b.String()
-}
-
-// loadRecentFragmentsText returns up to maxChars of fragment content for the given agent,
-// ordered by most recently created first (newest fragments first).
-func loadRecentFragmentsText(ctx context.Context, store *memorydb.Store, agentName string, maxChars int, protection *memoryProtection) (string, error) {
-	if maxChars <= 0 {
-		return "", nil
-	}
-	fragments, err := store.ListFragments(ctx, memorydb.ListOptions{
-		Agent: agentName,
-		Limit: 500, // fetch a generous batch; we'll stop at maxChars
-	})
-	if err != nil {
-		return "", fmt.Errorf("list fragments for update-recent: %w", err)
-	}
-
-	var b strings.Builder
-	for _, f := range fragments {
-		if protection.excluded(f.Path) {
-			continue
-		}
-		f.Path = protection.sanitize(f.Path)
-		content := strings.TrimSpace(protection.sanitize(f.Content))
-		if content == "" {
-			continue
-		}
-		entry := fmt.Sprintf("[%s]\n%s\n", f.Path, content)
-		if b.Len()+len(entry) > maxChars {
-			break
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(entry)
-	}
-	return b.String(), nil
-}
-
-func memoryCompactRecentUserPrompt(candidateRecent string) string {
-	return fmt.Sprintf("CANDIDATE RECENT MEMORY TO COMPACT:\n\n%s", candidateRecent)
-}
-
 // nextUpdateRecentCheckpoint keeps the checkpoint at or before any active
 // session deferred by this run, so the next run lists it again.
 func nextUpdateRecentCheckpoint(runStart time.Time, input memoryUpdateRecentInput) time.Time {
@@ -482,6 +211,10 @@ func listUpdateRecentSessions(ctx context.Context, sessStore session.Store, agen
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("list memory source sessions: %w", err)
 	}
+
+	// Some session writes store whole-second times. Reread the checkpoint's own
+	// second; message offsets keep that from repeating anything.
+	updatedAtOrAfter = updatedAtOrAfter.Truncate(time.Second)
 
 	seen := map[string]struct{}{}
 	var deferredFrom time.Time
@@ -505,6 +238,8 @@ func listUpdateRecentSessions(ctx context.Context, sessStore session.Store, agen
 			Number:    summary.Number,
 			Status:    summary.Status,
 			UpdatedAt: summary.UpdatedAt,
+			Origin:    string(summary.Origin),
+			Title:     summary.PreferredLongTitle(),
 		})
 		seen[summary.ID] = struct{}{}
 	}
@@ -535,10 +270,14 @@ func listUpdateRecentSessions(ctx context.Context, sessStore session.Store, agen
 
 type memoryUpdateRecentInput struct {
 	Text      string
+	Sources   []recentSource // one per numbered message in Text
 	Offsets   map[string]int
 	Exhausted bool
-	// DeferredFrom is the earliest UpdatedAt of an active session skipped
-	// because a turn may still be writing to it. The next checkpoint must not
+	// Changed reports a listed session newer than the checkpoint. Without one or
+	// new offsets, moving the checkpoint would only be churn.
+	Changed bool
+	// DeferredFrom is the earliest UpdatedAt of a session skipped because a turn
+	// may still be writing to it or because it is current. The next checkpoint must not
 	// pass it, or the session would be filtered out until its next activity.
 	DeferredFrom time.Time
 }
@@ -560,19 +299,31 @@ func collectMemoryUpdateRecentInput(ctx context.Context, store *memorydb.Store, 
 	}
 
 	trackedOffsets := map[string]int{}
-	var inputBuilder strings.Builder
+	var evidence recentEvidence
 	exhausted := true
+	changed := len(sessions) > 0 && sessions[0].UpdatedAt.After(updatedAtOrAfter) // newest first
+	result := func(exhausted bool) memoryUpdateRecentInput {
+		return memoryUpdateRecentInput{Text: evidence.String(), Sources: evidence.sources, Offsets: trackedOffsets, Exhausted: exhausted, Changed: changed, DeferredFrom: deferredFrom}
+	}
 
 	for i, sess := range sessions {
-		if currentID != "" && sess.ID == currentID {
-			continue
-		}
-
 		startOffset, err := readUpdateRecentOffset(ctx, store, sess.ID)
 		if err != nil {
 			return memoryUpdateRecentInput{}, err
 		}
+		if currentID != "" && sess.ID == currentID {
+			unread, err := sessStore.GetMessagesFrom(ctx, sess.ID, startOffset, 1)
+			if err != nil {
+				return memoryUpdateRecentInput{}, fmt.Errorf("check current session %s: %w", sess.ID, err)
+			}
+			if len(unread) > 0 && (deferredFrom.IsZero() || sess.UpdatedAt.Before(deferredFrom)) {
+				deferredFrom = sess.UpdatedAt
+			}
+			continue
+		}
 
+		shown := sess
+		shown.ID, shown.Origin, shown.Title = updateRecentLabel(protection, sess.ID), updateRecentLabel(protection, sess.Origin), updateRecentLabel(protection, sess.Title)
 		const messagePageSize = 100
 		headerWritten := false
 		for {
@@ -582,13 +333,13 @@ func collectMemoryUpdateRecentInput(ctx context.Context, store *memorydb.Store, 
 			}
 			for _, msg := range messages {
 				msg.TextContent = protection.sanitize(msg.TextContent)
-				stop, appendErr := appendUpdateRecentMessage(&inputBuilder, maxInputChars, sess, &headerWritten, msg)
+				stop, appendErr := appendUpdateRecentMessage(&evidence, maxInputChars, shown, &headerWritten, msg)
 				if appendErr != nil {
 					return memoryUpdateRecentInput{}, appendErr
 				}
 				if stop {
 					// Retry this message in the next batch without advancing its offset.
-					return memoryUpdateRecentInput{Text: inputBuilder.String(), Offsets: trackedOffsets, Exhausted: false, DeferredFrom: deferredFrom}, nil
+					return result(false), nil
 				}
 				// Include skipped tool/empty rows, but never unread messages.
 				startOffset = msg.Sequence + 1
@@ -597,36 +348,41 @@ func collectMemoryUpdateRecentInput(ctx context.Context, store *memorydb.Store, 
 			if len(messages) < messagePageSize {
 				break
 			}
-			if inputBuilder.Len() >= maxInputChars {
-				return memoryUpdateRecentInput{Text: inputBuilder.String(), Offsets: trackedOffsets, Exhausted: false, DeferredFrom: deferredFrom}, nil
+			if evidence.Len() >= maxInputChars {
+				return result(false), nil
 			}
 		}
-		if inputBuilder.Len() >= maxInputChars {
+		if evidence.Len() >= maxInputChars {
 			exhausted = i == len(sessions)-1
 			break
 		}
 	}
 
-	return memoryUpdateRecentInput{Text: inputBuilder.String(), Offsets: trackedOffsets, Exhausted: exhausted, DeferredFrom: deferredFrom}, nil
+	return result(exhausted), nil
 }
 
 // appendUpdateRecentMessage stops before a message that cannot fit after earlier
 // messages, so the caller can retry it without advancing the durable offset.
-func appendUpdateRecentMessage(inputBuilder *strings.Builder, maxInputChars int, sess memoryUpdateRecentSession, headerWritten *bool, msg session.Message) (bool, error) {
+func appendUpdateRecentMessage(evidence *recentEvidence, maxInputChars int, sess memoryUpdateRecentSession, headerWritten *bool, msg session.Message) (bool, error) {
 	line := formatUpdateRecentMessage(msg)
 	if line == "" {
 		return false, nil
 	}
+	source := recentSource{At: msg.CreatedAt}
+	if msg.CreatedAt.IsZero() {
+		source = recentSource{At: sess.UpdatedAt, Unresolved: true}
+	}
+	line = source.label(len(evidence.sources)+1) + " " + line
 	prefix := "\n"
 	if !*headerWritten {
 		prefix = formatUpdateRecentSessionHeader(sess) + "\n"
-		if inputBuilder.Len() > 0 {
+		if evidence.Len() > 0 {
 			prefix = "\n\n---\n\n" + prefix
 		}
 	}
-	remaining := maxInputChars - inputBuilder.Len() - len(prefix)
+	remaining := maxInputChars - evidence.Len() - len(prefix)
 	if len(line) > remaining {
-		if inputBuilder.Len() > 0 {
+		if evidence.Len() > 0 {
 			return true, nil
 		}
 		// A single message must not prevent progress. Keep the header and
@@ -644,49 +400,50 @@ func appendUpdateRecentMessage(inputBuilder *strings.Builder, maxInputChars int,
 		}
 		line = role + ": " + text[:textBudget]
 	}
-	inputBuilder.WriteString(prefix)
-	inputBuilder.WriteString(line)
+	evidence.WriteString(prefix)
+	evidence.WriteString(line)
+	evidence.sources = append(evidence.sources, source)
 	*headerWritten = true
 	return false, nil
 }
 
-func formatUpdateRecentSessionBlock(sess memoryUpdateRecentSession, messages []session.Message) string {
-	lines := make([]string, 0, len(messages))
-	for _, msg := range messages {
-		if line := formatUpdateRecentMessage(msg); line != "" {
-			lines = append(lines, line)
-		}
+func formatUpdateRecentSessionHeader(sess memoryUpdateRecentSession) string {
+	name := "#" + strconv.FormatInt(sess.Number, 10)
+	if sess.Number <= 0 {
+		name = sess.ID
 	}
-
-	if len(lines) == 0 {
-		return ""
+	fields := []string{fmt.Sprintf("Session %s - %s", name, updateRecentSessionState(sess.Status))}
+	if sess.Origin != "" {
+		fields = append(fields, sess.Origin)
 	}
-
-	var b strings.Builder
-	b.WriteString(formatUpdateRecentSessionHeader(sess) + "\n")
-	for _, line := range lines {
-		b.WriteString(line)
-		b.WriteString("\n")
+	if sess.Title != "" {
+		fields = append(fields, strconv.Quote(sess.Title))
 	}
-	return strings.TrimSpace(b.String())
+	if !sess.UpdatedAt.IsZero() {
+		fields = append(fields, "last activity "+sess.UpdatedAt.UTC().Format(time.RFC3339))
+	}
+	return "[" + strings.Join(fields, " - ") + "]"
 }
 
-func formatUpdateRecentSessionHeader(sess memoryUpdateRecentSession) string {
-	if sess.Number > 0 {
-		return fmt.Sprintf("[Session #%d - %s]", sess.Number, updateRecentSessionState(sess.Status))
+// updateRecentLabel makes untrusted session metadata safe for the header line.
+func updateRecentLabel(protection *memoryProtection, text string) string {
+	text = strings.Join(strings.Fields(protection.sanitize(text)), " ")
+	for len(text) > memoryUpdateRecentLabelBytes {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = text[:len(text)-size]
 	}
-	return fmt.Sprintf("[Session %s - %s]", sess.ID, updateRecentSessionState(sess.Status))
+	return text
 }
 
 func formatUpdateRecentMessage(msg session.Message) string {
 	switch msg.Role {
 	case core.RoleUser:
 		if text := truncateUpdateRecentText(msg.TextContent, memoryUpdateRecentUserCharCap, false); text != "" {
-			return "User: " + text
+			return "User: " + indentEvidence(text)
 		}
 	case core.RoleAssistant:
 		if text := truncateUpdateRecentText(msg.TextContent, memoryUpdateRecentAssistantCharCap, true); text != "" {
-			return "Assistant: " + text
+			return "Assistant: " + indentEvidence(text)
 		}
 	}
 	return ""

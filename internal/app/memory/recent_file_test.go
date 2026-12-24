@@ -74,7 +74,7 @@ func TestMemoryPromoteRechecksCutoffAfterWaitingForRecentLock(t *testing.T) {
 		t.Fatalf("write agent.yaml: %v", err)
 	}
 	recentPath := filepath.Join(agentDir, "memory", "recent.md")
-	if err := os.WriteFile(recentPath, []byte("old recent"), 0o644); err != nil {
+	if err := os.WriteFile(recentPath, []byte("### Rules and preferences\n\n- old recent [2026-12-01]\n"), 0o644); err != nil {
 		t.Fatalf("write recent.md: %v", err)
 	}
 
@@ -170,7 +170,11 @@ func TestWriteRecentFileAtomically_ReplacesContentWithoutLeakingTemps(t *testing
 		t.Fatalf("seed recent.md: %v", err)
 	}
 
-	if err := writeRecentFileAtomically(recentPath, "new content"); err != nil {
+	before, err := os.Stat(recentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeRecentFileAtomically(recentPath, "new content", func() error { return nil }); err != nil {
 		t.Fatalf("writeRecentFileAtomically: %v", err)
 	}
 
@@ -186,8 +190,8 @@ func TestWriteRecentFileAtomically_ReplacesContentWithoutLeakingTemps(t *testing
 	if err != nil {
 		t.Fatalf("stat recent.md: %v", err)
 	}
-	if got := info.Mode().Perm(); got != 0o644 {
-		t.Fatalf("mode = %o, want 644", got)
+	if got, want := info.Mode().Perm(), before.Mode().Perm(); got != want {
+		t.Fatalf("mode = %o, want the original %o", got, want)
 	}
 
 	leftovers, err := filepath.Glob(filepath.Join(dir, ".recent.md.*.tmp"))

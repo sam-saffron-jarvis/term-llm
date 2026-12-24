@@ -1142,7 +1142,7 @@ Show memory mining status
 
 ### `term-llm memory update-recent`
 
-Update recent.md with terse summaries of new session activity
+Update recent.md items from new session activity
 
 | Flag | Type | Description |
 |---|---|---|
@@ -1150,7 +1150,7 @@ Update recent.md with terse summaries of new session activity
 | `--fragment-chars` | int | Max chars of recent memory fragments to include in the prompt |
 | `--max-input-chars` | int | Max chars of session text to include in the prompt |
 | `--model` | string | Override model used for update-recent |
-| `--target-recent-tokens` | int | Target size of recent.md in tokens (~4 chars/token); high water mark is +20% |
+| `--target-recent-tokens` | int | Maximum size of recent.md in tokens (4 bytes/token) |
 
 ### `term-llm models`
 

@@ -105,10 +105,10 @@ func TestNativePromotionRejectsInvalidOutputBeforeMutation(t *testing.T) {
 }
 
 func TestNativePromotionAcceptsExactSafeOutput(t *testing.T) {
-	p := defaultProtection
-	for _, text := range []string{"# Recent\n\n- A durable observation.", "# Recent\n\n## Project\n\nSafe state."} {
-		if err := p.recent(text, len(text)); err != nil {
-			t.Fatal("safe native summary rejected")
+	for _, text := range []string{"A durable observation.", "- # Project: safe state."} {
+		edit := recentEdit{Text: text}
+		if reason := edit.normalizeText(defaultProtection); reason != "" || edit.Text != text {
+			t.Fatal("safe native item rejected or altered")
 		}
 	}
 	for _, path := range []string{" fragments/credentials/test.md ", `fragments\credentials\test.md`, "fragments/./credentials/test.md"} {
@@ -168,8 +168,9 @@ func TestFableProviderDetailsRemainUsefulAndRedacted(t *testing.T) {
 	}
 }
 func TestFableQualityHeuristicsAreNotHardSecurityRules(t *testing.T) {
-	for _, text := range []string{"A short plain summary.", "Rate limit handling is now exponential.", "# Configuration\n\n```yaml\nretries: 3\n```", "# Empty"} {
-		if err := defaultProtection.recent(text, 1000); err != nil {
+	for _, text := range []string{"A short plain summary.", "Rate limit handling is now exponential.", "# Configuration ```yaml retries: 3```", "# Empty"} {
+		edit := recentEdit{Text: text}
+		if reason := edit.normalizeText(defaultProtection); reason != "" {
 			t.Fatal("editorial heuristic still blocks owner memory")
 		}
 	}
