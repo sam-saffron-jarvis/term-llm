@@ -72,6 +72,9 @@ type serveRuntime struct {
 	syntheticUserCB        func(context.Context, core.Message) error
 	baseSystemPrompt       string // agent-resolved prompt before workspace skill metadata
 	systemPrompt           string
+	promptBinding          SessionInputBinding // The owning workspace, not the daemon process directory.
+	promptFrozen           bool
+	promptRenderer         func(context.Context) (string, error)
 	history                []core.Message
 	historyPersisted       bool // history matches the persisted active transcript and can safely append next turn
 	search                 bool

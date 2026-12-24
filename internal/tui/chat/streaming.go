@@ -275,6 +275,14 @@ func (m *Model) setupStreamPersistenceCallbacks(streamStart time.Time) {
 	m.engine.SetTurnCompletedCallback(turnCompleted)
 }
 
+func (m *Model) applyCompactionWithPrompt(ctx context.Context, sess *session.Session, full []session.Message, result *engine.CompactionResult) ([]session.Message, int, *session.Session, string, bool, error) {
+	if m.compactionPromptHook != nil {
+		return m.compactionPromptHook(ctx, m.store, sess, full, result, m.systemPromptOverridden, m.systemPromptOverride)
+	}
+	updated, activeStart, refreshed, err := session.ApplyCompaction(ctx, m.store, sess, full, result)
+	return updated, activeStart, refreshed, "", false, err
+}
+
 func (m *Model) streamCompactionCallback(streamSess *session.Session, generation uint64) engine.CompactionCallback {
 	streamSessionID := ""
 	if streamSess != nil {
@@ -287,7 +295,7 @@ func (m *Model) streamCompactionCallback(streamSess *session.Session, generation
 		m.pendingMu.Lock()
 		ctx, carry := session.WithPendingAssistant(ctx, m.store, streamSessionID, m.pendingAssistantMsgID)
 		m.pendingMu.Unlock()
-		updated, activeStart, refreshed, err := session.ApplyCompaction(ctx, m.store, streamSess, full, result)
+		updated, activeStart, refreshed, nextPrompt, hasPrompt, err := m.applyCompactionWithPrompt(ctx, streamSess, full, result)
 		if err != nil {
 			return err
 		}
@@ -298,6 +306,8 @@ func (m *Model) streamCompactionCallback(streamSess *session.Session, generation
 			messages:    updated,
 			activeStart: activeStart,
 			refreshed:   refreshed,
+			prompt:      nextPrompt,
+			hasPrompt:   hasPrompt,
 		}
 		if result != nil {
 			// Streaming context has its own mutex and must move immediately. Later
@@ -384,6 +394,12 @@ func (m *Model) applyCompactionToUI(msg compactionAppliedMsg) {
 	m.messagesMu.Unlock()
 	if msg.refreshed != nil {
 		m.sess = msg.refreshed
+	}
+	if msg.hasPrompt {
+		if m.config != nil {
+			m.config.Chat.Instructions = msg.prompt
+		}
+		m.runtimeSystemContext.SystemPrompt, m.runtimeSystemContext.PromptFrozen = msg.prompt, true
 	}
 	if m.engine != nil {
 		m.engine.SetContextEstimateBaseline(0, 0)

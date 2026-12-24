@@ -437,6 +437,7 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 		goalStore:           store,
 		baseSystemPrompt:    baseSystemPrompt,
 		systemPrompt:        settings.SystemPrompt,
+		promptFrozen:        r.defaults.Inputs != nil && r.defaults.Inputs.PromptFrozen,
 		search:              settings.Search,
 		forceExternalSearch: forceExternalSearch,
 		maxTurns:            settings.MaxTurns,
@@ -455,6 +456,9 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 		historyAgent:        agents.SessionHistoryIdentity(agent),
 		extensionBuilder:    agent != nil && agent.Name == "extension-builder" && agent.Source == agents.SourceBuiltin,
 		platform:            templatePlatform(req.Platform),
+	}
+	if runtime.platform == "web" && req.Engine == nil {
+		runtime.promptRenderer = r.newCompactionPromptRenderer(runtime, req.SystemMessage)
 	}
 	runtime.platformMessages = runnerChildPlatformMessages(agent, req.ChildKind)
 	if askUser, ok := sink.(runpkg.AskUserPrompter); ok {

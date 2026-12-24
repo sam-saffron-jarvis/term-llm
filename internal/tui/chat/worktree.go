@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tui/chat/promptctx"
 	"github.com/term-llm/term-llm/internal/worktree"
 	worktreerecovery "github.com/term-llm/term-llm/internal/worktree/recovery"
 )
@@ -375,7 +376,7 @@ func (m *Model) applyRuntimeDirectory(dir, worktreeDir string) error {
 	}
 
 	oldContext := m.runtimeSystemContext
-	candidate.applySkills(m.engine, m.toolMgr)
+	candidate.ApplySkillsTo(m.engine, m.toolMgr)
 	m.bindSkillMCP(&candidate)
 	prompt := candidate.SystemPrompt
 	if m.systemPromptOverridden {
@@ -383,25 +384,23 @@ func (m *Model) applyRuntimeDirectory(dir, worktreeDir string) error {
 	}
 	var oldMessage *session.Message
 	m.messagesMu.Lock()
-	for i := range m.messages {
-		if m.messages[i].Role == core.RoleSystem {
-			copyMsg := m.messages[i]
-			oldMessage = &copyMsg
-			updated := copyMsg
-			updated.Parts = []core.Part{{Type: core.PartText, Text: prompt}}
-			updated.TextContent = prompt
-			if m.store != nil && m.sess != nil && updated.ID != 0 {
-				if err := m.store.UpdateMessage(context.Background(), m.sess.ID, &updated); err != nil {
-					m.messagesMu.Unlock()
-					m.rollbackRuntimeDirectory(rollbackBase, oldCWD, oldWorktree, oldMessage, oldContext)
-					return fmt.Errorf("persist refreshed system prompt: %w", err)
-				}
+	if start := m.compactionIdx; start >= 0 && start < len(m.messages) && m.messages[start].Role == core.RoleSystem {
+		copyMsg := m.messages[start]
+		oldMessage = &copyMsg
+		updated := copyMsg
+		updated.Parts = []core.Part{{Type: core.PartText, Text: prompt}}
+		updated.TextContent = prompt
+		if m.store != nil && m.sess != nil && updated.ID != 0 {
+			if err := m.store.UpdateMessage(context.Background(), m.sess.ID, &updated); err != nil {
+				m.messagesMu.Unlock()
+				m.rollbackRuntimeDirectory(rollbackBase, oldCWD, oldWorktree, oldMessage, oldContext)
+				return fmt.Errorf("persist refreshed system prompt: %w", err)
 			}
-			m.messages[i] = updated
-			break
 		}
+		m.messages[start] = updated
 	}
 	m.messagesMu.Unlock()
+	candidate.PromptFrozen = true
 	m.SetSkillsSetup(candidate.Skills)
 	m.runtimeSystemContext = candidate
 	if m.config != nil && !m.systemPromptOverridden {
@@ -418,29 +417,10 @@ func (m *Model) applyRuntimeDirectory(dir, worktreeDir string) error {
 	return nil
 }
 
-func carryPinnedHandoverPath(oldPrompt, candidatePrompt string) string {
-	// Deliberately omit candidate directories: only the planner's explicit,
-	// globally rooted assignment is durable enough to carry across projects.
-	// Legacy directory-derived matches and ambiguous assignments must not be
-	// guessed during a runtime prompt refresh.
-	oldPath, oldPinned := session.ResolvePinnedHandoverPath(oldPrompt)
-	candidatePath, candidatePinned := session.ResolvePinnedHandoverPath(candidatePrompt)
-	if !oldPinned || oldPath == "" || !candidatePinned || candidatePath == "" || oldPath == candidatePath {
-		return candidatePrompt
-	}
-	return strings.ReplaceAll(candidatePrompt, candidatePath, oldPath)
-}
-
-func runtimeRollbackBase(baseDir, sessionCWD string) string {
-	if baseDir = strings.TrimSpace(baseDir); baseDir != "" {
-		return baseDir
-	}
-	if sessionCWD = strings.TrimSpace(sessionCWD); sessionCWD != "" {
-		return sessionCWD
-	}
-	cwd, _ := os.Getwd()
-	return cwd
-}
+var (
+	carryPinnedHandoverPath = promptctx.CarryPinnedHandoverPath
+	runtimeRollbackBase     = promptctx.RuntimeRollbackBase
+)
 
 func (m *Model) rollbackRuntimeDirectory(rollbackBase, oldCWD, oldWorktree string, oldMessage *session.Message, oldContext RuntimeSystemContext) {
 	if m.toolMgr != nil && rollbackBase != "" {

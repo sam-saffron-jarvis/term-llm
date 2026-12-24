@@ -18,8 +18,10 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil"
 )
 
-// Regression for the saved-prompt/retired-local-tools shape seen in 7835.
-// This uses synthetic SQLite only, through the production logging decorator.
+// Regression for the saved-prompt/retired-local-tools shape seen in 7835,
+// updated for durable prompt-window freezing: legacy saved leading prompts are
+// seeded and frozen (server default prompt flags never bust cache), while
+// configured local tools are always resolved fresh so revocations apply live.
 func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ctx := context.Background()
@@ -105,8 +107,11 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 		t.Fatal("retired configured tool remains executable")
 	}
 	rows, _ = store.GetMessages(ctx, sess.ID, 0, 0)
-	if rows[0].TextContent != prompt || rows[1].TextContent != "history" || rows[2].TextContent != "preserve answer" {
-		t.Fatalf("wrong history: %+v", rows)
+	if rows[0].TextContent != "old prompt" || rows[1].TextContent != "history" || rows[2].TextContent != "preserve answer" {
+		t.Fatalf("wrong history (legacy prompt must stay frozen): %+v", rows)
+	}
+	if prepared.systemPrompt != "old prompt" {
+		t.Fatalf("prepared prompt = %q, want frozen legacy %q", prepared.systemPrompt, "old prompt")
 	}
 	persisted, _ := store.Get(ctx, sess.ID)
 	if persisted.Tools != toolSetting || persisted.Model != sess.Model || persisted.Search != sess.Search || persisted.LastTotalTokens != 321 {
@@ -140,8 +145,11 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	if swapErr != nil {
 		t.Fatal(swapErr)
 	}
-	if exec.candidate.inputs.Load() != prepared.inputs.Load() || exec.candidate.toolsSetting != prepared.toolsSetting {
-		t.Fatal("model swap reselected inputs")
+	if exec.candidate.inputs.Load() != prepared.inputs.Load() || exec.candidate.systemPrompt != prepared.systemPrompt {
+		t.Fatal("model swap reselected prompt")
+	}
+	if exec.candidate.toolsSetting != "read_file" {
+		t.Fatalf("model swap did not resolve live tools fresh: %q", exec.candidate.toolsSetting)
 	}
 	exec.markRolledBack()
 	srv.restoreModelSwapRollback(ctx, sess.ID, exec, exec.candidate, "failed", "naive")
@@ -152,17 +160,21 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	if err := stateStore.SaveProviderState(ctx, sess.ID, "mock", []byte("valid fresh state")); err != nil {
 		t.Fatal(err)
 	}
-	// Eviction/model-only recreation must use the same selection before setup.
+	// Eviction/model-only recreation keeps the frozen prompt while resolving
+	// current live tool permissions fresh (tools are never snapshotted).
 	replacement, err := srv.createRequestRuntime(ctx, serveRuntimeRequest{SessionID: sess.ID, RuntimeDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer replacement.Close()
-	if replacement.systemPrompt != "current prompt" {
-		t.Fatalf("recreated prompt: %q", replacement.systemPrompt)
+	if replacement.systemPrompt != "old prompt" {
+		t.Fatalf("recreated prompt: %q, want frozen %q", replacement.systemPrompt, "old prompt")
 	}
-	if _, ok := replacement.engine.Tools().Get("spawn_agent"); !ok {
-		t.Fatal("recreated registry lost cached tools")
+	if _, ok := replacement.engine.Tools().Get("read_file"); !ok {
+		t.Fatal("recreated registry did not resolve live tools fresh")
+	}
+	if _, ok := replacement.engine.Tools().Get("spawn_agent"); ok {
+		t.Fatal("recreated registry kept revoked tool from stale snapshot")
 	}
 	valid, err := stateStore.LoadProviderState(ctx, sess.ID, "mock")
 	if err != nil || string(valid) != "valid fresh state" {
@@ -187,6 +199,11 @@ func TestSessionInputPostCommitFailureRetiresOldRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("obsolete"), 0)); err != nil {
+		t.Fatal(err)
+	}
+	// Explicitly invalidate the prompt window (as a rebind/reset does) so the
+	// next preparation performs a real durable commit before hydration fails.
+	if err := session.InvalidatePromptWindow(ctx, store, sess.ID); err != nil {
 		t.Fatal(err)
 	}
 	srv := newTestServeServer()
@@ -325,7 +342,7 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 	srv := newTestServeServer()
 	srv.store = store
 	t.Cleanup(srv.sessionMgr.Close)
-	prompt, builds, fail := "old", 0, false
+	prompt, toolsVal, builds, fail := "old", "read_file", 0, false
 	srv.agentRuntimeFactory = func(ctx context.Context, req serveRuntimeRequest) (*serveRuntime, error) {
 		builds++
 		if fail {
@@ -333,7 +350,10 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 		}
 		rt, err := srv.sessionMgr.factory(ctx)
 		if err == nil {
-			rt.agentName, rt.systemPrompt = req.Agent, prompt
+			rt.agentName, rt.systemPrompt, rt.toolsSetting = req.Agent, prompt, toolsVal
+			if req.Inputs != nil && req.Inputs.PromptFrozen {
+				rt.applyFrozenPrompt(req.Inputs.Prompt)
+			}
 		}
 		return rt, err
 	}
@@ -350,7 +370,7 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 	}
 	t.Cleanup(func() { runs.clearActiveRun(sess.ID, "running") })
 	coord.AgentChanged("ada")
-	prompt = "edited"
+	prompt, toolsVal = "edited", "view_image"
 	// Responses selects the runtime here before validating the response ID
 	// or claiming a follow-up. Reserve the real active slot while also owning
 	// the runtime mutex, as a streaming run does after admission.
@@ -368,8 +388,8 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 	}
 	fail = false
 	next, err := prepare()
-	if err != nil || next == old || next.inputs.Load().Prompt != "edited" {
-		t.Fatalf("first successful idle turn did not refresh: %p %v", next, err)
+	if err != nil || next == old || next.inputs.Load().Prompt != "old" || next.toolsSetting != "view_image" {
+		t.Fatalf("first successful idle turn did not refresh tools while keeping frozen prompt: %p prompt=%q tools=%q err=%v", next, next.inputs.Load().Prompt, next.toolsSetting, err)
 	}
 	if again, err := prepare(); err != nil || again != next || builds != 3 {
 		t.Fatalf("refreshed inputs were not reused: %p %v builds=%d", again, err, builds)
@@ -391,9 +411,12 @@ func TestSessionInputResponsesEditDuringPreparation(t *testing.T) {
 			return nil, err
 		}
 		providers = append(providers, rt.provider.(*mockprovider.MockProvider))
-		rt.agentName, rt.systemPrompt = req.Agent, "edited prompt"
+		rt.agentName, rt.systemPrompt, rt.toolsSetting = req.Agent, "edited prompt", "view_image"
+		if req.Inputs != nil && req.Inputs.PromptFrozen {
+			rt.applyFrozenPrompt(req.Inputs.Prompt)
+		}
 		if len(providers) == 1 {
-			rt.systemPrompt = "original prompt"
+			rt.systemPrompt, rt.toolsSetting = "original prompt", "read_file"
 			close(entered)
 			select {
 			case <-proceed:
@@ -432,7 +455,13 @@ func TestSessionInputResponsesEditDuringPreparation(t *testing.T) {
 	if status != http.StatusOK || len(providers) != 2 || len(providers[1].Requests) != 1 {
 		t.Fatalf("next request did not rebuild and execute exactly once: %d %#v", status, body)
 	}
-	if got := core.MessageText(providers[1].Requests[0].Messages[0]); got != "edited prompt" {
-		t.Fatalf("next reply uses %q, want edited prompt", got)
+	// Lifecycle shift: runtime-affecting AgentChanged rebuilds the runtime for
+	// live tool/config updates while keeping the session's pinned prompt frozen.
+	if got := core.MessageText(providers[1].Requests[0].Messages[0]); got != "original prompt" {
+		t.Fatalf("next reply uses %q, want frozen original prompt", got)
+	}
+	persisted, err := store.Get(context.Background(), id)
+	if err != nil || persisted.Tools != "view_image" {
+		t.Fatalf("rebuilt runtime did not commit fresh tools: %+v %v", persisted, err)
 	}
 }

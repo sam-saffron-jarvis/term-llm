@@ -387,9 +387,11 @@ func (s *serveServer) handleWorktreeSwitch(w http.ResponseWriter, r *http.Reques
 		writeOpenAIError(w, http.StatusConflict, "conflict_error", "could not switch the conversation workspace")
 		return
 	}
+	_ = session.InvalidatePromptWindow(r.Context(), s.store, sessionID)
 	ProcessSessionInputs().Invalidate(s.store, sessionID)
 	if rt != nil {
 		rt.inputs.Store(nil)
+		rt.promptFrozen = false
 		resolved := *persisted
 		rt.sessionMeta = &resolved
 		s.configureRuntimeSkillsForDirLocked(r.Context(), rt, targetDir)
@@ -520,9 +522,11 @@ func (s *serveServer) moveCleanupCallerToRoot(ctx context.Context, sessionID, wo
 		}
 		return nil, fmt.Errorf("persist root workspace: %w", err)
 	}
+	_ = session.InvalidatePromptWindow(ctx, s.store, sessionID)
 	ProcessSessionInputs().Invalidate(s.store, sessionID)
 	if rt != nil {
 		rt.inputs.Store(nil)
+		rt.promptFrozen = false
 		resolved = *persisted
 		rt.sessionMeta = &resolved
 		s.configureRuntimeSkillsForDirLocked(ctx, rt, root)

@@ -10,14 +10,48 @@ import (
 
 // CompactionResult describes what happened during compaction.
 type CompactionResult struct {
-	Summary        string
-	CacheRoutingID string // Cache routing ID for the new active context (see core.Request).
-	NewMessages    []core.Message
-	OriginalCount  int
-	CompactedCount int
-	Model          string     // Model used by the helper LLM call.
-	Usage          core.Usage // Token usage/cost of the helper LLM call that produced the summary.
-	Info           *core.CompactionInfo
+	Summary          string
+	CacheRoutingID   string // Cache routing ID for the new active context (see core.Request).
+	NewMessages      []core.Message
+	NextSystemPrompt *string // Exact prompt selected by the host at a committed compaction boundary.
+	OriginalCount    int
+	CompactedCount   int
+	Model            string     // Model used by the helper LLM call.
+	Usage            core.Usage // Token usage/cost of the helper LLM call that produced the summary.
+	Info             *core.CompactionInfo
+}
+
+// SetSystemPrompt replaces, inserts, or removes the leading system message in
+// NewMessages using exact bytes (empty removes it; whitespace is preserved) and
+// records the selected prompt for the active compaction controller.
+func (r *CompactionResult) SetSystemPrompt(prompt string) {
+	if r == nil {
+		return
+	}
+	exact := prompt
+	r.NextSystemPrompt = &exact
+	start := 0
+	for start < len(r.NewMessages) && r.NewMessages[start].Role == core.RoleSystem {
+		start++
+	}
+	var oldTokens int
+	if r.Info != nil && start > 0 {
+		oldTokens = EstimateMessageTokens(r.NewMessages[:start])
+	}
+	tail := r.NewMessages[start:]
+	next := make([]core.Message, 0, len(tail)+1)
+	if prompt != "" {
+		next = append(next, core.SystemText(prompt))
+	}
+	next = append(next, tail...)
+	r.NewMessages = next
+	if r.Info != nil {
+		var newTokens int
+		if prompt != "" {
+			newTokens = EstimateMessageTokens(next[:1])
+		}
+		r.Info.AfterTokens = max(0, r.Info.AfterTokens-oldTokens+newTokens)
+	}
 }
 
 // describe records what the compaction did on its summary message, once.

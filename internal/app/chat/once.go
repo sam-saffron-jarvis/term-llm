@@ -13,11 +13,12 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/emoji"
 	"github.com/term-llm/term-llm/internal/exitcode"
+	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat"
 )
 
-func (r *chatInvocation) runChatOnce(ctx context.Context, initialText, cliAgent string, resumeRequested bool, resumeID, handoverAutoSend string, relaunchHandoff *chatRelaunchHandoff, mainRuns *chat.MainRunManager, lifecycleReporter LifecycleReporter, launchConfig *config.Config, skipOverlayAutoSelect bool) (string, string, error) {
+func (r *chatInvocation) runChatOnce(ctx context.Context, initialText, cliAgent string, resumeRequested bool, resumeID, handoverAutoSend string, relaunchHandoff *chatRelaunchHandoff, mainRuns *chat.MainRunManager, lifecycleReporter LifecycleReporter, launchConfig *config.Config, skipOverlayAutoSelect, refreshPrompt bool) (string, string, error) {
 	rt, err := r.buildChatSessionRuntime(ctx, chatSessionLaunch{
 		initialText:           initialText,
 		cliAgent:              cliAgent,
@@ -27,6 +28,7 @@ func (r *chatInvocation) runChatOnce(ctx context.Context, initialText, cliAgent 
 		relaunchHandoff:       relaunchHandoff,
 		config:                launchConfig,
 		skipOverlayAutoSelect: skipOverlayAutoSelect,
+		refreshPrompt:         refreshPrompt,
 	}, mainRuns)
 	if err != nil {
 		return "", "", err
@@ -120,7 +122,9 @@ func (r *chatInvocation) runChatOnce(ctx context.Context, initialText, cliAgent 
 	// of the alternate screen. /handover and /reload keep quit-and-relaunch.
 	var switcher chat.SessionSwitcher
 	switcher = func(request chat.SessionSwitchRequest) (*chat.Model, error) {
-		r.opts.Changed.MCP = false // A session switch restores the target selection.
+		r.opts.Changed.MCP = false    // A session switch restores the target selection.
+		r.opts.Changed.System = false // CLI --system-message applies only to the initial launch.
+		r.opts.SystemMessage = ""     // Clear stale value so non-empty SystemMessage never re-triggers override.
 		next, buildErr := r.buildChatSessionRuntime(ctx, chatSessionLaunch{
 			cliAgent:              cliAgent,
 			resumeRequested:       true,
@@ -238,8 +242,11 @@ func (r *chatInvocation) runChatOnce(ctx context.Context, initialText, cliAgent 
 	// successor immediately republishes them without an idle gap. If Exec fails,
 	// this function returns and runChat's bounded deferred close releases them.
 	if finalModel.WantsReload() {
-		cur.cleanupResources()
 		sessionID := finalModel.ReloadSessionID()
+		if sessionID != "" {
+			_ = session.InvalidatePromptWindow(context.Background(), cur.store, sessionID)
+		}
+		cur.cleanupResources()
 		if execErr := r.deps.ExecReload(sessionID); execErr != nil {
 			// exec failed (shouldn't happen on Unix) — fall through and exit normally
 			fmt.Fprintf(r.deps.Stderr, "reload: %v\n", execErr)

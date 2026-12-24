@@ -124,7 +124,7 @@ func TestMCPPolicyAskResolvesMostRecentSessionOnlyOnce(t *testing.T) {
 	}
 	var warnings bytes.Buffer
 	settings := appserve.SessionSettings{}
-	resumed, _, _, _, err := prepareAskResume(ctx, opts, &warnings, cfg, agent, counted, &settings, captured)
+	resumed, _, _, _, _, err := prepareAskResume(ctx, opts, &warnings, cfg, agent, counted, &settings, captured)
 	if err != nil {
 		t.Fatal(err)
 	}

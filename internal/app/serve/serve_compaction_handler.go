@@ -10,6 +10,7 @@ import (
 
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/session"
 )
 
 func (s *serveServer) handleSessionRuntimeCompact(w http.ResponseWriter, r *http.Request, sessionID string) {
@@ -26,7 +27,19 @@ func (s *serveServer) handleSessionRuntimeCompact(w http.ResponseWriter, r *http
 	if providerKey == "" {
 		providerKey = appruntime.ResolveSessionProviderKey(s.cfgRef, sess)
 	}
-	rt, _, err := s.runtimeForProviderModelRequest(r.Context(), sessionID, providerKey, strings.TrimSpace(sess.Model))
+	// Compaction can be the first UI action after a restart. Prepare the
+	// saved window before asking for a summary, just as for a normal turn.
+	var rt *serveRuntime
+	if _, supported := session.AsSessionInputRefresher(s.store); supported && isFirstPartyUIResponseRequest(r) {
+		binding, bindErr := s.resolveWorkspace(r.Context(), serveWorkspaceRequest{SessionID: sessionID, FirstPartyUI: true})
+		if bindErr != nil {
+			writeWorkspaceError(w, bindErr)
+			return
+		}
+		rt, err = s.prepareUIRuntime(r.Context(), serveRuntimeRequest{SessionID: sessionID, Provider: providerKey, Model: sess.Model, RefreshInputs: true}, binding)
+	} else {
+		rt, _, err = s.runtimeForProviderModelRequest(r.Context(), sessionID, providerKey, strings.TrimSpace(sess.Model))
+	}
 	if err != nil {
 		writeCompactionError(w, err)
 		return

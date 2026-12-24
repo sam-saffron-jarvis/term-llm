@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/session/promptwindowdb"
 )
 
 // ActiveStart returns the first sequence of the active context, or
@@ -69,6 +70,11 @@ func Advance(ctx context.Context, tx interface {
 	}
 	if _, err := tx.ExecContext(ctx, ResetProviderStateSQL, sessionID); err != nil {
 		return fmt.Errorf("reset provider state for compaction: %w", err)
+	}
+	if pin, ok := promptwindowdb.CompactionPinFromContext(ctx); ok {
+		if err := promptwindowdb.PinTx(ctx, tx, sessionID, pin.Prompt, pin.Binding); err != nil {
+			return fmt.Errorf("pin prompt window for compaction: %w", err)
+		}
 	}
 	return nil
 }
@@ -152,7 +158,7 @@ func WithSystemPrompt(messages []core.Message, prompt string) []core.Message {
 		return messages
 	}
 	out := make([]core.Message, 0, len(messages)+1)
-	if strings.TrimSpace(prompt) != "" {
+	if prompt != "" {
 		out = append(out, core.SystemText(prompt))
 	}
 	for _, message := range messages {

@@ -46,6 +46,7 @@ import (
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 	"github.com/term-llm/term-llm/internal/tui/chat/composer"
+	"github.com/term-llm/term-llm/internal/tui/chat/promptctx"
 	"github.com/term-llm/term-llm/internal/tui/chat/streamview"
 	"github.com/term-llm/term-llm/internal/tui/inspector"
 	sessionsui "github.com/term-llm/term-llm/internal/tui/sessions"
@@ -144,11 +145,8 @@ type promptHistoryState struct {
 	recalledText    string
 }
 
-type RuntimeSystemContext struct {
-	SystemPrompt string
-	ApplySkills  func(engine *engine.Engine, toolMgr *tools.ToolManager)
-	Skills       *skills.Setup
-}
+type RuntimeSystemContext = promptctx.Context
+type CompactionPromptFunc = promptctx.CompactionFunc
 
 type Model struct {
 	user               *authoridentity.Selection
@@ -340,14 +338,17 @@ type Model struct {
 	runtimeSystemContextResolver func(agent *agents.Agent, providerKey, modelName, dir string) (RuntimeSystemContext, error)
 	runtimeSystemContext         RuntimeSystemContext
 	skillsSetup                  *skills.Setup
+	liveSkills                   atomic.Pointer[skills.Setup]
 	skillActivationScope
 	skillDynamicToolNames        []string
 	skillDynamicEnginePrevious   map[string]core.Tool
 	skillDynamicRegistryPrevious map[string]core.Tool
 	pendingSkillActivation       *skills.Activation // written by sendMessage once the turn is claimed
 	sessionInputsObserver        func(*session.Session, string, string)
+	compactionPromptHook         CompactionPromptFunc
 	systemPromptOverridden       bool
 	systemPromptOverride         string
+	explicitReloadRequested      bool
 	guardianReviewerRefresh      func(providerKey, modelName string) error
 	pendingHandover              *handoverDoneMsg       // Non-nil while awaiting confirmation
 	handoverPreview              *handoverPreviewModel  // Inline confirmation UI (alt screen)
@@ -2534,6 +2535,10 @@ func (m *Model) maybeScheduleStreamRenderTick() tea.Cmd {
 		return streamRenderTickMsg{}
 	})
 }
+
+// SetCompactionPromptHook installs the host callback that re-renders and pins
+// the next prompt window atomically with a committed compaction boundary.
+func (m *Model) SetCompactionPromptHook(fn CompactionPromptFunc) { m.compactionPromptHook = fn }
 
 // SetSessionInputsObserver reports successful owning-surface context selections.
 // Persistence remains the caller's responsibility; borrowed engines do not use it.

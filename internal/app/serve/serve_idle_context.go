@@ -119,10 +119,11 @@ func (rt *serveRuntime) commitIdleContext(ctx context.Context, store *session.SQ
 	}
 	var rows []session.Message
 	var refreshed *session.Session
-	_, err := runResponseRunPersistence(ctx, nil, func(fence session.ResponseRunFence) (int64, error) {
+	compactCtx, nextPrompt, binding, hasPromptWindow := rt.prepareCompactionPrompt(ctx, req.SessionID)
+	_, err := runResponseRunPersistence(compactCtx, nil, func(fence session.ResponseRunFence) (int64, error) {
 		var committedRev int64
 		var err error
-		rows, refreshed, committedRev, err = store.ApplyIdleContextCompaction(session.WithResponseRunFence(ctx, fence), rt.sessionMeta, anchor, rev, result, opening)
+		rows, refreshed, committedRev, err = store.ApplyIdleContextCompaction(session.WithResponseRunFence(compactCtx, fence), rt.sessionMeta, anchor, rev, result, opening)
 		if errors.Is(err, compactiondb.ErrIdleIneligible) {
 			return 0, nil // Guard rejected the optional cut before any write; use normal history.
 		}
@@ -130,6 +131,9 @@ func (rt *serveRuntime) commitIdleContext(ctx context.Context, store *session.SQ
 	})
 	if err != nil || len(rows) == 0 {
 		return serveRunHistoryPreparation{}, 0, err
+	}
+	if hasPromptWindow {
+		rt.publishCompactedPrompt(req.SessionID, binding, nextPrompt)
 	}
 
 	// No future restore can import the superseded checkpoint: SQLite cleared

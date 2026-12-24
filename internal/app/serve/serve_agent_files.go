@@ -38,7 +38,7 @@ func (s *serveServer) handleAgentFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if saved, ok := result.(agents.AgentFilesSaved); ok {
-		s.agentFilesChanged(saved.Name)
+		s.agentFilesChanged(saved)
 	}
 	// Revisions are keyed by literal filenames, not steering protocol fields.
 	w.Header().Set("Content-Type", "application/json")

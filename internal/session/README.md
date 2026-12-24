@@ -190,3 +190,24 @@ is applied when usage is priced. Session rows only total tokens, so child sessio
 costs read this table too (`ChildWebSearches`). Earlier rows keep zero because
 their searches weren't recorded; their costs stay too low. Read-only opens of v83
 report zero.
+
+## Durable prompt window (schema 85)
+
+`session_prompt_window` stores the frozen application system prompt for a
+session's current durable context window alongside its normalized binding
+(`agent`, `runtime_dir`) and lifecycle `state` (`pinned` or `invalidated`). A
+missing row represents a legacy session whose prompt has not yet been seeded;
+the first owning resume seeds it once from the saved leading system row (active
+compaction start first, then sequence 0 for older compacted histories) without
+rewriting messages or clearing provider state. `invalidated` marks an explicit
+rebind, fresh reset, or idle `/reload` so later resumes resolve fresh rather
+than resurrecting an older system row. `pinned` preserves exact bytes including
+empty (`""`) and whitespace-only prompts.
+
+Keeping prompt snapshots in their own table prevents stale `sessions` metadata
+updates from clobbering them. Compaction commits the new prompt snapshot in the
+same transaction as the compaction boundary; branches inherit the row in the
+same transaction as `CreateBranch`. Migration 85 creates the table without a
+historical backfill. Read-only opens of v84 treat sessions as uninitialized
+legacy rows. The v84 binary rejects v85 for writes; stop older writers before
+upgrading and restore a backup to downgrade.

@@ -107,7 +107,14 @@ func (s *serveServer) configureRuntimeSkillsForDirLocked(ctx context.Context, rt
 }
 
 func configureRuntimeSkillsMetadataLocked(rt *serveRuntime, setup *skills.Setup) {
+	if rt.promptFrozen {
+		return
+	}
 	if selected := rt.inputs.Load(); selected != nil {
+		if selected.PromptFrozen {
+			rt.applyFrozenPrompt(selected.Prompt)
+			return
+		}
 		rt.systemPrompt = setup.RefreshPreloadedInstructions(selected.Prompt)
 		return
 	}

@@ -25,8 +25,48 @@ func (m *Model) cmdNew() (tea.Model, tea.Cmd) {
 	if m.branchContextInFlight() {
 		return m.showFooterWarning("Wait for path notes to finish, or press Esc to cancel them before starting a new session.")
 	}
-	m.clearSideQuestionHistory()
 	m.pauseGoalForLocalAction("paused because a new session was started")
+	return m.finishFreshFallbackSession(true)
+}
+
+func (m *Model) finishFreshFallbackSession(clearAttention bool) (tea.Model, tea.Cmd) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = ""
+	}
+	now := time.Now()
+	nextSess := &session.Session{
+		ID:           session.NewID(),
+		Provider:     m.providerName,
+		ProviderKey:  m.providerKey,
+		Model:        m.modelName,
+		Mode:         session.ModeChat,
+		Agent:        m.agentName,
+		CWD:          cwd,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+		Search:       m.searchEnabled,
+		Tools:        m.toolsStr,
+		MCP:          m.newSessionMCPSelection(),
+		ApprovalMode: sessionApprovalModeFromTools(m.requestedApprovalMode),
+	}
+	var (
+		candidate   RuntimeSystemContext
+		hasResolved bool
+	)
+	if m.runtimeSystemContextResolver != nil {
+		prevSess := m.sess
+		m.sess = nextSess
+		resolved, resolveErr := m.runtimeSystemContextResolver(m.currentAgent, m.providerKey, m.modelName, cwd)
+		m.sess = prevSess
+		if resolveErr != nil {
+			return m.showFooterError(fmt.Sprintf("Failed to start new session: %v", resolveErr))
+		}
+		candidate = resolved
+		hasResolved = true
+	}
+
+	m.clearSideQuestionHistory()
 	m.clearPendingStreamModelSwitch()
 	m.resetMainRunSessionBinding()
 	// Mark the old session as complete before creating a new one
@@ -34,25 +74,24 @@ func (m *Model) cmdNew() (tea.Model, tea.Cmd) {
 		_ = m.store.UpdateStatus(context.Background(), m.sess.ID, session.StatusComplete)
 	}
 
-	// Create new session with current settings
-	m.pendingAttention = nil
-	m.sess = &session.Session{
-		ID:           session.NewID(),
-		Provider:     m.providerName,
-		ProviderKey:  m.providerKey,
-		Model:        m.modelName,
-		Mode:         session.ModeChat,
-		Agent:        m.agentName,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
-		Search:       m.searchEnabled,
-		Tools:        m.toolsStr,
-		MCP:          m.newSessionMCPSelection(),
-		ApprovalMode: sessionApprovalModeFromTools(m.requestedApprovalMode),
+	if clearAttention {
+		m.pendingAttention = nil
 	}
-	if cwd, err := os.Getwd(); err == nil {
-		m.sess.CWD = cwd
+	m.sess = nextSess
+	if cwd != "" {
 		m.pendingTerminalDirectory = cwd
+	}
+	m.systemPromptOverridden = false
+	m.systemPromptOverride = ""
+	if hasResolved {
+		candidate.ApplySkillsTo(m.engine, m.toolMgr)
+		m.bindSkillMCP(&candidate)
+		candidate.PromptFrozen = true
+		m.SetSkillsSetup(candidate.Skills)
+		m.runtimeSystemContext = candidate
+		if m.config != nil {
+			m.config.Chat.Instructions = candidate.SystemPrompt
+		}
 	}
 
 	// Persist new session and infer its registered project from the CWD.
@@ -467,6 +506,7 @@ func (m *Model) cmdSystem(args []string) (tea.Model, tea.Cmd) {
 	m.config.Chat.Instructions = prompt
 	m.systemPromptOverridden = true
 	m.systemPromptOverride = prompt
+	m.notifySessionInputs()
 	m.setTextareaValue("")
 	return m.showSystemMessage(fmt.Sprintf("System prompt set for this session:\n\n%s", prompt))
 }

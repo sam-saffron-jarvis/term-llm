@@ -39,6 +39,7 @@ func (r *chatInvocation) run(ctx context.Context, args []string) error {
 
 	handoverAutoSend := ""
 	relaunchHandoff := chatRelaunchHandoff{}
+	refreshPrompt := false
 	var restored chat.ReloadState
 	if ok, err := r.deps.RestoreReloadState("chat", &restored); err != nil {
 		return err
@@ -47,10 +48,13 @@ func (r *chatInvocation) run(ctx context.Context, args []string) error {
 		r.opts.AutoSend = nil
 		resumeRequested = restored.Meta == nil
 		resumeID = restored.SessionID
+		refreshPrompt = restored.RefreshPrompt
 		if restored.Provider != "" && restored.Model != "" {
 			r.opts.Provider = restored.Provider + ":" + restored.Model
 		}
 		r.opts.Changed.MCP = false
+		r.opts.Changed.System = false
+		r.opts.SystemMessage = ""
 		relaunchHandoff.reloadState = &restored
 	}
 	if _, err := resolveChatMCPOverlay(&r.opts); err != nil {
@@ -76,9 +80,12 @@ func (r *chatInvocation) run(ctx context.Context, args []string) error {
 	r.handoverApproval = nil
 	skipOverlayAutoSelect := false
 	for {
-		nextResumeID, nextAutoSend, err := r.runChatOnce(ctx, initialText, cliAgent, resumeRequested, resumeID, handoverAutoSend, &relaunchHandoff, mainRuns, lifecycleReporter, launchConfig, skipOverlayAutoSelect)
-		launchConfig = nil           // Later relaunches intentionally reload configuration.
-		r.opts.Changed.MCP = false   // CLI MCP overrides apply only to the initial launch.
+		nextResumeID, nextAutoSend, err := r.runChatOnce(ctx, initialText, cliAgent, resumeRequested, resumeID, handoverAutoSend, &relaunchHandoff, mainRuns, lifecycleReporter, launchConfig, skipOverlayAutoSelect, refreshPrompt)
+		launchConfig = nil            // Later relaunches intentionally reload configuration.
+		r.opts.Changed.MCP = false    // CLI MCP overrides apply only to the initial launch.
+		r.opts.Changed.System = false // CLI --system-message applies only to the initial launch.
+		r.opts.SystemMessage = ""     // Clear stale value so non-empty SystemMessage never re-triggers override.
+		refreshPrompt = false
 		skipOverlayAutoSelect = true // Overlay auto-selection applies only to the launch session.
 		if err != nil {
 			return err

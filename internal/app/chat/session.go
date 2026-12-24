@@ -40,6 +40,7 @@ type chatSessionLaunch struct {
 	warningSink           io.Writer
 	skipOverlayAutoSelect bool
 	carryOverlayMCP       []string
+	refreshPrompt         bool
 }
 
 // chatSessionRuntime owns every per-session resource behind a visible chat
@@ -158,22 +159,16 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 	}
 	runtimeDir := runtime.EffectiveSessionDirectory(sess)
 
-	var inputTicket *appserve.SessionInputTicket
-	var selectedInputs *appserve.SessionInputSelection
-	if sess != nil {
-		if _, supported := session.AsSessionInputRefresher(store); supported {
-			inputTicket, err = appserve.ProcessSessionInputs().Acquire(ctx, store, sess.ID, appserve.InputBinding(effectiveAgent, runtimeDir))
-			if err != nil {
-				return nil, err
-			}
-			defer inputTicket.Fail()
-			selectedInputs = inputTicket.Selected()
-		}
+	promptPrep, err := prepareChatPromptWindow(ctx, store, sess, effectiveAgent, runtimeDir, r.opts.Changed.System || launch.refreshPrompt)
+	if err != nil {
+		return nil, err
 	}
+	defer promptPrep.fail()
 	// Resolve all settings: CLI > agent > config (resume overrides applied below).
 	settings, err := appserve.ResolveSettingsInDir(cfg, agent, appserve.CLIFlags{
 		Provider:         r.opts.Provider,
-		Inputs:           selectedInputs,
+		PinnedPrompt:     promptPrep.pinnedPrompt,
+		Inputs:           promptPrep.selected,
 		ToolsSet:         r.opts.Changed.Tools,
 		SystemMessageSet: r.opts.Changed.System,
 		Tools:            r.opts.Tools,
@@ -198,7 +193,7 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 	// Saved session settings win on resume.
 	if sess != nil {
 		settings.Search = runtime.ResumedSessionSearch(settings.Search, sess.Search, r.opts.Changed.Search, r.opts.NoSearch)
-		if inputTicket == nil {
+		if !r.opts.Changed.Tools && agent == nil {
 			settings.Tools = sess.Tools
 		}
 		if !r.opts.Changed.MCP {
@@ -365,10 +360,7 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 
 	appserve.RegisterSkillToolWithEngine(engine, toolMgr, skillsSetup)
 	// Store resolved instructions in config for chat TUI
-	cfg.Chat.Instructions = appserve.InjectSkillsMetadata(settings.SystemPrompt, skillsSetup)
-	if selectedInputs != nil {
-		cfg.Chat.Instructions = selectedInputs.Prompt
-	}
+	cfg.Chat.Instructions = finalizeChatSkillPrompt(settings.SystemPrompt, skillsSetup, promptPrep)
 
 	// Direct isolated skills use the generic child runner even when the current
 	// agent does not expose the model-facing spawn_agent tool.
@@ -407,19 +399,6 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 	}
 	providerKey := cfg.DefaultProvider
 
-	if inputTicket != nil {
-		if inputTicket.Owner() {
-			result, refreshErr := func() (session.SessionInputRefreshResult, error) {
-				refresher, _ := session.AsSessionInputRefresher(store)
-				return refresher.RefreshSessionInputs(ctx, sess.ID, cfg.Chat.Instructions, settings.Tools, appserve.EqualSessionTools)
-			}()
-			if refreshErr != nil {
-				return nil, refreshErr
-			}
-			settings.Tools = result.Tools
-		}
-		sess.Tools = settings.Tools
-	}
 	// Normalize resumed session metadata to canonical provider key + active model.
 	agentName := ""
 	if agent != nil {
@@ -456,7 +435,11 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 	configureChatMCPServers(ctx, mcpManager, provider, modelName, resolvedYolo, settings.MCP, warnings)
 
 	runpkg.BindSkillMCP(ctx, engine, skillsSetup, mcp.SkillMCPFor(mcpManager))
-	cfg.Chat.Instructions = skillsSetup.RefreshPreloadedInstructions(cfg.Chat.Instructions)
+	cfg.Chat.Instructions = refreshChatPreloadedPrompt(cfg.Chat.Instructions, skillsSetup, promptPrep)
+	cfg.Chat.Instructions, settings.Tools, err = commitChatPromptWindow(ctx, store, sess, promptPrep, cfg.Chat.Instructions, settings.Tools)
+	if err != nil {
+		return nil, err
+	}
 
 	// Resolve force external search setting
 	forceExternalSearch := bootstrap.ResolveForceExternalSearch(cfg, r.opts.NativeSearch, r.opts.NoNativeSearch)
@@ -592,14 +575,10 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 		SystemPrompt: cfg.Chat.Instructions,
 		ApplySkills:  skillContextApplier(skillsSetup),
 		Skills:       skillsSetup,
+		PromptFrozen: true,
 	}
-	model.SetRuntimeSystemContextResolver(func(targetAgent *agents.Agent, providerKey, modelName, dir string) (chat.RuntimeSystemContext, error) {
-		systemMessage := r.opts.SystemMessage
-		if targetAgent != agent {
-			systemMessage = ""
-		}
-		return r.resolveChatRuntimeSystemContextWithConfig(cfg, targetAgent, providerKey, modelName, dir, rawConfigInstructions, systemMessage, runtimeMemoryPaths)
-	}, currentRuntimeContext)
+	initialSessionID := model.SessionID()
+	model.SetRuntimeSystemContextResolver(r.newRuntimeSystemContextResolver(cfg, rawConfigInstructions, agent, initialSessionID, model.SessionID, runtimeMemoryPaths), currentRuntimeContext)
 	model.SetHandoverSystemPromptResolver(func(targetAgent *agents.Agent, providerKey, modelName string) (string, error) {
 		return r.resolveChatHandoverSystemPrompt(targetAgent, providerKey, modelName, runtimeMemoryPaths)
 	})
@@ -630,14 +609,9 @@ func (r *chatInvocation) buildChatSessionRuntime(ctx context.Context, launch cha
 	}
 
 	built = true
-	if inputTicket != nil && inputTicket.Owner() {
-		inputTicket.Finish(appserve.SessionInputSelection{BasePrompt: settings.SystemPrompt, Prompt: cfg.Chat.Instructions, Tools: settings.Tools})
-	}
-	if _, supported := session.AsSessionInputRefresher(store); supported {
-		model.SetSessionInputsObserver(func(bound *session.Session, prompt, toolsSetting string) {
-			appserve.RegisterOwnedSessionInputs(store, bound, appserve.SessionInputSelection{BasePrompt: prompt, Prompt: prompt, Tools: toolsSetting})
-		})
-	}
+	compactionHook, updateCompactionPrompt := newChatCompactionPromptHook(r, cfg, rawConfigInstructions, liveState, model.SkillsSetup, agentName, runtimeMemoryPaths, cfg.Chat.Instructions, r.opts.Changed.System, r.opts.SystemMessage, warnings)
+	model.SetCompactionPromptHook(compactionHook)
+	installChatSessionInputsObserver(model, store, sess != nil && promptPrep.ticket != nil, updateCompactionPrompt)
 	return &chatSessionRuntime{
 		model:            model,
 		store:            store,

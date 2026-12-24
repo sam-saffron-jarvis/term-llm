@@ -118,12 +118,16 @@ type Store interface {
 // SessionInputRefreshResult describes the narrowly committed input changes.
 // Tools retains the stored spelling when the configured tool sets are equal.
 type SessionInputRefreshResult struct {
-	Tools        string
-	ToolsChanged bool
-	Messages     []Message
+	Prompt        string
+	PromptChanged bool
+	Tools         string
+	ToolsChanged  bool
+	Messages      []Message
 }
 
-func (r SessionInputRefreshResult) Changed() bool { return r.ToolsChanged || len(r.Messages) > 0 }
+func (r SessionInputRefreshResult) Changed() bool {
+	return r.ToolsChanged || r.PromptChanged || len(r.Messages) > 0
+}
 
 type SessionInputRefreshOption uint8
 

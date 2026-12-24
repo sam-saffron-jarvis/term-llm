@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/session/modelevidence"
 	"github.com/term-llm/term-llm/internal/session/modelusagedb"
 	"github.com/term-llm/term-llm/internal/session/promptcachedb"
+	"github.com/term-llm/term-llm/internal/session/promptwindowdb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
 
@@ -18,7 +19,8 @@ import (
 // Increment when adding new migrations.
 const (
 	projectSchemaVersion = 47
-	schemaVersion        = 84
+	schemaVersion        = 85
+	recentFreshSchema    = codecelldb.SchemaV82 + promptcachedb.FreshV83 + modelusagedb.AddWebSearchColumnV84 + promptwindowdb.SchemaV85
 )
 
 var recentSessionMigrations = []migration{
@@ -33,6 +35,7 @@ var recentSessionMigrations = []migration{
 	{version: 82, description: "reserve compact per-session script cell IDs", up: codecelldb.MigrateV82},
 	{version: 83, description: "persist prompt cache lifetime settings and one-hour cache writes", up: promptcachedb.MigrateV83},
 	{version: 84, description: "count provider-run web searches", up: modelusagedb.MigrateV84},
+	{version: 85, description: "persist durable prompt window snapshots", up: promptwindowdb.MigrateV85},
 }
 
 // migration represents a schema migration.

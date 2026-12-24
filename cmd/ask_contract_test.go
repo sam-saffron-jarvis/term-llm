@@ -22,7 +22,7 @@ func TestCaptureAskInvocationFreezesInputs(t *testing.T) {
 	askFiles, askTools, askSearch = []string{"before"}, "", false
 	sessionDBPath, noSession, debugRaw, showStats = "captured.db", true, true, true
 	command := &cobra.Command{}
-	for _, name := range []string{"resume", "tools", "system", "mcp"} {
+	for _, name := range []string{"resume", "tools", "system-message", "mcp"} {
 		command.Flags().String(name, "", "")
 		_ = command.Flags().Set(name, "")
 	}
@@ -87,5 +87,31 @@ func TestAskPersistentExplicitFlag(t *testing.T) {
 	opts.Progressive = true
 	if err := ask.Run(context.Background(), []string{"check"}, opts, deps); err == nil || !strings.Contains(err.Error(), "--progressive") {
 		t.Fatalf("conflict: %v", err)
+	}
+}
+
+func TestAskExplicitEmptySystemMessageSetsChanged(t *testing.T) {
+	flag := askCmd.Flags().Lookup("system-message")
+	if flag == nil {
+		t.Fatal("askCmd missing --system-message flag")
+	}
+	oldVal, oldChanged := askSystemMessage, flag.Changed
+	t.Cleanup(func() {
+		askSystemMessage = oldVal
+		flag.Changed = oldChanged
+		_ = flag.Value.Set(oldVal)
+		flag.Changed = oldChanged
+	})
+	askSystemMessage = "stale"
+	flag.Changed = false
+	if err := askCmd.Flags().Parse([]string{"--system-message="}); err != nil {
+		t.Fatalf("parse --system-message=: %v", err)
+	}
+	opts, _ := captureAskInvocation(askCmd)
+	if !opts.Changed.System {
+		t.Fatalf("expected opts.Changed.System=true for --system-message=, got %+v", opts.Changed)
+	}
+	if opts.SystemMessage != "" {
+		t.Fatalf("expected empty opts.SystemMessage, got %q", opts.SystemMessage)
 	}
 }

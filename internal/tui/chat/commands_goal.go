@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/ui"
 )
 
 func (m *Model) cancelHandoverTool() {
@@ -447,88 +445,7 @@ func (m *Model) cmdClear() (tea.Model, tea.Cmd) {
 	if m.sessionSwitcher != nil {
 		return m.beginFreshSessionSwitch()
 	}
-	m.clearSideQuestionHistory()
-	m.clearPendingStreamModelSwitch()
-	m.resetMainRunSessionBinding()
-	// Mark the old session as complete before creating a new one
-	if m.store != nil && m.sess != nil {
-		_ = m.store.UpdateStatus(context.Background(), m.sess.ID, session.StatusComplete)
-	}
-
-	// Create a new session to clear the conversation
-	// This preserves the old session in history while starting fresh
-	m.sess = &session.Session{
-		ID:           session.NewID(),
-		Provider:     m.providerName,
-		ProviderKey:  m.providerKey,
-		Model:        m.modelName,
-		Mode:         session.ModeChat,
-		Agent:        m.agentName,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
-		Search:       m.searchEnabled,
-		Tools:        m.toolsStr,
-		MCP:          m.newSessionMCPSelection(),
-		ApprovalMode: sessionApprovalModeFromTools(m.requestedApprovalMode),
-	}
-	if cwd, err := os.Getwd(); err == nil {
-		m.sess.CWD = cwd
-		m.pendingTerminalDirectory = cwd
-	}
-
-	// Persist new session and infer its registered project from the CWD.
-	persistNewTUISession(context.Background(), m.store, m.sess)
-	m.noteTranscriptRev(context.Background())
-	m.notifySessionInputs()
-
-	// Clear conversation messages and input
-	m.messages = nil
-	m.compactionIdx = 0
-	m.scrollOffset = 0
-	m.setTextareaValue("")
-	m.clearFiles()
-	m.pasteChunks = nil
-	m.streamView.Clear()
-
-	// Reset engine state (compaction tracking, provider conversation IDs)
-	if m.engine != nil {
-		m.engine.ResetConversation()
-	}
-
-	// Reset streaming and rendering state
-	m.currentResponse.Reset()
-	m.currentTokens = 0
-	m.webSearchUsed = false
-	m.retryStatus = ""
-	if m.tracker != nil {
-		m.resetTracker()
-	}
-	if m.smoothBuffer != nil {
-		m.smoothBuffer.Reset()
-	}
-	m.smoothTickPending = false
-	m.streamRenderTickPending = false
-
-	// Reset stats for new session
-	if m.stats != nil {
-		m.stats = ui.NewSessionStats()
-	}
-
-	// Reset image renderer caches for this terminal session.
-	ui.ClearRenderedImages()
-	m.resetImageUploadState()
-
-	// Invalidate view cache so stale content doesn't bleed through
-	m.viewCache.historyValid = false
-	m.viewCache.completedStream = ""
-	m.viewCache.lastSetContentAt = time.Time{}
-	m.resetAltScreenStreamingAppendCache()
-	m.bumpContentVersion()
-	m.resetTitleGenerationStateForSession()
-	m.attachVisibleMainRunUISink()
-
-	updated, footerCmd := m.showFooterSuccess("Started a new session.")
-	return updated, tea.Batch(footerCmd, m.terminalTitleCmd())
+	return m.finishFreshFallbackSession(false)
 }
 
 func (m *Model) cmdQuit() (tea.Model, tea.Cmd) {

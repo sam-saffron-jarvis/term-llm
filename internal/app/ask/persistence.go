@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/runtime"
+	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -133,12 +134,39 @@ func newAskCompactionCallback(persistence *AssistantPersistence, store session.S
 			ctx, _ = session.WithPendingAssistant(ctx, store, (*sess).ID, persistence.pendingAssistantID)
 			persistence.mu.Unlock()
 		}
-		_, _, refreshed, err := session.ApplyCompaction(ctx, store, *sess, nil, result)
+		compactCtx := ctx
+		var nextPrompt string
+		hasPromptWindow := session.SupportsPromptWindow(store)
+		if hasPromptWindow {
+			if hooks.CurrentPrompt != nil {
+				nextPrompt = *hooks.CurrentPrompt
+			}
+			if hooks.RenderPrompt != nil {
+				if rendered, err := hooks.RenderPrompt(ctx); err != nil {
+					if hooks.Stderr != nil {
+						fmt.Fprintf(hooks.Stderr, "warning: compaction prompt re-render failed; retaining previous prompt: %v\n", err)
+					}
+				} else {
+					nextPrompt = rendered
+				}
+			}
+			compactCtx = session.WithCompactionPromptWindow(ctx, store, nextPrompt, session.NormalizePromptWindowBinding(hooks.Binding.Agent, hooks.Binding.Dir))
+		}
+		_, _, refreshed, err := session.ApplyCompaction(compactCtx, store, *sess, nil, result)
 		if err != nil {
 			return err
 		}
 		if refreshed != nil {
 			*sess = refreshed
+		}
+		if hasPromptWindow {
+			if result != nil {
+				result.SetSystemPrompt(nextPrompt)
+			}
+			appserve.ProcessSessionInputs().UpdatePrompt(store, (*sess).ID, hooks.Binding, nextPrompt)
+			if hooks.CurrentPrompt != nil {
+				*hooks.CurrentPrompt = nextPrompt
+			}
 		}
 		if result != nil && !result.Usage.BillableCountersZero() {
 			current := *sess
@@ -261,11 +289,17 @@ func writeGuardianStatus(w io.Writer, event tools.GuardianEvent) {
 	}
 }
 
+type engineCompactionResult = engine.CompactionResult
+
 // CompactionHooks lets the command layer observe compaction results without
 // the ask package depending on command internals.
 type CompactionHooks struct {
 	// Record receives every compaction result (for stats aggregation).
-	Record func(*engine.CompactionResult)
+	Record        func(*engine.CompactionResult)
+	RenderPrompt  func(context.Context) (string, error)
+	CurrentPrompt *string
+	Binding       appserve.SessionInputBinding
+	Stderr        io.Writer
 }
 
 type PersistenceCallbacks struct {

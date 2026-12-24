@@ -170,3 +170,9 @@ Unknown unversioned schemas fail closed with a structural description and recove
 - Session v84 adds `session_model_usage.web_search_requests`, without a backfill.
   The v83 binary rejects v84 for writes; stop older writers before upgrading and
   restore a backup to downgrade.
+
+- Session v85 adds `session_prompt_window` to freeze each owning session's
+  assembled application system prompt and binding across restarts without a
+  historical backfill. The v84 binary rejects v85 for writes; stop older
+  writers before upgrading and restore a backup to downgrade. Read-only opens of
+  v84 treat sessions as uninitialized legacy rows.

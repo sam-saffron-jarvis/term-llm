@@ -2,12 +2,8 @@ package serve
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -15,21 +11,16 @@ import (
 	appmemory "github.com/term-llm/term-llm/internal/app/memory"
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	bootstrap "github.com/term-llm/term-llm/internal/app/runtime/bootstrap"
+	"github.com/term-llm/term-llm/internal/app/serve/sessioninputs"
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
-	memorydb "github.com/term-llm/term-llm/internal/memory"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/tools"
-)
-
-var (
-	builtinAgentFileIncludePattern = regexp.MustCompile(`\{\{\s*file\s*:`)
-	builtinAgentResourceDirPattern = regexp.MustCompile(`\{\{\s*resource_dir\s*\}\}`)
 )
 
 // activeLLMFlags returns the ActiveProvider/ActiveModel pair for cfg once the
@@ -162,10 +153,21 @@ func ResolveSettingsInDir(cfg *config.Config, agent *agents.Agent, cli CLIFlags,
 		s.InsightsExpansion = agent.Memory.InsightsExpansion
 		s.InsightsMaxTokens = agent.Memory.InsightsMaxTokens
 	}
-	if cli.Inputs != nil {
-		s.SystemPrompt, s.Tools = cli.Inputs.BasePrompt, cli.Inputs.Tools
-	} else {
-		s.SystemPrompt, s.Tools, err = ResolveSessionPromptTools(cfg, agent, cli, configInstructions, runtimeDir, s.Provider, s.Model)
+	// Tools are always resolved fresh so live grants and revocations take effect;
+	// pinned prompts skip expansion so deleted/broken includes cannot break resume.
+	s.Tools = ResolveSessionTools(agent, cli)
+	switch {
+	case cli.PinnedPrompt != nil:
+		s.SystemPrompt = *cli.PinnedPrompt
+	case cli.Inputs != nil:
+		if cli.Inputs.PromptFrozen {
+			s.SystemPrompt = cli.Inputs.Prompt
+		} else {
+			// Borrowed engines and isolated children supply the whole selection.
+			s.SystemPrompt, s.Tools = cli.Inputs.BasePrompt, cli.Inputs.Tools
+		}
+	default:
+		s.SystemPrompt, err = ResolveSessionPrompt(cfg, agent, cli, configInstructions, runtimeDir, s.Provider, s.Model)
 		if err != nil {
 			return s, err
 		}
@@ -180,240 +182,48 @@ func ResolveSettingsInDir(cfg *config.Config, agent *agents.Agent, cli CLIFlags,
 	return s, nil
 }
 
-// ResolveSessionPromptTools resolves only the two refreshable inputs. Callers
-// resuming durable history must supply the saved agent and canonical directory.
-func ResolveSessionPromptTools(cfg *config.Config, agent *agents.Agent, cli CLIFlags, configInstructions, runtimeDir, provider, model string) (string, string, error) {
-	s := SessionSettings{Provider: provider, Model: model, MemoryPaths: cli.MemoryPaths}
-	if agent != nil {
-		if agent.Provider != "" {
-			s.Provider = agent.Provider
-		}
-		if agent.Model != "" {
-			s.Model = agent.Model
-		}
-	}
-	s.Provider, s.Model = cli.applyActiveLLM(s.Provider, s.Model)
-	fileTrackingEnabled := cfg != nil && cfg.FileTracking.Enabled
-	if agent != nil {
-		s.AgentName = agent.Name
-		s.InsightsExpansion = agent.Memory.InsightsExpansion
-		s.InsightsMaxTokens = agent.Memory.InsightsMaxTokens
-	}
-	// Tools: CLI > agent
-	if cli.ToolsSet || cli.Tools != "" {
-		s.Tools = cli.Tools
-	} else if agent != nil {
-		if agent.HasEnabledList() {
-			s.Tools = strings.Join(agent.Tools.Enabled, ",")
-		} else if agent.HasDisabledList() {
-			allTools := tools.StandardToolNames()
-			enabledTools := agent.GetEnabledTools(allTools, tools.LegacyDisabledName)
-			s.Tools = strings.Join(enabledTools, ",")
-		}
-	}
-
-	// System prompt: CLI > agent > config
-	if cli.SystemMessageSet || cli.SystemMessage != "" {
-		templateCtx := agents.NewTemplateContextForTemplateInDir(cli.SystemMessage, runtimeDir).WithFiles(cli.Files).WithPlatform(cli.Platform).WithLLM(s.Provider, s.Model).WithFileTracking(fileTrackingEnabled)
-		expanded, err := expandSystemPromptWithIncludes(cli.SystemMessage, templateCtx, runtimeDir, runtimeDir)
-		if err != nil {
-			return "", "", fmt.Errorf("expand --system prompt: %w", err)
-		}
-		s.SystemPrompt = expanded
-	} else {
-		usedAgentPrompt := false
-		if agent != nil {
-			projectInstructions := ""
-			if agent.ShouldLoadProjectInstructions() {
-				projectInstructions = agents.DiscoverProjectInstructionsInDir(runtimeDir, s.Provider, s.Model)
-			}
-
-			// Use the agent branch only when it can actually produce a prompt. This
-			// lets agents_md:true agents without system.md use AGENTS.md as their prompt,
-			// while preserving the config fallback when auto agents request project
-			// instructions but none exist.
-			if strings.TrimSpace(agent.SystemPrompt) != "" || projectInstructions != "" {
-				usedAgentPrompt = true
-				if strings.TrimSpace(agent.SystemPrompt) != "" {
-					templateCtx, includeBaseDir, err := agentPromptTemplateContextAndBaseDirInDir(agent, cli.Files, runtimeDir)
-					if err != nil {
-						return "", "", fmt.Errorf("prepare agent system prompt context: %w", err)
-					}
-					templateCtx = templateCtx.WithPlatform(cli.Platform).WithLLM(s.Provider, s.Model).WithFileTracking(fileTrackingEnabled)
-					expanded, err := expandSystemPromptWithIncludes(agent.SystemPrompt, templateCtx, includeBaseDir, runtimeDir)
-					if err != nil {
-						return "", "", fmt.Errorf("expand agent system prompt: %w", err)
-					}
-					s.SystemPrompt = expanded
-				}
-
-				if projectInstructions != "" {
-					if strings.TrimSpace(s.SystemPrompt) == "" {
-						s.SystemPrompt = projectInstructions
-					} else {
-						s.SystemPrompt += "\n\n---\n\n" + projectInstructions
-					}
-				}
-			}
-		}
-
-		if !usedAgentPrompt {
-			templateCtx := agents.NewTemplateContextForTemplateInDir(configInstructions, runtimeDir).WithFiles(cli.Files).WithPlatform(cli.Platform).WithLLM(s.Provider, s.Model).WithFileTracking(fileTrackingEnabled)
-			expanded, err := expandSystemPromptWithIncludes(configInstructions, templateCtx, runtimeDir, runtimeDir)
-			if err != nil {
-				return "", "", fmt.Errorf("expand config system prompt: %w", err)
-			}
-			s.SystemPrompt = expanded
-		}
-	}
-
-	s.SystemPrompt = injectInsightsMetadata(s.SystemPrompt, s.AgentName, s.InsightsExpansion, s.InsightsMaxTokens, s.MemoryPaths)
-	return s.SystemPrompt, s.Tools, nil
+// ResolveSessionTools resolves local tool selection fresh from CLI or agent config.
+func ResolveSessionTools(agent *agents.Agent, cli CLIFlags) string {
+	return sessioninputs.ResolveTools(agent, cli.Tools, cli.ToolsSet)
 }
 
-func injectInsightsMetadata(instructions, agentName string, enabled bool, maxTokens int, paths appmemory.Paths) string {
-	if !enabled || strings.TrimSpace(agentName) == "" {
-		return instructions
-	}
+// ResolveSessionPrompt expands a fresh application system prompt for runtimeDir.
+func ResolveSessionPrompt(cfg *config.Config, agent *agents.Agent, cli CLIFlags, configInstructions, runtimeDir, provider, model string) (string, error) {
+	return sessioninputs.ResolvePrompt(cfg, agent, sessioninputs.PromptResolveInput{
+		ActiveProvider:     cli.ActiveProvider,
+		ActiveModel:        cli.ActiveModel,
+		SystemMessage:      cli.SystemMessage,
+		SystemMessageSet:   cli.SystemMessageSet,
+		Files:              cli.Files,
+		Platform:           cli.Platform,
+		MemoryPaths:        cli.MemoryPaths,
+		ConfigInstructions: configInstructions,
+		RuntimeDir:         runtimeDir,
+		Provider:           provider,
+		Model:              model,
+	})
+}
 
-	store, err := appmemory.OpenStore(paths)
+// ResolveSessionPromptTools resolves both prompt and tools for callers needing
+// a fresh prompt alongside fresh tool selection.
+func ResolveSessionPromptTools(cfg *config.Config, agent *agents.Agent, cli CLIFlags, configInstructions, runtimeDir, provider, model string) (string, string, error) {
+	prompt, err := ResolveSessionPrompt(cfg, agent, cli, configInstructions, runtimeDir, provider, model)
 	if err != nil {
-		return instructions
+		return "", "", err
 	}
-	defer store.Close()
-
-	expander := memorydb.NewInsightsExpander(store, agentName, maxTokens)
-	insights := strings.TrimSpace(expander.Expand(context.Background(), ""))
-	if insights == "" {
-		return instructions
-	}
-	if strings.TrimSpace(instructions) == "" {
-		return insights
-	}
-	return strings.TrimRight(instructions, "\n") + "\n\n" + insights
+	return prompt, ResolveSessionTools(agent, cli), nil
 }
 
 func splitTrailingInsightsBlock(instructions string) (head, insights string) {
-	idx := strings.LastIndex(instructions, "<insights>\n")
-	if idx == -1 {
-		return instructions, ""
-	}
-	candidate := instructions[idx:]
-	end := strings.LastIndex(candidate, "</insights>")
-	if end == -1 {
-		return instructions, ""
-	}
-	end += len("</insights>")
-	if strings.TrimSpace(candidate[end:]) != "" {
-		return instructions, ""
-	}
-	return strings.TrimRight(instructions[:idx], "\n"), candidate[:end]
-}
-
-func expandSystemPromptWithIncludes(prompt string, templateCtx agents.TemplateContext, baseDir string, runtimeDirs ...string) (string, error) {
-	withIncludes, err := agents.ExpandFileIncludes(prompt, agents.IncludeOptions{
-		BaseDir:       baseDir,
-		MaxDepth:      agents.DefaultIncludeMaxDepth,
-		AllowAbsolute: true,
-	})
-	if err != nil {
-		return "", err
-	}
-	runtimeDir := ""
-	if len(runtimeDirs) > 0 {
-		runtimeDir = runtimeDirs[0]
-	}
-	templateCtx = templateContextForExpandedPrompt(withIncludes, templateCtx, runtimeDir)
-	return agents.ExpandTemplate(withIncludes, templateCtx), nil
-}
-
-func templateContextForExpandedPrompt(prompt string, base agents.TemplateContext, runtimeDirs ...string) agents.TemplateContext {
-	runtimeDir := ""
-	if len(runtimeDirs) > 0 {
-		runtimeDir = runtimeDirs[0]
-	}
-	var ctx agents.TemplateContext
-	if strings.TrimSpace(runtimeDir) == "" {
-		ctx = agents.NewTemplateContextForTemplate(prompt)
-	} else {
-		ctx = agents.NewTemplateContextForTemplateInDir(prompt, runtimeDir)
-	}
-	ctx.Files = base.Files
-	ctx.FileCount = base.FileCount
-	ctx.ResourceDir = base.ResourceDir
-	ctx.Platform = base.Platform
-	ctx.Provider = base.Provider
-	ctx.Model = base.Model
-	ctx.ProviderModel = base.ProviderModel
-	ctx.FileTracking = base.FileTracking
-	return ctx
+	return sessioninputs.SplitTrailingInsightsBlock(instructions)
 }
 
 func CanonicalRuntimeDir(runtimeDir string) (string, error) {
-	runtimeDir = strings.TrimSpace(runtimeDir)
-	if runtimeDir == "" {
-		var err error
-		runtimeDir, err = systemPromptCWDBaseDir()
-		if err != nil {
-			return "", err
-		}
-	}
-	abs, err := filepath.Abs(runtimeDir)
-	if err != nil {
-		return "", fmt.Errorf("resolve session working directory %q: %w", runtimeDir, err)
-	}
-	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", fmt.Errorf("resolve session working directory %q: %w", abs, err)
-	}
-	return filepath.Clean(resolved), nil
-}
-
-func systemPromptCWDBaseDir() (string, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("resolve working directory for system prompt includes: %w", err)
-	}
-	return cwd, nil
-}
-
-func builtinAgentPromptNeedsExtractedResources(prompt string) bool {
-	return builtinAgentResourceDirPattern.MatchString(prompt) || builtinAgentFileIncludePattern.MatchString(prompt)
+	return sessioninputs.CanonicalRuntimeDir(runtimeDir)
 }
 
 func agentPromptTemplateContextAndBaseDir(agent *agents.Agent, files []string) (agents.TemplateContext, string, error) {
-	cwd, err := systemPromptCWDBaseDir()
-	if err != nil {
-		return agents.TemplateContext{}, "", err
-	}
-	return agentPromptTemplateContextAndBaseDirInDir(agent, files, cwd)
-}
-
-func agentPromptTemplateContextAndBaseDirInDir(agent *agents.Agent, files []string, runtimeDir string) (agents.TemplateContext, string, error) {
-	templateCtx := agents.NewTemplateContextForTemplateInDir(agent.SystemPrompt, runtimeDir).WithFiles(files)
-
-	if agent.Source == agents.SourceBuiltin {
-		if !builtinAgentPromptNeedsExtractedResources(agent.SystemPrompt) {
-			return templateCtx, runtimeDir, nil
-		}
-
-		resourceDir, err := agents.ExtractBuiltinResources(agent.Name)
-		if err != nil {
-			return agents.TemplateContext{}, "", fmt.Errorf("extract builtin resources for %q: %w", agent.Name, err)
-		}
-		return templateCtx.WithResourceDir(resourceDir), resourceDir, nil
-	}
-
-	baseDir := strings.TrimSpace(agent.SourcePath)
-	if baseDir == "" {
-		return templateCtx, runtimeDir, nil
-	}
-
-	absBase, err := filepath.Abs(baseDir)
-	if err != nil {
-		return agents.TemplateContext{}, "", fmt.Errorf("resolve agent source path %q: %w", baseDir, err)
-	}
-	return templateCtx, absBase, nil
+	return sessioninputs.AgentPromptTemplateContextAndBaseDir(agent, files)
 }
 
 // SetupToolManager creates and configures a ToolManager from settings.

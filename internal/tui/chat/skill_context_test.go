@@ -38,7 +38,7 @@ func TestRuntimeSkillContextRefreshesAdmissionNotes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	context.applySkills(nil, nil)
+	context.ApplySkillsTo(nil, nil)
 	if strings.Contains(context.SystemPrompt, "Original body.") || !strings.Contains(context.SystemPrompt, "Admitted capabilities.") {
 		t.Fatalf("stale prompt after applying context: %s", context.SystemPrompt)
 	}

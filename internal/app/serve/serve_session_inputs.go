@@ -62,12 +62,13 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	defer cancel()
 	request.RuntimeDir = binding.RuntimeDir
 	request.Agent = s.requestedRuntimeAgent(ctx, request.SessionID, request.Agent)
+	inputBinding := InputBinding(request.Agent, request.RuntimeDir)
 	var ticket *SessionInputTicket
 	var err error
 	if request.fresh {
-		ticket, err = ProcessSessionInputs().AcquireFresh(ctx, s.store, request.SessionID, InputBinding(request.Agent, request.RuntimeDir))
+		ticket, err = ProcessSessionInputs().AcquireFresh(ctx, s.store, request.SessionID, inputBinding)
 	} else {
-		ticket, err = ProcessSessionInputs().Acquire(ctx, s.store, request.SessionID, InputBinding(request.Agent, request.RuntimeDir))
+		ticket, err = ProcessSessionInputs().Acquire(ctx, s.store, request.SessionID, inputBinding)
 	}
 	if err != nil {
 		return nil, err
@@ -152,7 +153,11 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 		request.Provider = appruntime.ResolveSessionProviderKey(s.cfgRef, persisted)
 		request.Model = persisted.Model
 	}
-	candidate, err := s.createRequestRuntime(ctx, request)
+	createReq, err := s.withDurablePromptForRequest(ctx, request, inputBinding, ticket.Owner())
+	if err != nil {
+		return nil, err
+	}
+	candidate, err := s.createRequestRuntime(ctx, createReq)
 	if err != nil {
 		return nil, err
 	}
@@ -197,9 +202,10 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	if err = s.ensureRuntimeMCPForSession(ctx, request.SessionID, candidate); err != nil {
 		return nil, err
 	}
-	pair := SessionInputSelection{BasePrompt: candidate.baseSystemPrompt, Prompt: candidate.systemPrompt, Tools: candidate.toolsSetting}
+	pair := SessionInputSelection{BasePrompt: candidate.systemPrompt, Prompt: candidate.systemPrompt, Tools: candidate.toolsSetting, PromptFrozen: true}
+	candidate.promptFrozen = true
 	if ticket.Owner() {
-		result, refreshErr := refreshPreparedSessionInputs(ctx, refresher, request.SessionID, pair, agentEdited)
+		result, refreshErr := refreshPreparedSessionInputs(ctx, refresher, request.SessionID, inputBinding, request.fresh, &pair, candidate, agentEdited)
 		if refreshErr != nil {
 			return nil, refreshErr
 		}
@@ -207,12 +213,13 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 		if committed {
 			ticket.MarkCommitted()
 		}
-		pair.Tools = result.Tools
 		if !request.fresh && !committed && old != nil && old.store != nil && old.systemPrompt == pair.Prompt && EqualSessionTools(old.toolsSetting, pair.Tools) {
 			selection := ticket.Finish(pair)
 			if selection == nil {
 				return nil, errServeSessionBusy
 			}
+			old.promptBinding = inputBinding
+			old.applyFrozenPrompt(pair.Prompt)
 			old.toolsSetting = pair.Tools
 			if old.sessionMeta != nil {
 				old.sessionMeta.Tools = pair.Tools
@@ -270,11 +277,36 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 	return candidate, nil
 }
 
-func refreshPreparedSessionInputs(ctx context.Context, refresher session.SessionInputRefresher, id string, pair SessionInputSelection, agentEdited bool) (session.SessionInputRefreshResult, error) {
-	if agentEdited {
-		return refresher.RefreshSessionInputs(ctx, id, pair.Prompt, pair.Tools, EqualSessionTools, session.ResetSessionInputProviderState)
+func (s *serveServer) withDurablePromptForRequest(ctx context.Context, request serveRuntimeRequest, binding SessionInputBinding, owner bool) (serveRuntimeRequest, error) {
+	if !owner || request.fresh || request.Inputs != nil {
+		return request, nil
 	}
-	return refresher.RefreshSessionInputs(ctx, id, pair.Prompt, pair.Tools, EqualSessionTools)
+	pinned, ok, err := ResolveOrSeedDurablePrompt(ctx, s.store, request.SessionID, binding)
+	if err != nil || !ok {
+		return request, err
+	}
+	request.Inputs = &SessionInputSelection{BasePrompt: pinned, Prompt: pinned, PromptFrozen: true}
+	return request, nil
+}
+
+func refreshPreparedSessionInputs(ctx context.Context, refresher session.SessionInputRefresher, id string, binding SessionInputBinding, forcePrompt bool, pair *SessionInputSelection, candidate *serveRuntime, agentEdited bool) (session.SessionInputRefreshResult, error) {
+	refreshCtx := session.WithPromptWindowRefreshCommit(ctx, session.NormalizePromptWindowBinding(binding.Agent, binding.Dir), forcePrompt)
+	var result session.SessionInputRefreshResult
+	var err error
+	if agentEdited {
+		result, err = refresher.RefreshSessionInputs(refreshCtx, id, pair.Prompt, pair.Tools, EqualSessionTools, session.ResetSessionInputProviderState)
+	} else {
+		result, err = refresher.RefreshSessionInputs(refreshCtx, id, pair.Prompt, pair.Tools, EqualSessionTools)
+	}
+	if err != nil {
+		return result, err
+	}
+	if result.Prompt != pair.Prompt {
+		pair.BasePrompt, pair.Prompt = result.Prompt, result.Prompt
+		candidate.applyFrozenPrompt(result.Prompt)
+	}
+	pair.Tools = result.Tools
+	return result, nil
 }
 
 // admitSynchronousActivity transfers a short identity/installation pin to an
@@ -358,6 +390,7 @@ func applyRequestRuntimeState(rt *serveRuntime, request serveRuntimeRequest) {
 	if rt == nil {
 		return
 	}
+	rt.promptBinding = InputBinding(request.Agent, request.RuntimeDir)
 	rt.inputs.Store(request.Inputs)
 	if request.swapCandidate {
 		rt.swapCandidate.Store(true)

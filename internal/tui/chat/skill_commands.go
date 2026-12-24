@@ -237,6 +237,15 @@ func (m *Model) executeMainSkillActivation(activation *skills.Activation, displa
 // registry cache notices ordinary SKILL.md edits through file fingerprints.
 func (m *Model) SetSkillsSetup(setup *skills.Setup) {
 	m.skillsSetup = setup
+	m.liveSkills.Store(setup)
+}
+
+// SkillsSetup returns the current live admitted skill setup for this session.
+func (m *Model) SkillsSetup() *skills.Setup {
+	if m == nil {
+		return nil
+	}
+	return m.liveSkills.Load()
 }
 
 // queueMainSkillActivation defers a main-context skill while the parent turn

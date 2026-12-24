@@ -79,6 +79,7 @@ type CLIFlags struct {
 	Tools            string
 	ToolsSet         bool
 	SystemMessageSet bool
+	PinnedPrompt     *string
 	Inputs           *SessionInputSelection
 	ReadDirs         []string
 	WriteDirs        []string

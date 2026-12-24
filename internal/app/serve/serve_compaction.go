@@ -51,12 +51,12 @@ func (rt *serveRuntime) prepareCompaction(ctx context.Context, sessionID string)
 	// A runtime rehydrated after restart restores provider resume state only
 	// when a turn starts; native compaction needs it before any turn.
 	rt.restoreProviderState(ctx, sessionID)
-	systemPrompt := strings.TrimSpace(rt.systemPrompt)
+	systemPrompt := rt.systemPrompt
 	history := make([]core.Message, 0, len(rt.history))
 	for _, message := range rt.history {
 		if message.Role == core.RoleSystem {
 			if systemPrompt == "" && rt.inputs.Load() == nil {
-				systemPrompt = strings.TrimSpace(core.MessageText(message))
+				systemPrompt = core.MessageText(message)
 			}
 			continue
 		}
@@ -137,9 +137,13 @@ func (p *preparedSessionCompaction) execute(ctx context.Context) (*engine.Compac
 	}
 	rt.recordHelperStats("compaction", result.Model, result.Usage)
 
-	updated, _, refreshed, err := session.ApplyCompaction(ctx, rt.store, rt.sessionMeta, nil, result)
+	compactCtx, nextPrompt, binding, hasPromptWindow := rt.prepareCompactionPrompt(ctx, rt.sessionMeta.ID)
+	updated, _, refreshed, err := session.ApplyCompaction(compactCtx, rt.store, rt.sessionMeta, nil, result)
 	if err != nil {
 		return nil, fmt.Errorf("save compressed conversation: %w", err)
+	}
+	if hasPromptWindow {
+		rt.publishCompactedPrompt(rt.sessionMeta.ID, binding, nextPrompt)
 	}
 	// SQLite invalidates durable checkpoints with the transcript rewrite;
 	// the provider instance still needs to forget its live continuation.
