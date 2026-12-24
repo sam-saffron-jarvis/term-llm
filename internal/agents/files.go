@@ -56,6 +56,20 @@ func (r *Registry) ReadAgentFile(name, file string) (AgentFile, error) {
 	return scope.Read(file)
 }
 
+// WithAgentSource holds the agent file read lock while fn acts on the
+// resolved source. An API create cannot shadow a built-in between a source
+// check and a preference write. fn must not call agent file operations.
+func (r *Registry) WithAgentSource(name string, fn func(AgentSource) error) error {
+	agentFilesMu.RLock()
+	defer agentFilesMu.RUnlock()
+	scope, err := r.openAgentFiles(name, false)
+	if err != nil {
+		return err
+	}
+	defer scope.Close()
+	return fn(scope.source)
+}
+
 type agentFileScope struct {
 	*filebundle.Bundle
 	name   string // canonical on-disk lookup key for writes

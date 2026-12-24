@@ -154,9 +154,10 @@ func (s *serveServer) httpHandler() http.Handler {
 		s.registerExtensionRoutes(inner)
 	}
 	if s.cfg.ui {
-		skillFiles, aiGenerate := skillfiles.Handler(s.cfgRef), aigenerate.Handler(s.cfgRef)
+		skillFiles, aiGenerate, agentPrefs := skillfiles.Handler(s.cfgRef), aigenerate.Handler(s.cfgRef), s.agentPreferencesHandler()
 		inner.HandleFunc("GET /admin/jobs", s.auth(s.cors(s.handleOwnerJobs)))
-		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleOwnerAgentFiles)))
+		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleAgentFiles)))
+		inner.HandleFunc("/admin/agents/preferences", s.auth(s.cors(agentPrefs)))
 		inner.HandleFunc("/admin/skills/files", s.auth(s.cors(skillFiles)))
 		inner.HandleFunc("/admin/ai/generate", s.auth(s.cors(aiGenerate)))
 		inner.HandleFunc("/admin/memory", s.auth(s.cors(s.handleOwnerMemory)))

@@ -9,7 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/app/serve/agentcatalog"
 	"github.com/term-llm/term-llm/internal/app/serve/webagents"
-	"github.com/term-llm/term-llm/internal/linkeddevices"
+	"github.com/term-llm/term-llm/internal/config"
 )
 
 // handleAgentCatalog serves the Web UI's /agents catalog.
@@ -24,7 +24,7 @@ func (s *serveServer) handleAgentCatalog(w http.ResponseWriter, r *http.Request)
 	catalog := agentcatalog.Response{Agents: []agentcatalog.Entry{}}
 	if !s.cfg.ui || r.URL.Query().Get("view") != "choices" {
 		var err error
-		catalog, err = agentcatalog.List(s.cfgRef)
+		catalog, err = agentcatalog.List(s.currentConfig())
 		if err != nil {
 			writeOpenAIError(w, http.StatusInternalServerError, "server_error", err.Error())
 			return
@@ -73,17 +73,6 @@ func webDefaultAgentOverride(opts *Options, flags FlagState) *string {
 	return nil
 }
 
-// Agent management is an owner Web UI route. Linked devices can use the
-// ordinary catalog but their Web access does not include agent management.
-func (s *serveServer) handleOwnerAgentFiles(w http.ResponseWriter, r *http.Request) {
-	if _, linked := linkeddevices.DeviceFromRequest(r); linked {
-		w.Header().Set("Cache-Control", "private, no-store")
-		writeOpenAIError(w, http.StatusForbidden, "permission_error", "agent files require owner access")
-		return
-	}
-	s.handleAgentFiles(w, r)
-}
-
 // Invalidate lazily only when runtime-affecting agent files changed. Prompt-only
 // edits (system.md or included prompt documents) keep existing sessions
 // warm without forcing a continuation reset or runtime rebuild.
@@ -97,10 +86,18 @@ func (s *serveServer) agentFilesChanged(saved agents.AgentFilesSaved) {
 			}
 		}
 	}
-	if s.cfg.ui && s.cfg.agentName == "" && s.cfgRef != nil {
-		if err := s.agentChoices.Refresh(s.cfgRef, s.cfg.agentTools, s.cfg.agentToolsSet); err != nil {
+	if s.cfg.ui && s.cfg.agentName == "" && s.currentConfig() != nil {
+		if err := s.agentChoices.Refresh(s.currentConfig(), s.cfg.agentTools, s.cfg.agentToolsSet); err != nil {
 			log.Printf("[serve] refresh Web UI agents: %v", err)
 		}
 	}
 	s.publishEvent(serveEventInput{Type: serveEventAgentsChanged})
+}
+
+func (s *serveServer) currentConfig() *config.Config { return s.liveCfg.Current(s.cfgRef) }
+
+func (s *serveServer) agentPreferencesHandler() http.HandlerFunc {
+	return agentcatalog.PreferencesHandlerFor(&s.liveCfg, s.cfgRef, func(name string) {
+		s.agentFilesChanged(agents.AgentFilesSaved{Name: name})
+	})
 }

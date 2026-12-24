@@ -31,8 +31,8 @@ func (jobsLLMHost) JobDelegationID(labels json.RawMessage) string {
 	return apphub.DelegationIDFromJobLabels(labels)
 }
 
-func newServeJobsV2Manager(cfg *config.Config, workers int, approval runapproval.ResolvedMode, notifyDone jobsV2RunDoneNotifier, sessionStore runtime.SessionStoreOverrides, paths appmemory.Paths, opts Options, debugRaw bool) (*jobsV2Manager, error) {
-	return newJobsV2ManagerWithNotifier("", workers, NewServeJobsExecutor(cfg, approval, sessionStore, paths, opts, debugRaw), notifyDone)
+func newServeJobsV2Manager(cfgSource func() *config.Config, workers int, approval runapproval.ResolvedMode, notifyDone jobsV2RunDoneNotifier, sessionStore runtime.SessionStoreOverrides, paths appmemory.Paths, opts Options, debugRaw bool) (*jobsV2Manager, error) {
+	return newJobsV2ManagerWithNotifier("", workers, newServeJobsExecutorWithConfig(cfgSource, approval, sessionStore, paths, opts, debugRaw), notifyDone)
 }
 
 func cloneConfigForServeJob(src *config.Config) *config.Config {
@@ -165,6 +165,10 @@ func ServeJobsRunnerOptions(opts Options, debugRaw bool, approval runapproval.Re
 }
 
 func NewServeJobsExecutor(baseCfg *config.Config, approval runapproval.ResolvedMode, sessionStore runtime.SessionStoreOverrides, paths appmemory.Paths, opts Options, debugRaw bool) servejobs.LLMExecutor {
+	return newServeJobsExecutorWithConfig(func() *config.Config { return baseCfg }, approval, sessionStore, paths, opts, debugRaw)
+}
+
+func newServeJobsExecutorWithConfig(cfgSource func() *config.Config, approval runapproval.ResolvedMode, sessionStore runtime.SessionStoreOverrides, paths appmemory.Paths, opts Options, debugRaw bool) servejobs.LLMExecutor {
 	return func(ctx context.Context, cfg servejobs.LLMConfig, onEvent func(core.Event)) (servejobs.LLMExecResult, error) {
 		var search *bool
 		if cfg.Search {
@@ -180,7 +184,7 @@ func NewServeJobsExecutor(baseCfg *config.Config, approval runapproval.ResolvedM
 			}
 		}
 
-		runner := NewCmdRunner(baseCfg, ServeJobsRunnerOptions(opts, debugRaw, approval, sessionStore, paths))
+		runner := NewCmdRunner(cfgSource(), ServeJobsRunnerOptions(opts, debugRaw, approval, sessionStore, paths))
 
 		result, err := runner.Run(ctx, runpkg.Request{
 			Platform:        runpkg.PlatformJob,

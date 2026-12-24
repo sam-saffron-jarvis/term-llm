@@ -387,7 +387,7 @@ func runServeWith(parentCtx context.Context, deps serveDeps, opts *Options, args
 			s.extensions.manager.SetCSPStatus(func() any { return s.csp.Status() })
 		}
 		if hasJobs {
-			jobsV2, err = newServeJobsV2Manager(cfg, opts.JobsWorkers, resolvedApproval, s.notifyJobsV2RunDone, deps.SessionStore, deps.MemoryPaths, *opts, deps.DebugRaw)
+			jobsV2, err = newServeJobsV2Manager(s.currentConfig, opts.JobsWorkers, resolvedApproval, s.notifyJobsV2RunDone, deps.SessionStore, deps.MemoryPaths, *opts, deps.DebugRaw)
 			if err != nil {
 				return fmt.Errorf("initialize jobs v2 manager: %w", err)
 			}

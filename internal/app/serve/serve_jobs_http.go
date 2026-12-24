@@ -24,9 +24,9 @@ func (s *serveServer) jobsHTTP() *servejobs.HTTP {
 	return &h
 }
 func (s *serveServer) validateJobAgent(name string) error {
-	if s.cfgRef == nil {
+	if s.currentConfig() == nil {
 		return nil
 	}
-	_, err := appruntime.LoadAgent(name, s.cfgRef)
+	_, err := appruntime.LoadAgent(name, s.currentConfig())
 	return err
 }

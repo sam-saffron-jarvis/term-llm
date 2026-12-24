@@ -314,6 +314,8 @@ Map relative paths to strings, `Uint8Array` or `{content, executable}`. Omit unc
 
 Saves validate `agent.yaml`. Existing chats keep their [rendered prompt](/guides/agents/#system-prompt-file-includes); permission edits apply independently. `create` can shadow built-ins and search paths.
 
+`a.preferences(name)` reads an agent's config preference overrides as `{values, revision}` for user, search-path and built-in agents. `a.updatePreferences(name, patch, {ifMatch: revision})` writes sparse overrides for unshadowed built-in agents only (409 for user/search-path agents, stale revisions, or YAML anchors/aliases along the edited path) and returns the new `{values, revision}`. Supported flat keys are `provider`, `model`, `max_turns` (1–10000), `search`, `tools_enabled`, `tools_disabled`, `mcp` (`[]` disables default MCP servers) and `spawn_allowed_agents`; `null` clears one key while preserving unrelated config, comments and policy fields (`allowed_models`, `shell_allow`, `shell_auto_run`). Updates apply on subsequent requests, idle session rebuilds and child spawns without weakening in-memory policies.
+
 ### Skill files
 
 `ui.skills` likewise edits real skills, including scripts, in `~/.config/term-llm/skills`. Other user-scope skills are read-only (409) and `create` can shadow them. Project skills are excluded.

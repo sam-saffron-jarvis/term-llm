@@ -155,3 +155,79 @@ describe('extension agent files', () => {
     expect(request).toHaveBeenCalledOnce();
   });
 });
+
+describe('extension agent preferences', () => {
+  it('reads preferences and updates sparse patches with ifMatch before refreshing agents', async () => {
+    const ui = extensionAgents(store);
+    const readRes = { values: { model: 'gpt-5' }, revision: 'rev-1' };
+    const updateRes = { values: { provider: 'chatgpt', mcp: [] }, revision: 'rev-2' };
+    const request = vi
+      .spyOn(store.api, 'json')
+      .mockResolvedValueOnce(readRes)
+      .mockResolvedValueOnce(updateRes);
+    store.endpoints.agents = vi.fn(async () => ({ agents: [], selectable: ['developer'] }));
+
+    await expect(ui.preferences('developer')).resolves.toEqual(readRes);
+    await expect(
+      ui.updatePreferences(
+        'developer',
+        { provider: 'chatgpt', model: null, mcp: [] },
+        { ifMatch: 'rev-1' },
+      ),
+    ).resolves.toEqual(updateRes);
+
+    expect(
+      request.mock.calls.map(([path, init]) => [path, JSON.parse(String(init?.body))]),
+    ).toEqual([
+      ['/admin/agents/preferences', { op: 'read', name: 'developer' }],
+      [
+        '/admin/agents/preferences',
+        {
+          op: 'update',
+          name: 'developer',
+          patch: { provider: 'chatgpt', model: null, mcp: [] },
+          if_match: 'rev-1',
+        },
+      ],
+    ]);
+    expect(store.endpoints.agents).toHaveBeenCalledOnce();
+  });
+
+  it('rejects invalid patch or missing ifMatch without sending a request', async () => {
+    const ui = extensionAgents(store);
+    const request = vi.spyOn(store.api, 'json');
+    await expect(
+      ui.updatePreferences('developer', null as unknown as Record<string, never>, {
+        ifMatch: 'rev-1',
+      }),
+    ).rejects.toThrow('patch');
+    for (const max_turns of [Number.NaN, Infinity, -Infinity, 1.5]) {
+      await expect(
+        ui.updatePreferences('developer', { max_turns }, { ifMatch: 'rev-1' }),
+      ).rejects.toThrow('max_turns');
+    }
+    await expect(
+      ui.updatePreferences('developer', { model: 'gpt-5' }, { ifMatch: '' }),
+    ).rejects.toThrow('ifMatch');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('surfaces 409 conflicts without retrying or refreshing and ignores post-commit refresh failure', async () => {
+    const ui = extensionAgents(store);
+    const conflict = new APIError('stale revision', 409);
+    const request = vi.spyOn(store.api, 'json').mockRejectedValueOnce(conflict);
+    store.endpoints.agents = vi.fn().mockRejectedValue(new Error('refresh unavailable'));
+
+    await expect(
+      ui.updatePreferences('developer', { max_turns: 10 }, { ifMatch: 'stale' }),
+    ).rejects.toBe(conflict);
+    expect(store.endpoints.agents).not.toHaveBeenCalled();
+
+    const ok = { values: { max_turns: 10 }, revision: 'rev-2' };
+    request.mockResolvedValueOnce(ok);
+    await expect(
+      ui.updatePreferences('developer', { max_turns: 10 }, { ifMatch: 'rev-1' }),
+    ).resolves.toEqual(ok);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+});
