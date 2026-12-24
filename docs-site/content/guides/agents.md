@@ -109,7 +109,7 @@ term-llm agents clear reviewer mcp           # Restore just the definition's MCP
 term-llm agents clear reviewer               # Clear ALL preferences for reviewer
 ```
 
-The Gist commands require the `gh` CLI. Export requires authentication; import requires authentication only for private gists.
+Both Gist import and export require an authenticated `gh` CLI, even when importing a public Gist.
 
 Registry lookup names are limited to 64 letters, digits, or underscores, with non-trailing spaces, dots, and hyphens between segments. This is also the grammar used by explicit `@agent:name` delegation mentions, so surrounding sentence punctuation is never part of the lookup key.
 
