@@ -258,7 +258,7 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Keep optional APIs in separate chunks; host: 1.70/0.91 kB raw/gzip.
 		"dist/chunks/extension-host.js": {raw: 1_750, gzip: 940},
 		// One cost watch handles shared reads, opt-in agent detail and lifetime
-		// cleanup across listeners: measured 1.92/0.93 kB raw/gzip.
+		// cleanup across listeners: 1.95 kB raw, under 0.96 kB gzipped.
 		"dist/chunks/extension-session-cost.js": {raw: 1_975, gzip: 960},
 		// Bounded prompt navigation (ui.transcript) loads only with the JS host:
 		// measured 5.61/2.02 kB raw/gzip.

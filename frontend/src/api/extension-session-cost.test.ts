@@ -30,7 +30,11 @@ beforeEach(() => {
   localStorage.clear();
   document.body.innerHTML = '<div id="root"></div><div id="extension-mount"></div>';
   store = new AppStore(testConfig);
-  read = vi.fn(async (id: string) => report(id, 5));
+  read = vi.fn(async (id: string, _signal: AbortSignal, agents: boolean) => {
+    const result = report(id, 5);
+    if (!agents) delete result.agents;
+    return result;
+  });
   store.endpoints.sessionCost = read as never;
   interest = vi.spyOn(store.serverEventCoordinator, 'updateInterest') as never;
 });
@@ -92,8 +96,13 @@ describe('session cost', () => {
     const ui = extensionHost(store, 'meter');
     ui.onSessionCostChanged(vi.fn());
     await settle();
-    const stop = ui.onSessionCostChanged(vi.fn(), { agents: true });
+    const details = vi.fn();
+    const stop = ui.onSessionCostChanged(details, { agents: true });
+    expect(details).toHaveBeenCalledExactlyOnceWith(null);
     await settle();
+    expect(details).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agents: [expect.objectContaining({ sessionId: 's1' })] }),
+    );
     stop();
     store.serverEventCoordinator.usageChanged!();
     await settle();

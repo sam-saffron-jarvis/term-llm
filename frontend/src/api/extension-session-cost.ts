@@ -70,7 +70,9 @@ export class SessionCostWatch {
       const cost = this.current.value;
       untracked(() => {
         try {
-          listener(cost);
+          // Detail always includes the root. A summary from an earlier
+          // subscriber is still loading as far as this listener is concerned.
+          listener(agents && cost?.agents.length === 0 ? null : cost);
         } catch (error) {
           report(error);
         }
