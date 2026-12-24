@@ -17,6 +17,11 @@ term-llm exec --tools read_file,write_file,edit_file,shell,grep,glob,view_image 
 
 ### Available Tools
 
+In the table below, “Default enabled” means the tool is part of the standard
+set selected by `--tools all`, subject to runtime requirements. It does not
+mean the tool is enabled in a plain `ask` or `chat` with no agent or tool
+configuration.
+
 <!-- BEGIN GENERATED: tools -->
 | Tool | Description | Permission policy | Default enabled | Script exposure | Aliases |
 |---|---|---|---|---|---|
