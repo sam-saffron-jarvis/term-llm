@@ -648,6 +648,8 @@ The provider uses `https://obscurify.ai/v1` and supports tool calls. `term-llm m
 
 The built-in `ollama` provider uses Ollama's **native** `/api/chat` API, not its `/v1/chat/completions` compatibility endpoint. It discovers installed models through `/api/tags` and supports streaming, model-supported tool calls, and Ollama-native generation options.
 
+If you don’t have a term-llm config yet, [save the Ollama profile in `config.yaml`](/getting-started/providers-and-setup/#use-a-local-model) before running the commands below. The first-run setup wizard doesn’t offer Ollama.
+
 Start Ollama first (`ollama serve` if it is not already running), then pull a model and try it:
 
 ```bash
