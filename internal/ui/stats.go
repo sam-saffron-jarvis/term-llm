@@ -12,6 +12,7 @@ import (
 // process. Keeping request boundaries is important because some pricing tiers
 // apply to each request independently.
 type UsageCall struct {
+	PriceModel        string // Catalog key when Model is a display alias.
 	Model             string
 	InputTokens       int
 	OutputTokens      int
@@ -165,7 +166,7 @@ func (s *SessionStats) addUsageAt(u core.Usage, now time.Time, recordPerformance
 		s.peakInputTokens = totalContext
 	}
 
-	call := UsageCall{Model: s.currentModel, InputTokens: input, OutputTokens: output, CachedInputTokens: cached, CacheWriteTokens: cacheWrite, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests}
+	call := UsageCall{Model: s.currentModel, PriceModel: u.Billing.PriceModel, InputTokens: input, OutputTokens: output, CachedInputTokens: cached, CacheWriteTokens: cacheWrite, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests}
 	if recordPerformance && s.activityDuration > 0 {
 		call.ObservedOutput = true
 		call.GenerationTime = s.activityDuration
@@ -202,6 +203,7 @@ func (s *SessionStats) AddCompactionUsageForModel(model string, u core.Usage) {
 	}
 	s.usageCalls = append(s.usageCalls, UsageCall{
 		Model:              strings.TrimSpace(model),
+		PriceModel:         u.Billing.PriceModel,
 		InputTokens:        input,
 		OutputTokens:       output,
 		CachedInputTokens:  cached,
@@ -532,7 +534,7 @@ func (s *SessionStats) AddSubagentUsageForModel(model string, u core.Usage) {
 	s.CachedInputTokens += cached
 	s.CacheWriteTokens += cacheWrite
 	s.LLMCallCount++
-	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), InputTokens: input, OutputTokens: output, CachedInputTokens: cached, CacheWriteTokens: cacheWrite, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests, Subagent: true})
+	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), PriceModel: u.Billing.PriceModel, InputTokens: input, OutputTokens: output, CachedInputTokens: cached, CacheWriteTokens: cacheWrite, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests, Subagent: true})
 }
 
 // AddCacheKeepaliveUsageForModel adds the tokens and cost of keeping a prompt cached.
@@ -545,5 +547,5 @@ func (s *SessionStats) AddCacheKeepaliveUsageForModel(model string, u core.Usage
 	s.OutputTokens += u.OutputTokens
 	s.CachedInputTokens += u.CachedInputTokens
 	s.CacheWriteTokens += u.CacheWriteTokens
-	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, CacheKeepalive: true})
+	s.usageCalls = append(s.usageCalls, UsageCall{Model: strings.TrimSpace(model), PriceModel: u.Billing.PriceModel, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, CacheKeepalive: true})
 }

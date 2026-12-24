@@ -211,7 +211,7 @@ func bindProxyProvider(name string, pc ProviderConfig, p proxyprofile.Profile, e
 	pc.BaseURL = endpoint
 	pc.URL = ""
 	pc.ResolvedURL = ""
-	pc.ProxyBinding = pc.BaseURL
+	pc.ProxyBinding, pc.ProxyBills = pc.BaseURL, p.Billing
 	pc.FromDefaults = false
 	pc.APIKey = token
 	pc.ResolvedAPIKey = token

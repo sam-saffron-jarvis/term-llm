@@ -49,6 +49,7 @@ func TestRouteAllowedDefaultDeny(t *testing.T) {
 		{http.MethodPost, "/v1/sessions", true},
 		{http.MethodGet, "/v1/sessions/s1/messages", true},
 		{http.MethodGet, "/v1/sessions/s1/children", true},
+		{http.MethodGet, "/v1/sessions/s1/cost", false},
 		{http.MethodGet, "/v1/sessions/s1/activity", true},
 		{http.MethodGet, "/v1/sessions/s1/compactions/344", true},
 		{http.MethodPost, "/v1/sessions/s1/compactions/344", false},

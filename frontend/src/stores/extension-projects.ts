@@ -1,20 +1,23 @@
-import { signal } from '@preact/signals';
+import { signal, type Signal } from '@preact/signals';
 import { extensionTitles } from '../api/extension-titles';
 import { extensionAgents } from '../api/extension-agents';
+import { SessionCostWatch } from '../api/extension-session-cost';
 import type { AppStore } from './app-store';
 import { extensionRuntime } from './extension-runtime';
 import { ExtensionContextPolicies, type ContextPolicy } from './extension-context-policies';
 
-export type ProjectRenderer = (slot: {
-  element: HTMLElement;
-  projectId: string;
-}) => void | (() => void);
+type Renderer<Slot> = (slot: Slot) => void | (() => void);
+export type ProjectRenderer = Renderer<{ element: HTMLElement; projectId: string }>;
 
-export interface ProjectMount {
+export type HeaderRenderer = Renderer<{ element: HTMLElement }>;
+
+export interface ExtensionMount<Renderer> {
   key: number;
   extension: string;
-  render: ProjectRenderer;
+  render: Renderer;
 }
+export type ProjectMount = ExtensionMount<ProjectRenderer>;
+export type HeaderMount = ExtensionMount<HeaderRenderer>;
 
 export interface SessionOptions {
   projectId?: string;
@@ -24,6 +27,7 @@ export interface SessionOptions {
 type OpenResult = 'opened' | 'missing' | 'superseded';
 
 export interface ExtensionProjectsHost {
+  header: { mount(render: HeaderRenderer): () => void };
   projects: { mount(render: ProjectRenderer): () => void };
   agents: ReturnType<typeof extensionAgents>;
   sessions: ReturnType<typeof extensionTitles> & {
@@ -36,18 +40,24 @@ export interface ExtensionProjectsHost {
 /** Per workspace: extensions own their DOM and bookmarks, not the session or composer. */
 export class ExtensionProjects {
   readonly mounts = signal<ProjectMount[]>([]);
+  readonly headerMounts = signal<HeaderMount[]>([]);
   readonly contextPolicies: ExtensionContextPolicies;
+  readonly cost: SessionCostWatch;
   private nextKey = 0;
   private navigation = 0;
 
   constructor(private readonly store: AppStore) {
+    this.cost = new SessionCostWatch(store);
     this.contextPolicies = new ExtensionContextPolicies(store.serverEventCoordinator.signal);
   }
 
   forExtension(extension: string, activation?: AbortSignal): ExtensionProjectsHost {
     return {
+      header: Object.freeze({
+        mount: (render: HeaderRenderer) => this.register(this.headerMounts, extension, render),
+      }),
       projects: Object.freeze({
-        mount: (render: ProjectRenderer) => this.register(extension, render),
+        mount: (render: ProjectRenderer) => this.register(this.mounts, extension, render),
       }),
       agents: extensionAgents(this.store),
       sessions: Object.freeze({
@@ -59,12 +69,16 @@ export class ExtensionProjects {
     };
   }
 
-  private register(extension: string, render: ProjectRenderer): () => void {
-    if (typeof render !== 'function') throw new TypeError('Expected a project renderer');
+  private register<Slot extends { element: HTMLElement }>(
+    mounts: Signal<ExtensionMount<Renderer<Slot>>[]>,
+    extension: string,
+    render: Renderer<Slot>,
+  ): () => void {
+    if (typeof render !== 'function') throw new TypeError('Expected a renderer');
     const mount = { key: ++this.nextKey, extension, render: guardRenderer(extension, render) };
-    this.mounts.value = [...this.mounts.peek(), mount];
+    mounts.value = [...mounts.peek(), mount];
     return () => {
-      this.mounts.value = this.mounts.peek().filter((entry) => entry !== mount);
+      mounts.value = mounts.peek().filter((entry) => entry !== mount);
     };
   }
 
@@ -115,12 +129,11 @@ export class ExtensionProjects {
 
 // User callbacks run after activation, when an uncaught exception would take
 // down the entire sidebar. Isolate both setup and teardown at the host boundary.
-function guardRenderer(id: string, render: ProjectRenderer): ProjectRenderer {
-  const report = (error: unknown) => {
-    const message = `${id}: ${String(error)}`;
-    const errors = extensionRuntime.errors.peek();
-    if (!errors.includes(message)) extensionRuntime.errors.value = [...errors, message];
-  };
+function guardRenderer<Slot extends { element: HTMLElement }>(
+  id: string,
+  render: Renderer<Slot>,
+): Renderer<Slot> {
+  const report = (error: unknown) => reportExtensionError(id, error);
   return (slot) => {
     try {
       const cleanup = render(slot);
@@ -138,4 +151,10 @@ function guardRenderer(id: string, render: ProjectRenderer): ProjectRenderer {
       report(error);
     }
   };
+}
+
+export function reportExtensionError(id: string, error: unknown): void {
+  const message = `${id}: ${String(error)}`;
+  const errors = extensionRuntime.errors.peek();
+  if (!errors.includes(message)) extensionRuntime.errors.value = [...errors, message];
 }

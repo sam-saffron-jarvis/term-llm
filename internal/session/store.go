@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
 	"github.com/term-llm/term-llm/internal/session/branchtree"
+	"github.com/term-llm/term-llm/internal/session/modelusagedb"
 	"github.com/term-llm/term-llm/internal/session/notificationdb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
@@ -194,6 +195,7 @@ const (
 	StoreChangeSessionStatusChanged     = "session.status_changed"
 	StoreChangeSessionLifecycleChanged  = "session.lifecycle_changed"
 	StoreChangeSessionAttentionChanged  = "session.attention_changed"
+	StoreChangeSessionUsageChanged      = modelusagedb.ChangeKind
 	StoreChangeProjectMembershipChanged = "project.membership_changed"
 	StoreChangeProjectCreated           = "project.created"
 	StoreChangeProjectUpdated           = "project.updated"

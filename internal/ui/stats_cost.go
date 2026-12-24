@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -65,16 +66,22 @@ func PriceUsageCalls(calls []UsageCall, fallbackModel string) SessionStatsCostEs
 // would overstate every tiered model by its multiple.
 func PriceAggregateUsage(model string, u core.Usage) SessionStatsCostEstimate {
 	return priceUsageCalls([]UsageCall{{
-		Model: model, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		Model: model, PriceModel: u.Billing.PriceModel, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
 		CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests,
 	}}, "", true)
+}
+
+// PriceUsageTotals prices each recorded subtotal at its own base rates. A
+// single display alias can cover different price keys over a session's life.
+func PriceUsageTotals(calls []UsageCall) SessionStatsCostEstimate {
+	return priceUsageCalls(calls, "", true)
 }
 
 func priceUsageCalls(calls []UsageCall, fallbackModel string, aggregated bool) SessionStatsCostEstimate {
 	fetcher := usage.NewPricingFetcher()
 	var estimate SessionStatsCostEstimate
 	for _, call := range calls {
-		model := strings.TrimSpace(call.Model)
+		model := strings.TrimSpace(cmp.Or(call.PriceModel, call.Model))
 		if model == "" && !call.Guardian && !call.Subagent {
 			// Only the session's own turns may borrow the displayed model; a
 			// helper or delegate on an unknown model is not this model.

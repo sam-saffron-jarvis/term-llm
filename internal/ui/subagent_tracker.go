@@ -555,7 +555,7 @@ func (t *SubagentTracker) HandleUsageEvent(callID string, event tools.SubagentEv
 	if p == nil {
 		return
 	}
-	p.addUsage(event.Model, event.Provider, core.Usage{InputTokens: event.InputTokens, OutputTokens: event.OutputTokens, CachedInputTokens: event.CachedInputTokens, CacheWriteTokens: event.CacheWriteTokens, WebSearchRequests: event.WebSearchRequests}, false)
+	p.addUsage(event.Model, event.Provider, event.Usage(), false)
 }
 func (p *SubagentProgress) addUsage(model, provider string, u core.Usage, guardian bool) {
 	if u.BillableCountersZero() {

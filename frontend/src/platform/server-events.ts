@@ -20,6 +20,7 @@ export const SERVER_EVENT_TYPES = [
   'snapshot.required',
   'extension.db_changed',
   'agents.changed',
+  'session.usage_changed',
 ] as const;
 
 export type ServerEventType = (typeof SERVER_EVENT_TYPES)[number];

@@ -521,6 +521,20 @@ a.message-file:focus-visible {
     gap: 0 0.4rem;
   }
 
+  /* The extra column fits the extension item, so controls keep the rest. */
+  .header-title-row:has(> .header-extensions) {
+    grid-template:
+      'menu status controls controls' minmax(44px, auto)
+      'title title title extensions' minmax(28px, auto)
+      / auto minmax(0, 1fr) minmax(0, auto) minmax(0, auto);
+  }
+
+  .header-extensions {
+    grid-area: extensions;
+    max-width: 50vw;
+    justify-self: end;
+  }
+
   .header-left {
     display: contents;
   }

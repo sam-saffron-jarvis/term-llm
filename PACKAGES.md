@@ -105,6 +105,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/servepath` — resolves filesystem paths for served media without HTTP state.
 - `internal/app/serve/server` — owns serve HTTP/platform behavior extracted from the command layer.
 - `internal/app/serve/sessionactivity` — builds bounded conversation-scoped agent and job-run read models.
+- `internal/app/serve/sessioncost` — totals what a session and everything it delegated cost, from recorded model usage.
 - `internal/app/serve/sessioninputs` — coordinates durable runtime input selection and lazy agent edit refresh.
 - `internal/app/serve/sessionsearch` — handles session-search HTTP validation, querying and projection.
 - `internal/app/serve/sharing` — owns point-in-time session sharing HTTP endpoints and publisher caching.

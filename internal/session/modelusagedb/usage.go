@@ -48,6 +48,16 @@ type Usage struct {
 	// how long its work took if the durable rows carry it.
 	LLMMS  int64 `json:"llm_ms"`
 	ToolMS int64 `json:"tool_ms"`
+	// Billing is zero for work recorded before v86.
+	Billing core.UsageBilling `json:"billing,omitzero"`
+}
+
+// Tokens returns the row's counters as billable usage.
+func (u Usage) Tokens() core.Usage {
+	return core.Usage{
+		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens,
+		CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests, Billing: u.Billing,
+	}
 }
 
 // BillableCountersZero reports whether the entry carries no token counters.
@@ -95,6 +105,6 @@ func New(model string, kind Kind, u core.Usage, llmTurns, toolCalls int) Usage {
 	return Usage{
 		Model: model, Kind: kind, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
 		CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests,
-		LLMTurns: llmTurns, ToolCalls: toolCalls,
+		LLMTurns: llmTurns, ToolCalls: toolCalls, Billing: u.Billing,
 	}
 }

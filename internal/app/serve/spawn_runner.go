@@ -770,7 +770,7 @@ func (s *spawnRunSink) CompactionUsage(result *engine.CompactionResult) {
 		return
 	}
 	u := result.Usage
-	s.cb(s.callID, tools.SubagentEvent{Type: tools.SubagentEventUsage, Model: result.Model, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, Timestamp: time.Now()})
+	s.cb(s.callID, tools.SubagentEvent{Type: tools.SubagentEventUsage, Model: result.Model, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, Billing: u.Billing, Timestamp: time.Now()})
 }
 
 // AskUser routes a delegated run's question to the host. A child that asks is
@@ -885,6 +885,7 @@ func subagentEventFromLLM(event core.Event) tools.SubagentEvent {
 				CachedInputTokens: event.Use.CachedInputTokens,
 				CacheWriteTokens:  event.Use.CacheWriteTokens,
 				WebSearchRequests: event.Use.WebSearchRequests,
+				Billing:           event.Use.Billing,
 			}
 		}
 	}

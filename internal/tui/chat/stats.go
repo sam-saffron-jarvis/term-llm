@@ -721,7 +721,7 @@ func (m *Model) recordChildEventUsage(callID string, event tools.SubagentEvent) 
 		if model == "" && m.subagentTracker != nil {
 			model = m.subagentTracker.ResolvedModel(callID)
 		}
-		m.recordSubagentUsage(context.Background(), model, core.Usage{InputTokens: event.InputTokens, OutputTokens: event.OutputTokens, CachedInputTokens: event.CachedInputTokens, CacheWriteTokens: event.CacheWriteTokens, WebSearchRequests: event.WebSearchRequests})
+		m.recordSubagentUsage(context.Background(), model, event.Usage())
 	case tools.SubagentEventGuardian:
 		if event.Guardian != nil {
 			m.recordGuardianUsage(context.Background(), event.Guardian.Model, event.Guardian.Usage)

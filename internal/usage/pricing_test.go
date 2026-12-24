@@ -96,6 +96,18 @@ func TestGetPricingLocalMatchesGetPricingDeterministicPrecedence(t *testing.T) {
 	}
 }
 
+func TestCalculateCostLocalRejectsSubstringMatches(t *testing.T) {
+	fetcher := NewPricingFetcher()
+	fetcher.cacheDir = t.TempDir()
+	data := []byte(`{"other-sol-model":{"input_cost_per_token":0.000004}}`)
+	if err := os.WriteFile(filepath.Join(fetcher.cacheDir, "pricing.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cost, err := fetcher.CalculateCostLocal(UsageEntry{Model: "sol", InputTokens: 1_000_000}); err == nil {
+		t.Fatalf("unresolved alias was charged $%g at another model's rate", cost)
+	}
+}
+
 func TestCalculateCostLocalGracefullyFailsWithoutCache(t *testing.T) {
 	fetcher := NewPricingFetcher()
 	fetcher.cacheDir = t.TempDir()

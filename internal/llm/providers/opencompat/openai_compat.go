@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
@@ -48,6 +49,7 @@ var defaultHTTPClient = newStreamingHTTPClient()
 // Used by Ollama, LM Studio, and other compatible servers.
 type OpenAICompatProvider struct {
 	customBaseURL     bool
+	reportsCost       bool
 	baseURL           string // Base URL - /chat/completions is appended
 	chatURL           string // Full chat URL - used as-is (optional, overrides baseURL)
 	apiKey            string // Optional, most servers ignore it
@@ -261,6 +263,18 @@ type oaiUsage struct {
 	} `json:"completion_tokens_details"`
 	// Some gateways, including GitHub Copilot, report reasoning at the top level.
 	TopLevelReasoningTokens int `json:"reasoning_tokens"`
+	// OpenRouter reports what it charged. With the caller's own provider key
+	// that covers only its fee.
+	Cost   *float64 `json:"cost"`
+	IsBYOK bool     `json:"is_byok"`
+}
+
+// billing reads the charge of a provider known to report one in dollars.
+func (u oaiUsage) billing(reported bool) core.UsageBilling {
+	if !reported || u.Cost == nil || *u.Cost < 0 || u.IsBYOK {
+		return core.UsageBilling{}
+	}
+	return core.UsageBilling{Mode: core.BillingReported, ReportedCostUSD: *u.Cost}
 }
 
 // ReasoningTokenCount prefers the standard completion detail.
@@ -766,6 +780,7 @@ func (p *OpenAICompatProvider) Stream(ctx context.Context, req Request) (Stream,
 					ProviderRawInputTokens: chatResp.Usage.PromptTokens,
 					ProviderTotalTokens:    chatResp.Usage.TotalTokens,
 					ReasoningTokens:        chatResp.Usage.ReasoningTokenCount(),
+					Billing:                chatResp.Usage.billing(p.reportsCost),
 				}
 			}
 

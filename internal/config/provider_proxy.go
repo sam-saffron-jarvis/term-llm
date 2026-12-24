@@ -106,6 +106,8 @@ func (c *Config) materializeProviderProxies(file *fileSettings) ([]proxyclient.B
 		pc.BaseURL = root
 		pc.URL, pc.ResolvedURL = "", ""
 		pc.ProxyBinding = root
+		profile, _ := proxyprofile.ForProvider(pc.Type)
+		pc.ProxyBills = profile.Billing
 		pc.FromDefaults = false
 		pc.APIKey, pc.ResolvedAPIKey = "", ""
 		pc.Headers = nil

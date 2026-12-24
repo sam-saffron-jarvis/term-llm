@@ -78,6 +78,12 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // Cost following: only the JS host imports it.
+              name: 'extension-session-cost',
+              test: /\/src\/api\/extension-session-cost\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               // Skill files, drafts and AI generation: only the JS host
               // imports them, with the file codec agents share.
               name: 'extension-skills',

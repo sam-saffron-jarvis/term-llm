@@ -80,6 +80,7 @@ type SubagentEvent struct {
 	CachedInputTokens int                  // cache-read tokens for "usage" events
 	CacheWriteTokens  int                  // cache-write tokens for "usage" events
 	WebSearchRequests int                  // provider-run searches for "usage" events
+	Billing           core.UsageBilling    // who charged for "usage" events
 	Provider          string               // resolved provider for init/usage events
 	Model             string               // resolved model for init/usage events
 	Timestamp         time.Time            // authoritative child lifecycle/event time when available
@@ -87,6 +88,14 @@ type SubagentEvent struct {
 	RunID, JobID      string               // queued run and job identity; never model-provided display text
 	EventID           int64                // monotonic persisted queued-event identity; zero for synchronous events
 	ProgressTruncated bool                 // queued event history could not be read completely
+}
+
+// Usage returns a "usage" event's counters.
+func (e SubagentEvent) Usage() core.Usage {
+	return core.Usage{
+		InputTokens: e.InputTokens, OutputTokens: e.OutputTokens, CachedInputTokens: e.CachedInputTokens,
+		CacheWriteTokens: e.CacheWriteTokens, WebSearchRequests: e.WebSearchRequests, Billing: e.Billing,
+	}
 }
 
 // SubagentEventCallback is called to bubble up events from a running subagent.

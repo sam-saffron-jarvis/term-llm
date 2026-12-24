@@ -336,7 +336,7 @@ func (p *PricingFetcher) GetPricing(modelName string) (ModelPricing, error) {
 // answer offline, and for the handful of models the directory does not price.
 func (p *PricingFetcher) directoryOrBundledPricing(modelName string) (ModelPricing, bool) {
 	bundled, hasBundled := lookupBundledPricing(modelName)
-	pricing, ok := lookupModelsDevPricing(p.cacheDir, modelName)
+	pricing, ok := lookupModelsDevPricing(p.cacheDir, pricingLookupCandidates(modelName)...)
 	if !ok {
 		return bundled, hasBundled
 	}
@@ -502,6 +502,11 @@ func (p *PricingFetcher) GetPricingLocal(modelName string) (ModelPricing, error)
 // GetExactPricingLocal is GetPricingLocal without its last resort, a model with
 // a similar name. A decision to spend money needs the model's own price.
 func (p *PricingFetcher) GetExactPricingLocal(modelName string) (ModelPricing, bool) {
+	// A resolved Bedrock inference profile names a tariff. Never substitute
+	// the bare name, a reseller's rate, or another profile of the same model.
+	if strings.HasPrefix(modelName, "amazon-bedrock/") {
+		return lookupModelsDevPricing(p.cacheDir, modelName)
+	}
 	if pricing, ok := p.directoryOrBundledPricing(modelName); ok {
 		return pricing, true
 	}
@@ -564,9 +569,10 @@ func (p *PricingFetcher) CalculateCostLocal(entry UsageEntry) (float64, error) {
 	if entry.Model == "" {
 		return 0, nil
 	}
-	pricing, err := p.GetPricingLocal(entry.Model)
-	if err != nil {
-		return 0, err
+	// Local aliases like "sol" can be substrings of unrelated cache keys.
+	pricing, ok := p.GetExactPricingLocal(entry.Model)
+	if !ok {
+		return 0, fmt.Errorf("pricing not found for model: %s", entry.Model)
 	}
 	return calculateCostWithPricing(entry, pricing), nil
 }

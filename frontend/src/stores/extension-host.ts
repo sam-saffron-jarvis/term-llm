@@ -1,6 +1,11 @@
 import { computed, effect } from '@preact/signals';
 import type { AppStore } from './app-store';
-import { ExtensionProjects, type ExtensionProjectsHost } from './extension-projects';
+import {
+  ExtensionProjects,
+  reportExtensionError,
+  type ExtensionProjectsHost,
+} from './extension-projects';
+import type { SessionCostListener } from '../api/extension-session-cost';
 import type { ContextUsage } from '../domain/types';
 import { iconElement } from '../components/Icon';
 import { activationTimeout } from '../api/extensions';
@@ -43,6 +48,8 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   onSessionChanged(callback: (sessionId: string) => void): () => void;
   getContextUsage(): Readonly<ContextUsage> | null;
   onContextUsageChanged(callback: (usage: Readonly<ContextUsage> | null) => void): () => void;
+  /** Null while loading, for an unsent chat, and when no cost is available. */
+  onSessionCostChanged(callback: SessionCostListener): () => void;
   insertComposerText(text: string): void;
   /** A line icon drawn like the app's own, including any extension replacement. */
   icon(name: string): SVGSVGElement;
@@ -83,6 +90,11 @@ export function extensionHost(
     getContextUsage: publicContextUsage,
     onContextUsageChanged: (callback: (usage: Readonly<ContextUsage> | null) => void) =>
       effect(() => callback(publicContextUsage(contextUsage.value))),
+    onSessionCostChanged: (callback: SessionCostListener) => {
+      const stop = projects.cost.subscribe(callback, (error) => reportExtensionError(id, error));
+      activation?.addEventListener('abort', stop, { once: true });
+      return stop;
+    },
     insertComposerText: (text: string) => {
       store.composer.prompt.value += String(text);
     },

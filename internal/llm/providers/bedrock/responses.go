@@ -139,6 +139,10 @@ func (p *Provider) streamResponses(ctx context.Context, req core.Request, model,
 		request.TopP = &value
 	}
 	stream, err := p.responses.Stream(ctx, request, req.DebugRaw)
+	// Aliases such as model_map names mean nothing to a price catalog.
+	if err == nil && !strings.HasPrefix(model, "arn:") {
+		stream = core.StreamWithUsage(stream, func(u *core.Usage) { u.Billing.PriceModel = "amazon-bedrock/" + model })
+	}
 	return core.StreamWithModelSelection(stream, core.ModelSelection{Model: model, Effort: effort}, err)
 }
 

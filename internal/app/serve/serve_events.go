@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,9 +47,12 @@ const (
 	serveEventInteractionChanged       = "interaction.changed"
 	serveEventChildrenChanged          = "children.changed"
 	serveEventAgentsChanged            = "agents.changed"
-	serveEventExtensionDBChanged       = "extension.db_changed"
-	serveEventFilesChanged             = "files.changed"
-	serveEventSnapshotRequired         = "snapshot.required"
+	// Sent only to clients that ask for a usage: channel, as older pages treat
+	// an unfamiliar event as a broken feed.
+	serveEventSessionUsageChanged = "session.usage_changed"
+	serveEventExtensionDBChanged  = "extension.db_changed"
+	serveEventFilesChanged        = "files.changed"
+	serveEventSnapshotRequired    = "snapshot.required"
 )
 
 var validServeEventTypes = map[string]struct{}{
@@ -58,26 +62,27 @@ var validServeEventTypes = map[string]struct{}{
 	serveEventSessionDeleted: {}, serveEventProjectCreated: {}, serveEventProjectUpdated: {},
 	serveEventProjectDeleted: {}, serveEventProjectMembershipChanged: {}, serveEventRunStarted: {}, serveEventRunFinished: {},
 	serveEventInteractionChanged: {}, serveEventChildrenChanged: {}, serveEventFilesChanged: {},
-	serveEventExtensionDBChanged: {}, serveEventAgentsChanged: {}, serveEventSnapshotRequired: {},
+	serveEventExtensionDBChanged: {}, serveEventAgentsChanged: {}, serveEventSnapshotRequired: {}, serveEventSessionUsageChanged: {},
 }
 
 type serveEvent struct {
-	Version           int    `json:"v"`
-	Sequence          uint64 `json:"sequence"`
-	InstanceID        string `json:"instance_id"`
-	Type              string `json:"type"`
-	OccurredAt        int64  `json:"occurred_at"`
-	SessionID         string `json:"session_id,omitempty"`
-	ResponseID        string `json:"response_id,omitempty"`
-	ProjectID         string `json:"project_id,omitempty"`
-	ExtensionID       string `json:"extension_id,omitempty"`
-	ExtensionRevision string `json:"extension_revision,omitempty"`
-	ExtensionScope    string `json:"extension_scope,omitempty"`
-	ParentSessionID   string `json:"parent_session_id,omitempty"`
-	TranscriptRev     int64  `json:"transcript_rev,omitempty"`
-	RunEpoch          int64  `json:"run_epoch,omitempty"`
-	OperationID       string `json:"operation_id,omitempty"`
-	Reason            string `json:"reason,omitempty"`
+	Version           int      `json:"v"`
+	Sequence          uint64   `json:"sequence"`
+	InstanceID        string   `json:"instance_id"`
+	Type              string   `json:"type"`
+	OccurredAt        int64    `json:"occurred_at"`
+	SessionID         string   `json:"session_id,omitempty"`
+	ResponseID        string   `json:"response_id,omitempty"`
+	ProjectID         string   `json:"project_id,omitempty"`
+	ExtensionID       string   `json:"extension_id,omitempty"`
+	ExtensionRevision string   `json:"extension_revision,omitempty"`
+	ExtensionScope    string   `json:"extension_scope,omitempty"`
+	ParentSessionID   string   `json:"parent_session_id,omitempty"`
+	TranscriptRev     int64    `json:"transcript_rev,omitempty"`
+	RunEpoch          int64    `json:"run_epoch,omitempty"`
+	OperationID       string   `json:"operation_id,omitempty"`
+	Reason            string   `json:"reason,omitempty"`
+	delegatedFrom     []string // A usage change also concerns every ancestor.
 }
 
 type serveEventInput struct {
@@ -93,6 +98,7 @@ type serveEventInput struct {
 	RunEpoch          int64
 	OperationID       string
 	Reason            string
+	DelegatedFrom     []string
 }
 
 type serveEventCursorError struct {
@@ -160,7 +166,7 @@ func (b *serveEventBroker) Publish(input serveEventInput) (serveEvent, error) {
 		SessionID: input.SessionID, ResponseID: input.ResponseID, ProjectID: input.ProjectID,
 		ExtensionID: input.ExtensionID, ExtensionRevision: input.ExtensionRevision, ExtensionScope: input.ExtensionScope,
 		ParentSessionID: input.ParentSessionID, TranscriptRev: input.TranscriptRev,
-		RunEpoch: input.RunEpoch, OperationID: input.OperationID, Reason: input.Reason,
+		RunEpoch: input.RunEpoch, OperationID: input.OperationID, Reason: input.Reason, delegatedFrom: input.DelegatedFrom,
 	}
 	b.events = append(b.events, event)
 	if len(b.events) > serveEventReplayLimit {
@@ -390,6 +396,11 @@ func serveEventRelevant(event serveEvent, channels map[string]struct{}) bool {
 	case serveEventFilesChanged:
 		_, ok := channels["files:"+event.SessionID]
 		return ok && event.SessionID != ""
+	case serveEventSessionUsageChanged:
+		return slices.ContainsFunc(append([]string{event.SessionID}, event.delegatedFrom...), func(id string) bool {
+			_, ok := channels["usage:"+id]
+			return ok
+		})
 	default:
 		_, ok := channels["session:"+event.SessionID]
 		return ok && event.SessionID != ""
@@ -636,6 +647,7 @@ func storeChangeCoalesceKey(change session.StoreChange) string {
 	switch change.Kind {
 	case session.StoreChangeSessionMetadataChanged,
 		session.StoreChangeSessionTranscriptChanged,
+		session.StoreChangeSessionUsageChanged,
 		session.StoreChangeProjectMembershipChanged:
 		return change.Kind + ":session:" + change.SessionID
 	case session.StoreChangeProjectUpdated:
@@ -702,6 +714,14 @@ func (s *serveServer) publishObservedStoreChange(change session.StoreChange) {
 		s.publishEvent(input)
 	case session.StoreChangeSessionTranscriptChanged:
 		input.Type = serveEventSessionTranscriptChanged
+		s.publishEvent(input)
+	case session.StoreChangeSessionUsageChanged:
+		input.Type = serveEventSessionUsageChanged
+		ancestors, err := session.DelegationAncestors(context.Background(), s.store, change.SessionID)
+		if err != nil {
+			log.Printf("[serve] session ancestors unavailable for %s: %v", change.SessionID, err)
+		}
+		input.DelegatedFrom = ancestors
 		s.publishEvent(input)
 	case session.StoreChangeProjectMembershipChanged:
 		input.Type = serveEventProjectMembershipChanged

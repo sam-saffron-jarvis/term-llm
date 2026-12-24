@@ -370,7 +370,7 @@ func (rt *serveRuntime) recordSubagentStats(id string, e tools.SubagentEvent) {
 		if model == "" {
 			model = t.ResolvedModel(id)
 		}
-		a.stats.AddSubagentUsageForModel(model, core.Usage{InputTokens: e.InputTokens, OutputTokens: e.OutputTokens, CachedInputTokens: e.CachedInputTokens, CacheWriteTokens: e.CacheWriteTokens, WebSearchRequests: e.WebSearchRequests})
+		a.stats.AddSubagentUsageForModel(model, e.Usage())
 	case tools.SubagentEventGuardian:
 		if e.Guardian != nil {
 			t.HandleGuardianEvent(id, *e.Guardian)
@@ -466,24 +466,20 @@ func (a *modelStatsAccumulator) addUsage(model string, kind session.ModelUsageKi
 	row.LLMTurns += turns
 	a.kinds[row.Model][kind] = true
 	a.costs[row.Model] = append(a.costs[row.Model], ui.UsageCall{
-		Model: row.Model, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		Model: row.Model, PriceModel: u.Billing.PriceModel, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
 		CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests,
 	})
 }
 
 func callUsage(call ui.UsageCall) core.Usage {
 	return core.Usage{
+		Billing:     core.UsageBilling{PriceModel: call.PriceModel},
 		InputTokens: call.InputTokens, OutputTokens: call.OutputTokens, CachedInputTokens: call.CachedInputTokens,
 		CacheWriteTokens: call.CacheWriteTokens, CacheWrite1hTokens: call.CacheWrite1hTokens, WebSearchRequests: call.WebSearchRequests,
 	}
 }
 
-func entryUsage(entry session.ModelUsage) core.Usage {
-	return core.Usage{
-		InputTokens: entry.InputTokens, OutputTokens: entry.OutputTokens, CachedInputTokens: entry.CachedInputTokens,
-		CacheWriteTokens: entry.CacheWriteTokens, CacheWrite1hTokens: entry.CacheWrite1hTokens, WebSearchRequests: entry.WebSearchRequests,
-	}
-}
+func entryUsage(entry session.ModelUsage) core.Usage { return entry.Tokens() }
 
 // modelPricing selects how much truth a cost estimate can carry.
 type modelPricing int
@@ -509,13 +505,7 @@ func (a *modelStatsAccumulator) flush(out *serveStatsResponse, pricing modelPric
 		if pricing != pricingNone {
 			var estimate ui.SessionStatsCostEstimate
 			if pricing == pricingAggregate {
-				// Recorded rows are sums, so they are priced at base rates and
-				// reported as a floor rather than replayed as one huge request.
-				var total core.Usage
-				for _, call := range a.costs[model] {
-					total.Add(callUsage(call))
-				}
-				estimate = ui.PriceAggregateUsage(row.Model, total)
+				estimate = ui.PriceUsageTotals(a.costs[model])
 			} else {
 				estimate = ui.PriceUsageCalls(a.costs[model], "")
 			}
@@ -682,35 +672,6 @@ func sessionTimingFromModels(entries []session.ModelUsage) (llmMS, toolMS int64)
 		toolMS += max(0, entry.ToolMS)
 	}
 	return llmMS, toolMS
-}
-
-// durableCostSplit separates what a session spent on its own turns from what it
-// spent on delegated ones. They are recorded differently depending on where the
-// session ran — a TUI parent folds delegated usage into its own bucket and
-// attributes it as subagent, a serve parent leaves it on the child sessions — so
-// keeping them apart is what lets both worlds be totalled the same way.
-type durableCostSplit struct {
-	Own, Delegated float64
-	Priced         bool
-	Partial        bool
-}
-
-func durableCostFromEntries(entries []session.ModelUsage) durableCostSplit {
-	var split durableCostSplit
-	for _, entry := range entries {
-		cost, partial := aggregateCost(entry.Model, entryUsage(entry))
-		split.Partial = split.Partial || partial
-		if cost == nil {
-			continue
-		}
-		split.Priced = true
-		if entry.Kind == session.ModelUsageSubagent {
-			split.Delegated += *cost
-			continue
-		}
-		split.Own += *cost
-	}
-	return split
 }
 
 // unattributedTotals returns the positive part of totals minus attributed, and

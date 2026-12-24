@@ -353,6 +353,23 @@ describe('ServerEventCoordinator', () => {
 });
 
 describe('activity scope event interest', () => {
+  it('follows usage only on request, beside the session channels', async () => {
+    const { coordinator, endpoints } = harness();
+    coordinator.updateInterest('s1');
+    coordinator.updateUsageInterest('s1');
+    void coordinator.prepare();
+    await vi.waitFor(() => expect(endpoints.serverEventStream).toHaveBeenCalled());
+    expect(endpoints.serverEventStream.mock.calls[0][1]).toEqual([
+      'session:s1',
+      'files:s1',
+      'usage:s1',
+    ]);
+    coordinator.updateUsageInterest('');
+    await vi.waitFor(() => expect(endpoints.serverEventStream).toHaveBeenCalledTimes(2));
+    expect(endpoints.serverEventStream.mock.calls[1][1]).toEqual(['session:s1', 'files:s1']);
+    coordinator.dispose();
+  });
+
   it('follows the selected subtree without retaining ancestor channels', async () => {
     const { coordinator, endpoints } = harness();
     coordinator.updateInterest('child', 'child');

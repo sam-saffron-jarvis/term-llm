@@ -50,6 +50,8 @@ export class ServerEventCoordinator {
   mode: ServerEventTransport = 'stopped';
   /** Installed by the lazy DB host. An omitted ID means reconcile all watches. */
   extensionDBChanged?: (id?: string, revision?: string, scope?: string) => void;
+  /** Installed while an extension watches cost: usage may have changed. */
+  usageChanged?: () => void;
 
   get signal(): AbortSignal {
     return this.lifetime.signal;
@@ -75,6 +77,8 @@ export class ServerEventCoordinator {
   private activeRevision = 0;
   private readonly fileSessions = new Set<string>();
   private readonly childrenParents = new Set<string>();
+  private sessionChannels: string[] = [];
+  private usageChannels: string[] = [];
   private interestChannels: string[] = [];
   private parkedGate: Promise<void> | null = null;
   /** park() aborted the transport; restart() must not reclassify that as a failure. */
@@ -123,10 +127,21 @@ export class ServerEventCoordinator {
   updateInterest(sessionId: string, childrenParentId = ''): void {
     const id = sessionId.trim();
     const parentId = childrenParentId.trim();
-    const next = [
+    this.sessionChannels = [
       ...(id ? [`session:${id}`, `files:${id}`] : []),
       ...(parentId ? [`children:${parentId}`] : []),
     ];
+    this.applyInterest();
+  }
+
+  /** Follows usage of one session and everything it delegates. */
+  updateUsageInterest(sessionId: string): void {
+    this.usageChannels = sessionId ? [`usage:${sessionId}`] : [];
+    this.applyInterest();
+  }
+
+  private applyInterest(): void {
+    const next = [...this.sessionChannels, ...this.usageChannels];
     if (next.join(',') === this.interestChannels.join(',')) return;
     this.interestChannels = next;
     // The server filters detail events by registered channels. Reconnect from
@@ -197,7 +212,10 @@ export class ServerEventCoordinator {
     const healthy = this.isHealthy();
     this.services.setEventFeedHealthy(healthy);
     // SSE can reconnect directly after an interest change without going offline.
-    if (healthy && (mode === 'sse' || !wasHealthy)) this.extensionDBChanged?.();
+    if (healthy && (mode === 'sse' || !wasHealthy)) {
+      this.extensionDBChanged?.();
+      this.usageChanged?.();
+    }
     if (wasHealthy && !healthy && !this.services.isDisposed && !this.lifetime.signal.aborted)
       this.host.eventFeedHealthChanged();
   }
@@ -409,9 +427,14 @@ export class ServerEventCoordinator {
     switch (event.type) {
       case 'agents.changed':
         return this.host.agentsChanged();
+      case 'session.usage_changed':
+        return this.usageChanged?.();
+      case 'session.deleted':
+        this.usageChanged?.(); // It may have been a counted descendant.
+        this.catalogPending = true;
+        break;
       case 'session.created':
       case 'session.metadata_changed':
-      case 'session.deleted':
       case 'project.created':
       case 'project.updated':
       case 'project.deleted':

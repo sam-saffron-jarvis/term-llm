@@ -19,8 +19,8 @@ import (
 // Increment when adding new migrations.
 const (
 	projectSchemaVersion = 47
-	schemaVersion        = 85
-	recentFreshSchema    = codecelldb.SchemaV82 + promptcachedb.FreshV83 + modelusagedb.AddWebSearchColumnV84 + promptwindowdb.SchemaV85
+	schemaVersion        = 86
+	recentFreshSchema    = codecelldb.SchemaV82 + promptcachedb.FreshV83 + modelusagedb.AddWebSearchColumnV84 + promptwindowdb.SchemaV85 + modelusagedb.FreshV86
 )
 
 var recentSessionMigrations = []migration{
@@ -36,6 +36,7 @@ var recentSessionMigrations = []migration{
 	{version: 83, description: "persist prompt cache lifetime settings and one-hour cache writes", up: promptcachedb.MigrateV83},
 	{version: 84, description: "count provider-run web searches", up: modelusagedb.MigrateV84},
 	{version: 85, description: "persist durable prompt window snapshots", up: promptwindowdb.MigrateV85},
+	{version: 86, description: "record who billed usage and announce changes", up: modelusagedb.MigrateV86},
 }
 
 // migration represents a schema migration.

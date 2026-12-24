@@ -46,6 +46,7 @@ type RetryProvider struct {
 	providerKey string
 	inner       core.Provider
 	config      RetryConfig
+	billing     core.BillingMode
 	checkModel  func(*core.Request) error
 }
 
@@ -308,11 +309,16 @@ func (r *RetryProvider) Stream(ctx context.Context, req core.Request) (core.Stre
 			return nil, err
 		}
 	}
+	ctx = r.stampPromptWarm(ctx)
 	if req.Persistent != nil {
 		// A generic retry after dispatch cannot prove that the upstream
 		// response (and its deadline) did not start. Let the Responses
 		// transport recover only protocol-confirmed rejections.
-		return r.inner.Stream(ctx, req)
+		stream, err := r.inner.Stream(ctx, req)
+		if err != nil {
+			return stream, err
+		}
+		return core.StreamWithUsage(stream, r.stampBilling), nil
 	}
 	config := normalizeRetryConfig(r.config)
 	return newEventStream(ctx, func(ctx context.Context, send eventSender) error {
@@ -428,6 +434,7 @@ func checkRetryBudget(started time.Time, maxElapsedTime time.Duration, wait time
 // stream.ReplayUnsafeError so the retry loop will not retry.
 func (r *RetryProvider) forwardAttempt(ctx context.Context, stream core.Stream, send eventSender) error {
 	defer stream.Close()
+	stream = core.StreamWithUsage(stream, r.stampBilling)
 
 	var buffered []core.Event
 	live := false

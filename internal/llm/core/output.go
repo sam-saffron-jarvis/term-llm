@@ -392,6 +392,8 @@ type Usage struct {
 	ProviderTotalTokens int
 	// ReasoningTokens is provider-reported reasoning output tokens when available.
 	ReasoningTokens int
+	// Billing is who billed these tokens and how, stamped by the provider wrapper.
+	Billing UsageBilling `json:",omitzero"`
 }
 
 // ContextUsage describes the context occupied by the latest provider request.
@@ -405,6 +407,7 @@ func (u *Usage) Add(other Usage) {
 	if u == nil {
 		return
 	}
+	u.addBilling(other)
 	u.InputTokens += other.InputTokens
 	u.OutputTokens += other.OutputTokens
 	u.CachedInputTokens += other.CachedInputTokens

@@ -1,0 +1,131 @@
+import { effect, signal, untracked } from '@preact/signals';
+import type { AppStore } from '../stores/app-store';
+import type { SessioncostCost, SessioncostReport } from './generated/types';
+
+const refreshDelay = 250;
+
+const amounts = ({ spend, api_value: value }: SessioncostCost) =>
+  Object.freeze({
+    spend: Object.freeze({
+      usd: spend.usd,
+      reportedUsd: spend.reported_usd,
+      estimatedUsd: spend.estimated_usd,
+      partial: spend.partial,
+    }),
+    apiValue: Object.freeze({ usd: value.usd, partial: value.partial }),
+  });
+
+const project = (cost: SessioncostReport) =>
+  Object.freeze({
+    sessionId: cost.session_id,
+    total: amounts(cost.total),
+    own: amounts(cost.own),
+    descendants: amounts(cost.descendants),
+    agents: Object.freeze(
+      (cost.agents ?? []).map((agent) =>
+        Object.freeze({
+          sessionId: agent.session_id,
+          parentSessionId: agent.parent_session_id ?? '',
+          depth: agent.depth,
+          agent: agent.agent ?? '',
+          title: agent.title ?? '',
+          model: agent.model ?? '',
+          own: amounts(agent.own),
+          total: amounts(agent.total),
+        }),
+      ),
+    ),
+    agentsTruncated: cost.agents_truncated === true,
+  });
+
+export type ExtensionSessionCost = ReturnType<typeof project>;
+export type SessionCostListener = (cost: ExtensionSessionCost | null) => void;
+
+/**
+ * Follows the open session's recorded cost while anyone subscribes, reading it
+ * again only when the server says usage changed.
+ */
+export class SessionCostWatch {
+  private readonly current = signal<ExtensionSessionCost | null>(null);
+  private subscribers = 0;
+  private stop = () => {};
+
+  constructor(private readonly store: AppStore) {}
+
+  subscribe(listener: SessionCostListener, report: (error: unknown) => void): () => void {
+    if (typeof listener !== 'function') throw new TypeError('Expected a cost listener');
+    if (!this.subscribers++) this.stop = this.start();
+    const unsubscribe = effect(() => {
+      const cost = this.current.value;
+      untracked(() => {
+        try {
+          listener(cost);
+        } catch (error) {
+          report(error);
+        }
+      });
+    });
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      unsubscribe();
+      if (!--this.subscribers) this.stop();
+    };
+  }
+
+  private start(): () => void {
+    const { activeSessionId, endpoints, serverEventCoordinator: events } = this.store;
+    let request: AbortController | null = null;
+    let timer = 0;
+    let dirty = false;
+
+    const load = async (id: string) => {
+      const controller = (request = new AbortController());
+      dirty = false;
+      try {
+        const cost = await endpoints.sessionCost(id, controller.signal);
+        if (request === controller) this.current.value = project(cost);
+      } catch {
+        // Keep the last figure for this session. The next change, or the feed
+        // reconnecting, tries again.
+      }
+      if (request !== controller) return;
+      request = null;
+      if (dirty) schedule();
+    };
+    const schedule = () => {
+      const id = activeSessionId.peek();
+      if (!id || timer || events.signal.aborted) return;
+      if (request) dirty = true;
+      else
+        timer = window.setTimeout(() => {
+          timer = 0;
+          void load(id);
+        }, refreshDelay);
+    };
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = 0;
+      request?.abort();
+      request = null;
+      this.current.value = null;
+    };
+
+    events.usageChanged = schedule;
+    const unfollow = effect(() => {
+      const id = activeSessionId.value;
+      untracked(() => {
+        reset();
+        events.updateUsageInterest(id);
+        if (id && !events.signal.aborted) void load(id);
+      });
+    });
+    return () => {
+      unfollow();
+      reset();
+      events.usageChanged = undefined;
+      events.updateUsageInterest('');
+    };
+  }
+}
