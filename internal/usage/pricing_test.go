@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -93,6 +94,18 @@ func TestGetPricingLocalMatchesGetPricingDeterministicPrecedence(t *testing.T) {
 		if localPricing.InputCostPerToken != tc.want || regularPricing.InputCostPerToken != tc.want {
 			t.Fatalf("pricing(%q) local=%g regular=%g, want %g", tc.model, localPricing.InputCostPerToken, regularPricing.InputCostPerToken, tc.want)
 		}
+	}
+}
+
+func TestCalculateCostLocalRejectsSubstringMatches(t *testing.T) {
+	fetcher := NewPricingFetcher()
+	fetcher.cacheDir = t.TempDir()
+	data := []byte(`{"other-sol-model":{"input_cost_per_token":0.000004}}`)
+	if err := os.WriteFile(filepath.Join(fetcher.cacheDir, "pricing.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cost, err := fetcher.CalculateCostLocal(UsageEntry{Model: "sol", InputTokens: 1_000_000}); err == nil {
+		t.Fatalf("unresolved alias was charged $%g at another model's rate", cost)
 	}
 }
 
@@ -500,5 +513,50 @@ func TestWebSearchesAddAFlatFee(t *testing.T) {
 				t.Fatalf("%s aggregated=%v: 3 searches added %g, want 0.03", model, aggregated, cost-tokens)
 			}
 		}
+	}
+}
+
+func TestLocalPricingSnapshots(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pricing.json")
+	stamp := time.Unix(1700000000, 0)
+	write := func(path string, rate int) {
+		t.Helper()
+		data := fmt.Sprintf(`{"test-fallback":{"input_cost_per_token":%d}}`, rate)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(dir string, want int) *PricingFetcher {
+		t.Helper()
+		p := NewPricingFetcher()
+		p.cacheDir = dir
+		if got, ok := p.GetExactPricingLocal("test-fallback"); !ok || got.InputCostPerToken != float64(want) {
+			t.Fatalf("price = %v, found %v, want %d", got.InputCostPerToken, ok, want)
+		}
+		return p
+	}
+	write(path, 1)
+	first, second := load(dir, 1), load(dir, 1)
+	if reflect.ValueOf(first.cache).Pointer() != reflect.ValueOf(second.cache).Pointer() {
+		t.Fatal("unchanged fallback catalog parsed twice")
+	}
+	// A refresh may atomically replace a file of the same size and mtime.
+	write(path+".new", 2)
+	if err := os.Rename(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+	load(dir, 2)
+	stamp = stamp.Add(time.Hour)
+	write(path, 3)
+	load(dir, 3)
+	other := t.TempDir()
+	write(filepath.Join(other, "pricing.json"), 4)
+	load(other, 4)
+	if price, _ := first.GetExactPricingLocal("test-fallback"); price.InputCostPerToken != 1 {
+		t.Fatal("refresh changed an in-progress report")
 	}
 }

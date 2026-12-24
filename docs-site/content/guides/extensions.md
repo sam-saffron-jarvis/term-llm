@@ -13,7 +13,7 @@ Try:
 
 > Make this feel like a quiet reading room. Warm colors, compact navigation, and slightly softer borders. Keep code easy to read.
 
-The builder can inspect source, edit extensions and request activation with `ui_activate_extensions`. HTTP browsers reload when responses finish, drafts and attachments are clear and dialogs are closed. Safe-mode tabs never auto-activate. Only the verified built-in web builder gets automatic file-tool access to the extension directory, not parent directories, main config or shell. It cannot approve SQL. Extensions apply across browsers on this server.
+The builder inspects source, edits extensions and requests activation across browsers with `ui_activate_extensions`. HTTP tabs reload after responses finish, drafts and attachments clear and dialogs close. Safe-mode tabs never auto-activate. Only the verified built-in web builder automatically gets extension-directory access, never parent directories, main config, shell or SQL approval.
 
 ## Install from GitHub
 
@@ -62,13 +62,13 @@ term-llm extensions install owner/repo --provider claude-bin:sonnet
 
 ### Installing from Settings
 
-**Settings → Extensions → Install from GitHub** accepts the same sources. **Preview** validates the extension on the server and shows its source, commit, JavaScript use, declared `permissions` hosts, files and static findings; nothing is written until you install. Extensions with server-side SQL (`database: true`) install and update only from the command, where you approve the SQL.
+**Settings → Extensions → Install from GitHub** accepts the same sources, except SQL extensions require CLI approval. **Preview** shows the validated source, commit, JavaScript, hosts, files and static findings without installing. Each 15-minute preview allows one AI review and installs exactly those files. For ID conflicts, choose **Install under a different ID**.
 
-For JavaScript from outside the `term-llm` organization, **Scan for safety with the AI reviewer first** is checked by default, so the button reads **Scan and install**. If the review fails or either check reports a high-severity issue, nothing installs: the review stays on screen and **Install** stays disabled until you tick the box accepting the risk. The review uses the server's default provider and `extension-reviewer` preferences.
+**Scan and install** defaults to AI review for third-party JavaScript, using the server's default provider and `extension-reviewer` preferences. Failed reviews or high-severity findings from either check block installation until you explicitly accept the risk.
 
-The list shows each installed extension's source and commit, with **Check for update**, **Roll back** (after an update) and **Remove**. Updates show changed files, mark newly declared hosts **(new)** and are checked the same way; adding JavaScript to a CSS-only extension needs **Allow this extension to run JavaScript** ticked. Installs start disabled, as from the command line; enable them in the list and save. **Install under a different ID** avoids a taken default. Each preview gets one AI review; preview again for another. Previews expire after 15 minutes and install exactly the files previewed and reviewed.
+Enable new installs and save. The list shows source, commit, update, rollback (after updating) and removal. Updates repeat the checks, show changed files, flag **(new)** hosts and require approval to add JavaScript.
 
-These are ordinary signed-in API calls, so enabled JavaScript, which runs as you, can also install and enable more code without asking. Enable only JavaScript you trust.
+**Enable only trusted JavaScript.** It runs as you and can install and enable more code without asking.
 
 ## Directory and manifest
 
@@ -102,7 +102,7 @@ Specify `css`, `js` or `icons`. Use browser-ready modules, not TypeScript or JSX
 
 ## Network permissions
 
-The web UI's [Content-Security-Policy](#content-security-policy) defaults to `report-only`: the browser reports violations of the script, style, font, image and connection rules without blocking them. Set `serve.csp: enforce` in `config.yaml` or pass `--csp enforce` to block requests to undeclared external origins. `frame-src 'self'` is enforced in every mode, so frames loaded by the web UI must stay on its own origin. An extension that fetches from an API, shows remote images, or loads web fonts or remote stylesheets declares those origins in `extension.yaml`:
+Declare external origins in `extension.yaml`. The [Content-Security-Policy](#content-security-policy) reports undeclared requests by default; `serve.csp: enforce` or `--csp enforce` blocks them. Frames always require the same origin.
 
 ```yaml
 permissions:
@@ -122,12 +122,9 @@ Each entry must be a bare origin:
 - `wss://` origins only under `connect`.
 - No paths, queries, credentials, bare `*`, `data:` or other schemes. At most 16 origins per kind. Unknown kinds such as `image:` are errors.
 
-An invalid `permissions` block is a manifest error, so the extension fails to load. Only **enabled** extensions add origins to the policy. Editing `permissions` creates a new extension generation, so activation reloads open pages with the new policy.
+Invalid `permissions` prevent loading. Activation reloads open pages after permission changes.
 
-**The policy is page-wide:** an origin declared by one enabled extension is reachable by every extension and the app itself. Review declared hosts as a property of your whole extension set; Settings → Extensions lists each extension's hosts.
-
-Pages served before sign-in also include declared hosts in their policy, since a bearer-token page starts extensions without reloading once the token is accepted. Anyone who can load the sign-in page can therefore see declared origins (not extension code or settings).
-
+**Permissions are page-wide.** Every enabled extension and the app share all enabled origins. Review them together in Settings → Extensions. Bearer-token pages start extensions without reloading, so even before sign-in visitors can see those origins, not extension code or settings.
 
 ## Speed badge colors
 
@@ -200,19 +197,34 @@ Generation-specific direct and Hub URLs bypass service-worker caching. Private c
 
 ## JavaScript helpers
 
+Export `activate(ui)` from your JavaScript module. Prefer CSS and `ui.mount` over private selectors in `ui.root` (Preact). CSS cannot restyle terminal content.
+
+- `getContext()`: `sessionId`, frontend `version`, app `prefix`.
+- `getContextUsage()`: snapshot or `null`. Mark estimates `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
+- `onSessionChanged(callback)` and `onContextUsageChanged(callback)` fire immediately and on changes; usage includes loads and completed responses. Both return unsubscribe.
+- `insertComposerText(text)` appends without sending; `icon(name)` returns fresh SVG including replacements.
+
+Agent, skill, AI, memory, job, cost and title-refresh helpers are owner-only (no linked devices).
+
+### Header items and session cost
+
 ```js
 export function activate(ui) {
-  ui.onSessionChanged(id => console.log(id));
+  ui.header.mount(({ element }) => ui.onSessionCostChanged(cost => {
+    const { usd, partial } = cost?.total.spend ?? {};
+    element.textContent = usd ? `${partial ? '≥' : ''}$${usd.toFixed(2)}` : '';
+  }));
 }
 ```
 
-- `root`: Preact root. Prefer CSS and `mount`; private selectors change. CSS cannot restyle terminal content.
-- `getContext()`: `sessionId`, frontend `version`, app `prefix`.
-- `getContextUsage()`: snapshot or `null`. Mark estimates `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
-- `onSessionChanged(callback)` and `onContextUsageChanged(callback)` return unsubscribe. Both fire immediately and on changes; usage also fires on loads and completed responses.
-- `insertComposerText(text)` appends without sending; `icon(name)` returns fresh SVG including replacements.
+`ui.header.mount` returns unregister. Its slot persists across chats beside the controls (title row on phones). Here the renderer returns the `onSessionCostChanged` unsubscribe function for cleanup.
 
-Agent, skill, AI, memory, job and title-refresh helpers are owner-only (no linked devices).
+Callbacks fire immediately and on recorded usage (`null` for drafts, loading or unavailable data). `total` combines `own` and `descendants` across nested and archived agents. Pass `{ agents: true }` as the second argument for `agents` (up to 200 sessions with `own` and `total`). `agentsTruncated` never limits totals.
+
+- `spend.usd`: OpenRouter charges (`reportedUsd`) plus estimated metered usage (`estimatedUsd`). Subscriptions add zero.
+- `apiValue.usd`: all usage at API list prices, including subscriptions. Never add it to spend.
+
+For either, `null` means unknown and `partial` marks a lower bound. Older records often lack billing details. Estimates exclude credits, discounts, free tiers, plan overages and long-context rates. Deleted agents may disappear.
 
 ### Prompt navigation
 
@@ -430,11 +442,11 @@ One server owns each database under `$XDG_DATA_HOME/term-llm/extension-data/<sto
 
 ## Recovery
 
-Open the current web URL with **`?safe-mode=1`**, in a fresh tab if JavaScript froze the original. Safe mode skips all extension CSS and JS and stays on for that tab, across session navigation, until you exit it.
+Open **`?safe-mode=1`** in a fresh tab to skip extension CSS and JavaScript. Safe mode persists across chats in that tab until you exit, even after repairing or disabling extensions in Settings.
 
-The stock settings panel can still repair or disable extensions; saving doesn't exit safe mode. To disable extensions for the whole process, restart with `--disable-extensions`, or set `enabled: []` in the active extension directory’s `extensions.yaml` and restart without `--extensions`.
+To disable extensions server-wide, restart with `--disable-extensions`, or set `enabled: []` in the active `extensions.yaml` and restart without `--extensions`.
 
-**Extensions are trusted application code, not sandboxed widgets.** They can read displayed conversations and act with the browser's authenticated access. Safe mode recovers UI breakage, not network requests, data disclosure or malicious persistent changes. Only enable code you trust. The [Content-Security-Policy](#content-security-policy) limits which hosts the page can contact; it does not isolate extensions from the app or from each other.
+**Extensions aren't sandboxed.** They can read conversations and act as you. Safe mode repairs UI breakage, not data leaks, requests or persistent changes. CSP restricts destinations, not access between extensions and the app.
 
 ## Content-Security-Policy
 

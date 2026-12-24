@@ -73,6 +73,7 @@ func providerPolicyModel(cfg *config.Config, provider, model string) string {
 func wrapWithProviderModelPolicy(cfg *config.Config, name, model string, provider core.Provider, retry RetryConfig) core.Provider {
 	wrapped := &RetryProvider{inner: provider, config: normalizeRetryConfig(retry), providerKey: name}
 	pc := cfg.Providers[name]
+	wrapped.billing = providerBilling(name, pc)
 	if len(pc.AllowedModels) == 0 {
 		return wrapped
 	}

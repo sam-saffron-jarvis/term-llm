@@ -22,5 +22,6 @@ func NewOpenRouterProvider(apiKey, model, appURL, appTitle string) *OpenAICompat
 	actualModel, effort := ParseModelEffort(model)
 	p := NewOpenAICompatProviderWithHeaders(openRouterBaseURL, apiKey, actualModel, "OpenRouter", headers)
 	p.effort = effort
+	p.reportsCost = true
 	return p
 }

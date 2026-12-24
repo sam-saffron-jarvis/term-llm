@@ -46,6 +46,17 @@
   margin-left: auto;
 }
 
+.header-extensions {
+  display: flex;
+  align-items: center;
+  gap: var(--header-cluster-gap);
+  flex: 0 0 auto;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .header-left {
   display: inline-flex;
   align-items: center;

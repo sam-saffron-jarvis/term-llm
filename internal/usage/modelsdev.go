@@ -79,13 +79,13 @@ var modelsDevStore = &modelsDevPricing{}
 // lookupModelsDevPricing resolves a model against the cached catalog. It never
 // fetches: cost rendering runs on the display path and must not block on the
 // network.
-func lookupModelsDevPricing(cacheDir, modelName string) (ModelPricing, bool) {
+func lookupModelsDevPricing(cacheDir string, candidates ...string) (ModelPricing, bool) {
 	if !modelsDevStore.ensureLoaded(cacheDir) {
 		return ModelPricing{}, false
 	}
 	modelsDevStore.mu.RLock()
 	defer modelsDevStore.mu.RUnlock()
-	for _, candidate := range pricingLookupCandidates(modelName) {
+	for _, candidate := range candidates {
 		if pricing, ok := modelsDevStore.entries[candidate]; ok {
 			return pricing, true
 		}

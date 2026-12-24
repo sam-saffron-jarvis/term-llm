@@ -112,7 +112,7 @@ type ProviderConfig struct {
 	Type ProviderType `mapstructure:"type"`
 
 	Proxy                     *ProviderProxyConfig  `mapstructure:"proxy" yaml:"proxy,omitempty"`
-	ProxyBinding              string                `mapstructure:"-" yaml:"-"` // Runtime route or fail-closed transport gate.
+	ProxyBinding, ProxyBills  string                `mapstructure:"-" yaml:"-"` // Runtime route or fail-closed transport gate, and its profile's billing class.
 	proxyRouteMissing         bool                  `mapstructure:"-" yaml:"-"` // Bound to the fail-closed endpoint instead of an advertised route.
 	APIKey                    string                `mapstructure:"api_key"`
 	Model                     string                `mapstructure:"model"`

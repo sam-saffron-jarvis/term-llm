@@ -122,6 +122,16 @@ export type JobsTriggerType = string;
 
 export type SessionactivityAgentTarget = { "agent_id": string; "handle"?: string; "label"?: string; "agent_name"?: string; "run_generation"?: number; "intervention_disposition"?: string; };
 
+export type SessioncostAPIValue = { "usd": number | null; "partial": boolean; };
+
+export type SessioncostAgent = { "session_id": string; "parent_session_id"?: string; "depth": number; "agent"?: string; "title"?: string; "model"?: string; "own": SessioncostCost; "total": SessioncostCost; };
+
+export type SessioncostCost = { "spend": SessioncostSpend; "api_value": SessioncostAPIValue; };
+
+export type SessioncostReport = { "session_id": string; "total": SessioncostCost; "own": SessioncostCost; "descendants": SessioncostCost; "agents"?: (SessioncostAgent)[]; "agents_truncated"?: boolean; };
+
+export type SessioncostSpend = { "usd": number | null; "reported_usd": number; "estimated_usd": number; "partial": boolean; };
+
 export type WirePathNotesCancellation = { "cancelled": boolean; "note_saved": boolean; "status"?: WirePathNotesStatus; };
 
 export type WirePathNotesStatus = { "state": string; "mode"?: string; "focus"?: string; "source_session_id"?: string; "source_messages"?: number; "omitted_messages"?: number; "read_files"?: (string)[]; "modified_files"?: (string)[]; "model"?: string; "started_at"?: string; "writing_at"?: string; "preview"?: string; };

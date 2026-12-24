@@ -2,7 +2,6 @@ package serve
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -11,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
+	"github.com/term-llm/term-llm/internal/app/serve/sessioncost"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
@@ -344,68 +343,30 @@ func appendStatsActivitySections(out *serveStatsResponse, meta *session.Session,
 // spent what. They also span every runtime the session ever had, while a
 // runtime only ever holds the slice billed since it was created, which is why
 // they own the headline in both scopes.
-// sessionDelegatedCost is what a session's child runs spent. They bill their own
-// session rows, so the parent has to add them to report the real total.
-type sessionDelegatedCost struct {
-	CostUSD float64
-	Partial bool
-}
-
-// delegatedCost prices every child session of a parent.
-func (s *serveServer) delegatedCost(ctx context.Context, parentID string) sessionDelegatedCost {
-	if s.store == nil || strings.TrimSpace(parentID) == "" {
-		return sessionDelegatedCost{}
-	}
-	// Archiving a child does not unspend its tokens.
-	children, err := s.store.List(ctx, session.ListOptions{ParentID: parentID, Limit: maxChildRunProjection, SortByActivity: true, Archived: true})
-	if err != nil {
-		log.Printf("[serve] child session cost unavailable for %s: %v", parentID, err)
-		return sessionDelegatedCost{Partial: true}
-	}
-	childUsage, searchesKnown := sessionactivity.ChildUsage(ctx, s.store, parentID)
-	total := sessionDelegatedCost{Partial: !searchesKnown}
-	for _, child := range children {
-		cost, partial := aggregateCost(child.Model, childUsage(child))
-		if cost != nil {
-			total.CostUSD += *cost
-		}
-		total.Partial = total.Partial || partial
-	}
-	// The list is capped, so a very wide fan-out reports a lower bound.
-	total.Partial = total.Partial || len(children) >= maxChildRunProjection
-	return total
-}
-
-func (s *serveServer) applyDurableSessionTotals(out *serveStatsResponse, rt *serveRuntime, entries []session.ModelUsage, delegated sessionDelegatedCost, totals webSessionMetrics) {
+func (s *serveServer) applyDurableSessionTotals(out *serveStatsResponse, rt *serveRuntime, entries []session.ModelUsage, cost sessioncost.Report, totals webSessionMetrics) {
 	// Prefer session-wide attribution without double-counting the runtime ledger.
 	breakdown := &serveStatsResponse{}
 	appendDurableModelStats(breakdown, entries, totals)
 	out.Models = sessionModelStats(breakdown.Models, out.Models)
 	out.Unattributed = breakdown.Unattributed
 
-	split := durableCostFromEntries(entries)
 	// The recorded rows are the whole session; the runtime holds only the slice
 	// it ran, so the two are not competing estimates of the same interval and
 	// must not be maxed — after an eviction that would either hide the turn in
 	// flight or erase everything that came before it. Recorded rows win, and the
 	// runtime answers only for a session that has none yet.
-	own, ownPriced := split.Own, split.Priced
-	if !ownPriced && out.CostUSD != nil {
-		own, ownPriced = *out.CostUSD, true
+	own, delegated := cost.Own.APIValue.Known(), cost.Descendants.APIValue.Known()
+	priced := cost.Own.APIValue.USD != nil && (own > 0 || len(entries) > 0)
+	if !priced && out.CostUSD != nil {
+		own, priced = *out.CostUSD, true
 	}
-	// A turn that has not been written yet is real spend this cannot see.
-	inFlight := rt != nil && rt.hasUnrecordedWork()
-	// Delegated work is recorded either on the parent (TUI) or on the child
-	// sessions (serve). Both describe the same spend, so take the larger rather
-	// than adding them and doubling every delegated turn.
-	delegatedCost := max(split.Delegated, delegated.CostUSD)
-	cost := own + delegatedCost
-	priced := ownPriced || delegatedCost > 0
 	// Any total is a lower bound when spend exists that the rows cannot account
 	// for, a row could not be priced, or a turn has not been written yet.
-	partial := split.Partial || breakdown.Unattributed != nil || delegated.Partial || inFlight
-	if priced {
-		out.CostUSD, out.CostPartial = &cost, partial || out.CostPartial
+	inFlight := rt != nil && rt.hasUnrecordedWork()
+	partial := cost.Total.APIValue.Partial || breakdown.Unattributed != nil || inFlight
+	if priced || delegated > 0 {
+		total := own + delegated
+		out.CostUSD, out.CostPartial = &total, partial || out.CostPartial
 		for _, key := range []string{"cost_usd", "historical_cost"} {
 			out.Unavailable = removeUnavailable(out.Unavailable, key)
 		}
@@ -443,7 +404,7 @@ func (s *serveServer) handleSessionStats(w http.ResponseWriter, r *http.Request,
 	}
 	out := statsResponseForRuntime(rt)
 	if s.store != nil && meta != nil {
-		entries, err := s.store.ListModelUsage(r.Context(), id)
+		cost, entries, err := sessioncost.ForStats(r.Context(), s.store, meta)
 		if err != nil {
 			// A failed read is not an empty attribution: reporting it as one
 			// would drop the session's cost and turn every recorded token into
@@ -452,11 +413,7 @@ func (s *serveServer) handleSessionStats(w http.ResponseWriter, r *http.Request,
 			out.CostPartial = true
 			out.Unavailable = append(out.Unavailable, "recorded_attribution")
 		} else {
-			// Run this even with no rows at all: a session recorded before
-			// attribution existed has its whole bucket to report as
-			// unattributed, and that is precisely the session that otherwise
-			// shows nothing.
-			s.applyDurableSessionTotals(out, rt, entries, s.delegatedCost(r.Context(), id), webSessionMetrics{
+			s.applyDurableSessionTotals(out, rt, entries, cost, webSessionMetrics{
 				InputTokens: meta.InputTokens, OutputTokens: meta.OutputTokens,
 				CachedInputTokens: meta.CachedInputTokens, CacheWriteTokens: meta.CacheWriteTokens,
 			})

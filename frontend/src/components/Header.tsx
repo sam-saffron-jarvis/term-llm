@@ -17,6 +17,7 @@ import { SelectControl } from './SelectControl';
 import { RuntimeSpeedControl } from './RuntimeSpeedControl';
 import { ContextMeter } from './ContextMeter';
 import { lazyComponent } from './lazyComponent';
+import { HeaderExtensions } from './HeaderExtensions';
 import { HeaderBreadcrumb } from './HeaderBreadcrumb';
 import { resolveProjectContext } from '../domain/project-context';
 
@@ -390,6 +391,7 @@ export function Header() {
             </span>
           )}
         </div>
+        <HeaderExtensions />
         {store.selectionStore.headerLoading.value ? (
           <div
             class="header-controls-row"

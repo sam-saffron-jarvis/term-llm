@@ -176,3 +176,8 @@ Unknown unversioned schemas fail closed with a structural description and recove
   historical backfill. The v84 binary rejects v85 for writes; stop older
   writers before upgrading and restore a backup to downgrade. Read-only opens of
   v84 treat sessions as uninitialized legacy rows.
+
+- Session v86 rebuilds `session_model_usage` with who billed each share of
+  usage, logs usage changes and indexes `sessions.parent_id`. Existing rows keep
+  an unknown biller. The v85 binary rejects v86 for writes; stop older writers
+  before upgrading and restore a backup to downgrade.

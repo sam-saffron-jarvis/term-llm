@@ -46,9 +46,12 @@ const (
 	serveEventInteractionChanged       = "interaction.changed"
 	serveEventChildrenChanged          = "children.changed"
 	serveEventAgentsChanged            = "agents.changed"
-	serveEventExtensionDBChanged       = "extension.db_changed"
-	serveEventFilesChanged             = "files.changed"
-	serveEventSnapshotRequired         = "snapshot.required"
+	// Sent only to clients that ask for a usage: channel, as older pages treat
+	// an unfamiliar event as a broken feed.
+	serveEventSessionUsageChanged = "session.usage_changed"
+	serveEventExtensionDBChanged  = "extension.db_changed"
+	serveEventFilesChanged        = "files.changed"
+	serveEventSnapshotRequired    = "snapshot.required"
 )
 
 var validServeEventTypes = map[string]struct{}{
@@ -58,26 +61,27 @@ var validServeEventTypes = map[string]struct{}{
 	serveEventSessionDeleted: {}, serveEventProjectCreated: {}, serveEventProjectUpdated: {},
 	serveEventProjectDeleted: {}, serveEventProjectMembershipChanged: {}, serveEventRunStarted: {}, serveEventRunFinished: {},
 	serveEventInteractionChanged: {}, serveEventChildrenChanged: {}, serveEventFilesChanged: {},
-	serveEventExtensionDBChanged: {}, serveEventAgentsChanged: {}, serveEventSnapshotRequired: {},
+	serveEventExtensionDBChanged: {}, serveEventAgentsChanged: {}, serveEventSnapshotRequired: {}, serveEventSessionUsageChanged: {},
 }
 
 type serveEvent struct {
-	Version           int    `json:"v"`
-	Sequence          uint64 `json:"sequence"`
-	InstanceID        string `json:"instance_id"`
-	Type              string `json:"type"`
-	OccurredAt        int64  `json:"occurred_at"`
-	SessionID         string `json:"session_id,omitempty"`
-	ResponseID        string `json:"response_id,omitempty"`
-	ProjectID         string `json:"project_id,omitempty"`
-	ExtensionID       string `json:"extension_id,omitempty"`
-	ExtensionRevision string `json:"extension_revision,omitempty"`
-	ExtensionScope    string `json:"extension_scope,omitempty"`
-	ParentSessionID   string `json:"parent_session_id,omitempty"`
-	TranscriptRev     int64  `json:"transcript_rev,omitempty"`
-	RunEpoch          int64  `json:"run_epoch,omitempty"`
-	OperationID       string `json:"operation_id,omitempty"`
-	Reason            string `json:"reason,omitempty"`
+	Version           int      `json:"v"`
+	Sequence          uint64   `json:"sequence"`
+	InstanceID        string   `json:"instance_id"`
+	Type              string   `json:"type"`
+	OccurredAt        int64    `json:"occurred_at"`
+	SessionID         string   `json:"session_id,omitempty"`
+	ResponseID        string   `json:"response_id,omitempty"`
+	ProjectID         string   `json:"project_id,omitempty"`
+	ExtensionID       string   `json:"extension_id,omitempty"`
+	ExtensionRevision string   `json:"extension_revision,omitempty"`
+	ExtensionScope    string   `json:"extension_scope,omitempty"`
+	ParentSessionID   string   `json:"parent_session_id,omitempty"`
+	TranscriptRev     int64    `json:"transcript_rev,omitempty"`
+	RunEpoch          int64    `json:"run_epoch,omitempty"`
+	OperationID       string   `json:"operation_id,omitempty"`
+	Reason            string   `json:"reason,omitempty"`
+	delegatedFrom     []string // A usage change also concerns every ancestor.
 }
 
 type serveEventInput struct {
@@ -93,6 +97,7 @@ type serveEventInput struct {
 	RunEpoch          int64
 	OperationID       string
 	Reason            string
+	DelegatedFrom     []string
 }
 
 type serveEventCursorError struct {
@@ -106,6 +111,7 @@ var errServeEventBrokerClosed = errors.New("event broker is closed")
 
 type serveEventSubscription struct {
 	ID     int
+	Latest uint64 // Cursor at subscription, before the first live event.
 	Replay []serveEvent
 	Events <-chan serveEvent
 }
@@ -116,6 +122,8 @@ type serveEventBroker struct {
 	sequence       uint64
 	events         []serveEvent
 	subscribers    map[int]chan serveEvent
+	usageWatches   map[int]map[string]struct{}
+	usageSkipped   bool
 	nextSubscriber int
 	closed         bool
 }
@@ -153,6 +161,10 @@ func (b *serveEventBroker) Publish(input serveEventInput) (serveEvent, error) {
 	if b.closed {
 		return serveEvent{}, errServeEventBrokerClosed
 	}
+	return b.publishLocked(input), nil
+}
+
+func (b *serveEventBroker) publishLocked(input serveEventInput) serveEvent {
 	b.sequence++
 	event := serveEvent{
 		Version: 1, Sequence: b.sequence, InstanceID: b.instanceID,
@@ -160,7 +172,7 @@ func (b *serveEventBroker) Publish(input serveEventInput) (serveEvent, error) {
 		SessionID: input.SessionID, ResponseID: input.ResponseID, ProjectID: input.ProjectID,
 		ExtensionID: input.ExtensionID, ExtensionRevision: input.ExtensionRevision, ExtensionScope: input.ExtensionScope,
 		ParentSessionID: input.ParentSessionID, TranscriptRev: input.TranscriptRev,
-		RunEpoch: input.RunEpoch, OperationID: input.OperationID, Reason: input.Reason,
+		RunEpoch: input.RunEpoch, OperationID: input.OperationID, Reason: input.Reason, delegatedFrom: input.DelegatedFrom,
 	}
 	b.events = append(b.events, event)
 	if len(b.events) > serveEventReplayLimit {
@@ -168,18 +180,57 @@ func (b *serveEventBroker) Publish(input serveEventInput) (serveEvent, error) {
 		b.events = b.events[:serveEventReplayLimit]
 	}
 	for id, ch := range b.subscribers {
+		if event.Type == serveEventSessionUsageChanged && !serveEventRelevant(event, b.usageWatches[id]) {
+			continue
+		}
 		select {
 		case ch <- event:
 		default:
 			log.Printf("[serve] event subscriber %d fell behind at sequence %d; closing stream", id, event.Sequence)
 			close(ch)
 			delete(b.subscribers, id)
+			delete(b.usageWatches, id)
 		}
 	}
-	return event, nil
+	return event
+}
+
+// Don't resolve ancestors or consume replay slots while nobody watches usage.
+// Remember a single invalidation so changes between long polls aren't missed.
+func (b *serveEventBroker) needsUsageEvent() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.usageWatches) == 0 {
+		b.usageSkipped = true
+		return false
+	}
+	return true
+}
+
+func watchesUsage(channels map[string]struct{}) bool {
+	for channel := range channels {
+		if id, ok := strings.CutPrefix(channel, "usage:"); ok && id != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Only mark skipped notifications as seen if the live queue is still empty.
+func (b *serveEventBroker) idleCursor(id int) uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ch := b.subscribers[id]; ch != nil && len(ch) == 0 {
+		return b.sequence
+	}
+	return 0
 }
 
 func (b *serveEventBroker) Subscribe(after *uint64) (serveEventSubscription, error) {
+	return b.subscribe(after, nil)
+}
+
+func (b *serveEventBroker) subscribe(after *uint64, channels map[string]struct{}) (serveEventSubscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -202,11 +253,25 @@ func (b *serveEventBroker) Subscribe(after *uint64) (serveEventSubscription, err
 			}
 		}
 	}
+	watch := watchesUsage(channels)
+	if watch && b.usageSkipped {
+		b.usageSkipped = false
+		catchup := b.publishLocked(serveEventInput{Type: serveEventSessionUsageChanged, Reason: "usage_resumed"})
+		if after != nil {
+			replay = append(replay, catchup)
+		}
+	}
 	b.nextSubscriber++
 	id := b.nextSubscriber
 	ch := make(chan serveEvent, serveEventSubscriberBuffer)
 	b.subscribers[id] = ch
-	return serveEventSubscription{ID: id, Replay: replay, Events: ch}, nil
+	if watch {
+		if b.usageWatches == nil {
+			b.usageWatches = make(map[int]map[string]struct{})
+		}
+		b.usageWatches[id] = channels
+	}
+	return serveEventSubscription{ID: id, Latest: b.sequence, Replay: replay, Events: ch}, nil
 }
 
 func (b *serveEventBroker) Unsubscribe(id int) {
@@ -215,6 +280,7 @@ func (b *serveEventBroker) Unsubscribe(id int) {
 	if ch, ok := b.subscribers[id]; ok {
 		close(ch)
 		delete(b.subscribers, id)
+		delete(b.usageWatches, id)
 	}
 }
 
@@ -228,6 +294,7 @@ func (b *serveEventBroker) Close() {
 	for id, ch := range b.subscribers {
 		close(ch)
 		delete(b.subscribers, id)
+		delete(b.usageWatches, id)
 	}
 }
 
@@ -390,6 +457,22 @@ func serveEventRelevant(event serveEvent, channels map[string]struct{}) bool {
 	case serveEventFilesChanged:
 		_, ok := channels["files:"+event.SessionID]
 		return ok && event.SessionID != ""
+	case serveEventSessionUsageChanged:
+		if len(channels) == 0 {
+			return false
+		}
+		if event.SessionID == "" {
+			return watchesUsage(channels)
+		}
+		if _, ok := channels["usage:"+event.SessionID]; ok {
+			return true
+		}
+		for _, id := range event.delegatedFrom {
+			if _, ok := channels["usage:"+id]; ok {
+				return true
+			}
+		}
+		return false
 	default:
 		_, ok := channels["session:"+event.SessionID]
 		return ok && event.SessionID != ""
@@ -421,7 +504,8 @@ func (s *serveServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	broker := s.ensureEventBroker()
-	subscription, err := broker.Subscribe(cursor)
+	channels := parseServeEventChannels(r)
+	subscription, err := broker.subscribe(cursor, channels)
 	if cursorErr := new(serveEventCursorError); errors.As(err, &cursorErr) {
 		s.writeEventCursorError(w, cursorErr)
 		return
@@ -442,7 +526,7 @@ func (s *serveServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	setSSEHeaders(stream)
 	stream.Header().Set("Cache-Control", "no-cache, no-transform")
-	instanceID, latest, _ := broker.Position()
+	instanceID, latest := broker.instanceID, subscription.Latest
 	ready := map[string]any{
 		"v": 1, "instance_id": instanceID, "latest_sequence": latest,
 		"heartbeat_ms": serveEventHeartbeat.Milliseconds(), "replay_limit": serveEventReplayLimit,
@@ -452,25 +536,35 @@ func (s *serveServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	flusher.Flush()
-	channels := parseServeEventChannels(r)
-	pendingCursor := uint64(0)
-	for _, event := range subscription.Replay {
+	// The broker doesn't enqueue unrelated usage. Advance the wire cursor
+	// over filtered sequence numbers before the next event or heartbeat.
+	sent := latest
+	if cursor != nil {
+		sent = *cursor
+	}
+	advance := func(through uint64) bool {
+		if through <= sent {
+			return true
+		}
+		sent = through
+		return writeServeEventCursorSSE(stream, instanceID, through) == nil
+	}
+	write := func(event serveEvent) bool {
 		if !serveEventRelevant(event, channels) {
-			pendingCursor = event.Sequence
-			continue
+			return true
 		}
-		if pendingCursor > 0 {
-			if err := writeServeEventCursorSSE(stream, instanceID, pendingCursor); err != nil {
-				return
-			}
-			pendingCursor = 0
+		if !advance(event.Sequence-1) || writeServeEventSSE(stream, event) != nil {
+			return false
 		}
-		if err := writeServeEventSSE(stream, event); err != nil {
+		sent = event.Sequence
+		flusher.Flush()
+		return true
+	}
+	for _, event := range subscription.Replay {
+		if !write(event) {
 			return
 		}
-		flusher.Flush()
 	}
-
 	heartbeat := time.NewTicker(serveEventHeartbeat)
 	defer heartbeat.Stop()
 	for {
@@ -478,29 +572,12 @@ func (s *serveServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case event, ok := <-subscription.Events:
-			if !ok {
+			if !ok || !write(event) {
 				return
 			}
-			if !serveEventRelevant(event, channels) {
-				pendingCursor = event.Sequence
-				continue
-			}
-			if pendingCursor > 0 {
-				if err := writeServeEventCursorSSE(stream, instanceID, pendingCursor); err != nil {
-					return
-				}
-				pendingCursor = 0
-			}
-			if err := writeServeEventSSE(stream, event); err != nil {
-				return
-			}
-			flusher.Flush()
 		case <-heartbeat.C:
-			if pendingCursor > 0 {
-				if err := writeServeEventCursorSSE(stream, instanceID, pendingCursor); err != nil {
-					return
-				}
-				pendingCursor = 0
+			if !advance(broker.idleCursor(subscription.ID)) {
+				return
 			}
 			if _, err := io.WriteString(stream, ": heartbeat\n\n"); err != nil {
 				return
@@ -540,7 +617,8 @@ func (s *serveServer) handleEventPoll(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	subscription, err := broker.Subscribe(cursor)
+	channels := parseServeEventChannels(r)
+	subscription, err := broker.subscribe(cursor, channels)
 	if cursorErr := new(serveEventCursorError); errors.As(err, &cursorErr) {
 		s.writeEventCursorError(w, cursorErr)
 		return
@@ -563,7 +641,6 @@ func (s *serveServer) handleEventPoll(w http.ResponseWriter, r *http.Request) {
 			wait = time.Duration(max(1_000, min(30_000, parsed))) * time.Millisecond
 		}
 	}
-	channels := parseServeEventChannels(r)
 	events := make([]serveEvent, 0, min(limit, len(subscription.Replay)))
 	next := *cursor
 	for _, event := range subscription.Replay {
@@ -592,6 +669,7 @@ func (s *serveServer) handleEventPoll(w http.ResponseWriter, r *http.Request) {
 					events = append(events, event)
 				}
 			case <-timer.C:
+				next = max(next, broker.idleCursor(subscription.ID))
 				timedOut = true
 				goto drained
 			case <-ctx.Done():
@@ -636,6 +714,7 @@ func storeChangeCoalesceKey(change session.StoreChange) string {
 	switch change.Kind {
 	case session.StoreChangeSessionMetadataChanged,
 		session.StoreChangeSessionTranscriptChanged,
+		session.StoreChangeSessionUsageChanged,
 		session.StoreChangeProjectMembershipChanged:
 		return change.Kind + ":session:" + change.SessionID
 	case session.StoreChangeProjectUpdated:
@@ -702,6 +781,17 @@ func (s *serveServer) publishObservedStoreChange(change session.StoreChange) {
 		s.publishEvent(input)
 	case session.StoreChangeSessionTranscriptChanged:
 		input.Type = serveEventSessionTranscriptChanged
+		s.publishEvent(input)
+	case session.StoreChangeSessionUsageChanged:
+		if !s.ensureEventBroker().needsUsageEvent() {
+			return
+		}
+		input.Type = serveEventSessionUsageChanged
+		ancestors, err := session.DelegationAncestors(context.Background(), s.store, change.SessionID)
+		if err != nil {
+			log.Printf("[serve] session ancestors unavailable for %s: %v", change.SessionID, err)
+		}
+		input.DelegatedFrom = ancestors
 		s.publishEvent(input)
 	case session.StoreChangeProjectMembershipChanged:
 		input.Type = serveEventProjectMembershipChanged
@@ -796,6 +886,9 @@ func (s *serveServer) startEventWatcher() {
 						continue
 					}
 					nextCursor = change.Sequence
+					if change.Kind == session.StoreChangeSessionUsageChanged && !s.ensureEventBroker().needsUsageEvent() {
+						continue // Idle usage must not cause a global snapshot reset.
+					}
 					if len(pending) < serveEventReplayLimit {
 						pending = append(pending, change)
 					} else {

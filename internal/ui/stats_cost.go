@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -56,7 +57,7 @@ func EstimateSessionStatsCostDetailed(stats *SessionStats, fallbackModel string)
 // but resolving and loading the price table happens once for the whole set
 // rather than once per request.
 func PriceUsageCalls(calls []UsageCall, fallbackModel string) SessionStatsCostEstimate {
-	return priceUsageCalls(calls, fallbackModel, false)
+	return priceUsageCalls(usage.NewPricingFetcher(), calls, fallbackModel, false)
 }
 
 // PriceAggregateUsage prices counters that were summed over many requests. It
@@ -64,17 +65,27 @@ func PriceUsageCalls(calls []UsageCall, fallbackModel string) SessionStatsCostEs
 // paid cannot be reconstructed from a total, and applying them to the total
 // would overstate every tiered model by its multiple.
 func PriceAggregateUsage(model string, u core.Usage) SessionStatsCostEstimate {
-	return priceUsageCalls([]UsageCall{{
-		Model: model, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+	return PriceAggregateUsageWith(usage.NewPricingFetcher(), model, u)
+}
+
+// PriceAggregateUsageWith shares one pricing snapshot across a session tree.
+func PriceAggregateUsageWith(fetcher *usage.PricingFetcher, model string, u core.Usage) SessionStatsCostEstimate {
+	return priceUsageCalls(fetcher, []UsageCall{{
+		Model: model, PriceModel: u.Billing.PriceModel, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
 		CachedInputTokens: u.CachedInputTokens, CacheWriteTokens: u.CacheWriteTokens, CacheWrite1hTokens: u.CacheWrite1hTokens, WebSearchRequests: u.WebSearchRequests,
 	}}, "", true)
 }
 
-func priceUsageCalls(calls []UsageCall, fallbackModel string, aggregated bool) SessionStatsCostEstimate {
-	fetcher := usage.NewPricingFetcher()
+// PriceUsageTotals prices each recorded subtotal at its own base rates. A
+// single display alias can cover different price keys over a session's life.
+func PriceUsageTotals(calls []UsageCall) SessionStatsCostEstimate {
+	return priceUsageCalls(usage.NewPricingFetcher(), calls, "", true)
+}
+
+func priceUsageCalls(fetcher *usage.PricingFetcher, calls []UsageCall, fallbackModel string, aggregated bool) SessionStatsCostEstimate {
 	var estimate SessionStatsCostEstimate
 	for _, call := range calls {
-		model := strings.TrimSpace(call.Model)
+		model := strings.TrimSpace(cmp.Or(call.PriceModel, call.Model))
 		if model == "" && !call.Guardian && !call.Subagent {
 			// Only the session's own turns may borrow the displayed model; a
 			// helper or delegate on an unknown model is not this model.

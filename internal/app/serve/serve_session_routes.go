@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/compactions"
 	"github.com/term-llm/term-llm/internal/app/serve/mcpweb"
+	"github.com/term-llm/term-llm/internal/app/serve/sessioncost"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/session"
 )
@@ -37,6 +38,11 @@ func (s *serveServer) routeSessionCore(w http.ResponseWriter, r *http.Request, s
 
 	if suffix == "children" {
 		s.handleSessionChildren(w, r, sessionID)
+		return true
+	}
+
+	if suffix == "cost" {
+		sessioncost.Handle(w, r, s.store, sessionID)
 		return true
 	}
 

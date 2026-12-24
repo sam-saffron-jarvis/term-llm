@@ -48,6 +48,7 @@ func (s *SQLiteStore) RecordModelUsage(ctx context.Context, sessionID string, us
 	return retryOnBusy(ctx, 5, func() error {
 		_, err := s.db.ExecContext(ctx, modelusagedb.RecordSQL,
 			sessionID, usage.Model, string(usage.Kind),
+			usage.Billing.Provider, usage.Billing.PriceModel, string(usage.Billing.Mode), usage.Billing.ReportedCostUSD,
 			usage.InputTokens, usage.OutputTokens, usage.CachedInputTokens, usage.CacheWriteTokens, usage.CacheWrite1hTokens, usage.WebSearchRequests,
 			usage.LLMTurns, usage.ToolCalls, usage.LLMMS, usage.ToolMS, time.Now())
 		if err != nil {
@@ -64,30 +65,34 @@ func (s *SQLiteStore) ListModelUsage(ctx context.Context, sessionID string) ([]M
 	if sessionID == "" {
 		return nil, nil
 	}
-	// The primary key's leading column serves the session lookup, so no extra
-	// index is carried for it.
-	rows, err := s.db.QueryContext(ctx, modelusagedb.ListSQL(s.db, s.ReadOnly()), sessionID)
-	if err != nil {
-		return nil, fmt.Errorf("list model usage: %w", err)
-	}
-	defer rows.Close()
+	return modelusagedb.List(ctx, s.queryDB(), s.ReadOnly(), sessionID)
+}
 
-	var out []ModelUsage
-	for rows.Next() {
-		var entry ModelUsage
-		var kind string
-		if err := rows.Scan(&entry.Model, &kind, &entry.InputTokens, &entry.OutputTokens,
-			&entry.CachedInputTokens, &entry.CacheWriteTokens, &entry.CacheWrite1hTokens, &entry.WebSearchRequests, &entry.LLMTurns, &entry.ToolCalls,
-			&entry.LLMMS, &entry.ToolMS); err != nil {
-			return nil, fmt.Errorf("scan model usage: %w", err)
-		}
-		entry.Kind = ModelUsageKind(kind)
-		out = append(out, entry)
+// UsageTreeSession is one session of a delegation tree with its recorded usage.
+type UsageTreeSession = modelusagedb.TreeSession
+
+// UsageTree returns a session followed by everything it delegated, at any
+// depth. ok is false for a store that cannot answer.
+func UsageTree(ctx context.Context, store Store, rootID string, details bool) (tree []UsageTreeSession, ok bool, err error) {
+	switch s := store.(type) {
+	case *LoggingStore:
+		return UsageTree(ctx, s.Store, rootID, details)
+	case *SQLiteStore:
+		tree, err = modelusagedb.Tree(ctx, s.queryDB(), s.ReadOnly(), rootID, details)
+		return tree, true, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read model usage: %w", err)
+	return nil, false, nil
+}
+
+// DelegationAncestors returns the sessions a session was delegated from.
+func DelegationAncestors(ctx context.Context, store Store, sessionID string) ([]string, error) {
+	switch s := store.(type) {
+	case *LoggingStore:
+		return DelegationAncestors(ctx, s.Store, sessionID)
+	case *SQLiteStore:
+		return modelusagedb.Ancestors(ctx, s.queryDB(), sessionID)
 	}
-	return out, nil
+	return nil, nil
 }
 
 // ChildWebSearches returns the billed web searches recorded for each child of a
@@ -97,7 +102,7 @@ func ChildWebSearches(ctx context.Context, store Store, parentID string) (map[st
 	case *LoggingStore:
 		return ChildWebSearches(ctx, s.Store, parentID)
 	case *SQLiteStore:
-		return modelusagedb.ChildWebSearches(ctx, s.db, parentID)
+		return modelusagedb.ChildWebSearches(ctx, s.queryDB(), parentID)
 	}
 	return nil, nil
 }

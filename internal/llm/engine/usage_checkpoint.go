@@ -65,13 +65,16 @@ func (t *providerTurnFrame) checkpointUsage(ctx context.Context, attempt int, cb
 // host has already stored. The stream forwards the untouched terminal event
 // so consumers that count it as a turn continue to see exactly one.
 func (t *providerTurnFrame) addUncheckpointedUsage(usage core.Usage) {
-	m, recorded := &t.turnMetrics, &t.checkpointedUsage
-	m.InputTokens += consumeCheckpoint(usage.InputTokens, &recorded.InputTokens)
-	m.OutputTokens += consumeCheckpoint(usage.OutputTokens, &recorded.OutputTokens)
-	m.CachedInputTokens += consumeCheckpoint(usage.CachedInputTokens, &recorded.CachedInputTokens)
-	m.CacheWriteTokens += consumeCheckpoint(usage.CacheWriteTokens, &recorded.CacheWriteTokens)
-	m.CacheWrite1hTokens += consumeCheckpoint(usage.CacheWrite1hTokens, &recorded.CacheWrite1hTokens)
-	m.WebSearchRequests += consumeCheckpoint(usage.WebSearchRequests, &recorded.WebSearchRequests)
+	recorded := &t.checkpointedUsage
+	t.turnMetrics.AddUsage(core.Usage{
+		InputTokens:        consumeCheckpoint(usage.InputTokens, &recorded.InputTokens),
+		OutputTokens:       consumeCheckpoint(usage.OutputTokens, &recorded.OutputTokens),
+		CachedInputTokens:  consumeCheckpoint(usage.CachedInputTokens, &recorded.CachedInputTokens),
+		CacheWriteTokens:   consumeCheckpoint(usage.CacheWriteTokens, &recorded.CacheWriteTokens),
+		CacheWrite1hTokens: consumeCheckpoint(usage.CacheWrite1hTokens, &recorded.CacheWrite1hTokens),
+		WebSearchRequests:  consumeCheckpoint(usage.WebSearchRequests, &recorded.WebSearchRequests),
+		Billing:            usage.Billing,
+	})
 }
 
 func consumeCheckpoint(total int, recorded *int) int {

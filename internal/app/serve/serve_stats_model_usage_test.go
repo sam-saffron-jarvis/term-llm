@@ -1,12 +1,14 @@
 package serve
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/sessioncost"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -387,7 +389,7 @@ func TestApplyDurableSessionTotalsReportsWholeSession(t *testing.T) {
 		Scope: "durable_history", Models: []serveStatsModel{},
 		Unavailable: []string{"cost_usd", "historical_cost", "active_ms", "model_ms", "tool_ms", "historical_model_usage"},
 	}
-	srv.applyDurableSessionTotals(history, nil, entries, sessionDelegatedCost{}, totals)
+	srv.applyDurableSessionTotals(history, nil, entries, statsCost(entries, totals), totals)
 	if history.CostUSD == nil || *history.CostUSD <= 0 {
 		t.Fatalf("session cost = %v, want the recorded rows priced", history.CostUSD)
 	}
@@ -413,7 +415,8 @@ func TestApplyDurableSessionTotalsReportsWholeSession(t *testing.T) {
 		Scope: "runtime_local", Models: []serveStatsModel{{Model: "observed-by-runtime"}},
 		CostUSD: &observed, ActiveMS: msPointer(1), ModelMS: msPointer(1), ToolMS: msPointer(0),
 	}
-	srv.applyDurableSessionTotals(live, rt, entries, sessionDelegatedCost{CostUSD: 4, Partial: true}, totals)
+	delegated := session.ModelUsage{Model: "haiku", Kind: session.ModelUsageMain, InputTokens: 500_000}
+	srv.applyDurableSessionTotals(live, rt, entries, statsCost(entries, totals, delegated), totals)
 	if len(live.Models) != 2 {
 		t.Fatalf("live breakdown lost recorded or runtime-only models: %+v", live.Models)
 	}
@@ -430,8 +433,8 @@ func TestApplyDurableSessionTotalsReportsWholeSession(t *testing.T) {
 			recorded += *row.CostUSD
 		}
 	}
-	if live.CostUSD == nil || math.Abs(*live.CostUSD-(recorded+4)) > 1e-9 || !live.CostPartial {
-		t.Fatalf("live cost = %v (partial=%v), want recorded %v plus delegated 4", live.CostUSD, live.CostPartial, recorded)
+	if live.CostUSD == nil || math.Abs(*live.CostUSD-(recorded+costOf(t, delegated))) > 1e-9 || !live.CostPartial {
+		t.Fatalf("live cost = %v (partial=%v), want recorded %v plus the delegate", live.CostUSD, live.CostPartial, recorded)
 	}
 	// Recorded turns plus the clock of the turn still running.
 	if live.ActiveMS == nil || *live.ActiveMS != 27_000 || *live.ModelMS != 23_000 {
@@ -451,7 +454,8 @@ func TestApplyDurableSessionTotalsRetainsModelsAcrossHandover(t *testing.T) {
 			rt.recordStatsEvent(core.Event{Type: core.EventUsage, Use: &core.Usage{InputTokens: 1_000, OutputTokens: 20}})
 			rt.finishStats()
 			out := statsResponseForRuntime(rt)
-			(&serveServer{}).applyDurableSessionTotals(out, rt, entries, sessionDelegatedCost{}, webSessionMetrics{InputTokens: 3_000, OutputTokens: 120, CachedInputTokens: 500, CacheWriteTokens: 50})
+			totals := webSessionMetrics{InputTokens: 3_000, OutputTokens: 120, CachedInputTokens: 500, CacheWriteTokens: 50}
+			(&serveServer{}).applyDurableSessionTotals(out, rt, entries, statsCost(entries, totals), totals)
 			if len(out.Models) != 2 || out.Models[0].Model != "gpt-6.1-sol" || out.Models[1].Model != "opus" {
 				t.Fatalf("models after handover = %+v, want both models in stable order", out.Models)
 			}
@@ -537,38 +541,15 @@ func TestStatsRowFormatsCounts(t *testing.T) {
 	}
 }
 
-// Delegated work is recorded on the parent (TUI folds it into its own bucket and
-// attributes it as subagent) or on the child sessions (serve leaves it there).
-// Both describe the same spend, so the session total takes the larger rather
-// than adding them and doubling every delegated turn.
-func TestDelegatedCostIsCountedOnceAcrossBothRecordings(t *testing.T) {
-	srv := &serveServer{}
-	own := session.ModelUsage{Model: "opus", Kind: session.ModelUsageMain, InputTokens: 1_000, OutputTokens: 100}
-	billedByParent := session.ModelUsage{Model: "haiku", Kind: session.ModelUsageSubagent, InputTokens: 500_000, OutputTokens: 50_000}
-	ownCost := costOf(t, own)
-	parentDelegated := costOf(t, billedByParent)
-
-	// Serve: nothing delegated on the parent, so the child sessions supply it.
-	serveSide := &serveStatsResponse{Scope: "durable_history", Models: []serveStatsModel{}}
-	srv.applyDurableSessionTotals(serveSide, nil, []session.ModelUsage{own}, sessionDelegatedCost{CostUSD: 7.5}, webSessionMetrics{InputTokens: 1_000, OutputTokens: 100})
-	if serveSide.CostUSD == nil || math.Abs(*serveSide.CostUSD-(ownCost+7.5)) > 1e-9 {
-		t.Fatalf("serve session cost = %v, want own %v plus delegated 7.5", serveSide.CostUSD, ownCost)
+// statsCost rolls up a session with the given rows and direct children.
+func statsCost(entries []session.ModelUsage, totals webSessionMetrics, children ...session.ModelUsage) sessioncost.Report {
+	tree := []session.UsageTreeSession{{ID: "root", Usage: entries, Total: session.ModelUsage{
+		InputTokens: totals.InputTokens, OutputTokens: totals.OutputTokens, CachedInputTokens: totals.CachedInputTokens, CacheWriteTokens: totals.CacheWriteTokens,
+	}}}
+	for i, child := range children {
+		tree = append(tree, session.UsageTreeSession{ID: fmt.Sprint(i), ParentID: "root", Usage: []session.ModelUsage{child}})
 	}
-
-	// TUI: the parent already billed the delegated work, and the child sessions
-	// report the same spend. It must be counted once.
-	tuiSide := &serveStatsResponse{Scope: "durable_history", Models: []serveStatsModel{}}
-	srv.applyDurableSessionTotals(tuiSide, nil, []session.ModelUsage{own, billedByParent}, sessionDelegatedCost{CostUSD: parentDelegated}, webSessionMetrics{InputTokens: 501_000, OutputTokens: 50_100})
-	if tuiSide.CostUSD == nil || math.Abs(*tuiSide.CostUSD-(ownCost+parentDelegated)) > 1e-9 {
-		t.Fatalf("tui session cost = %v, want own %v plus delegated %v counted once", tuiSide.CostUSD, ownCost, parentDelegated)
-	}
-
-	// A child that outspent what the parent attributed still reports in full.
-	mixed := &serveStatsResponse{Scope: "durable_history", Models: []serveStatsModel{}}
-	srv.applyDurableSessionTotals(mixed, nil, []session.ModelUsage{own, billedByParent}, sessionDelegatedCost{CostUSD: parentDelegated + 5}, webSessionMetrics{InputTokens: 501_000, OutputTokens: 50_100})
-	if mixed.CostUSD == nil || math.Abs(*mixed.CostUSD-(ownCost+parentDelegated+5)) > 1e-9 {
-		t.Fatalf("mixed session cost = %v, want the larger delegated figure", mixed.CostUSD)
-	}
+	return sessioncost.Rollup("root", tree)
 }
 
 // costOf prices one recorded entry the way the report does.

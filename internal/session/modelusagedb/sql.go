@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 )
@@ -71,14 +73,15 @@ func addColumn(db sqliteutil.Executor, column, ddl string) error {
 	return nil
 }
 
-// RecordSQL adds one share of usage to a session, model and kind.
+// RecordSQL adds one share of usage to a session, model, kind and biller.
 const RecordSQL = `
 INSERT INTO session_model_usage (
-       session_id, model, kind,
+       session_id, model, kind, provider, price_model, billing, reported_cost_usd,
        input_tokens, output_tokens, cached_input_tokens, cache_write_tokens, cache_write_1h_tokens, web_search_requests,
        llm_turns, tool_calls, llm_ms, tool_ms, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(session_id, model, kind) DO UPDATE SET
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(session_id, model, kind, provider, price_model, billing) DO UPDATE SET
+       reported_cost_usd = reported_cost_usd + excluded.reported_cost_usd,
        input_tokens = input_tokens + excluded.input_tokens,
        output_tokens = output_tokens + excluded.output_tokens,
        cached_input_tokens = cached_input_tokens + excluded.cached_input_tokens,
@@ -91,24 +94,71 @@ ON CONFLICT(session_id, model, kind) DO UPDATE SET
        tool_ms = tool_ms + excluded.tool_ms,
        updated_at = excluded.updated_at`
 
-// ListSQL selects a session's rows, largest first. A read-only connection can
-// be open on an older schema without the newer counters.
-func ListSQL(db sqliteutil.Executor, readOnly bool) string {
-	column := func(name string) string {
-		if readOnly {
-			if exists, err := sqliteutil.ColumnExists(db, "session_model_usage", name); err == nil && !exists {
-				return "0"
-			}
+// usageColumns are the columns scanTargets reads, with the value for a session
+// that has no rows or a schema that predates the column.
+var usageColumns = []struct{ name, missing string }{
+	{"model", "''"}, {"kind", "''"}, {"provider", "''"}, {"price_model", "''"}, {"billing", "''"}, {"reported_cost_usd", "0.0"},
+	{"input_tokens", "0"}, {"output_tokens", "0"}, {"cached_input_tokens", "0"}, {"cache_write_tokens", "0"},
+	{oneHourColumn, "0"}, {webSearchColumn, "0"},
+	{"llm_turns", "0"}, {"tool_calls", "0"}, {"llm_ms", "0"}, {"tool_ms", "0"},
+}
+
+// selectColumns selects usageColumns from alias u. Only a read-only connection
+// can be open on an older schema.
+func selectColumns(db sqliteutil.Executor, readOnly bool) string {
+	var columns []string
+	if readOnly {
+		// One schema probe for all optional columns, even on pre-v86 stores.
+		if rows, err := db.Query(`SELECT * FROM session_model_usage LIMIT 0`); err == nil {
+			columns, _ = rows.Columns()
+			rows.Close()
 		}
-		return name
 	}
-	return `
-SELECT model, kind, input_tokens, output_tokens, cached_input_tokens,
-       cache_write_tokens, ` + column(oneHourColumn) + `, ` + column(webSearchColumn) + `, llm_turns, tool_calls, llm_ms, tool_ms
-FROM session_model_usage
-WHERE session_id = ?
-ORDER BY (input_tokens + output_tokens + cached_input_tokens + cache_write_tokens) DESC,
-         model ASC, kind ASC`
+	var out []string
+	for _, column := range usageColumns {
+		if columns != nil && !slices.Contains(columns, column.name) {
+			out = append(out, column.missing)
+			continue
+		}
+		out = append(out, "COALESCE(u."+column.name+", "+column.missing+")")
+	}
+	return strings.Join(out, ", ")
+}
+
+func (u *Usage) scanTargets() []any {
+	return []any{
+		&u.Model, &u.Kind, &u.Billing.Provider, &u.Billing.PriceModel, &u.Billing.Mode, &u.Billing.ReportedCostUSD,
+		&u.InputTokens, &u.OutputTokens, &u.CachedInputTokens, &u.CacheWriteTokens, &u.CacheWrite1hTokens, &u.WebSearchRequests,
+		&u.LLMTurns, &u.ToolCalls, &u.LLMMS, &u.ToolMS,
+	}
+}
+
+// List returns a session's rows, largest first.
+func List(ctx context.Context, db *sql.DB, readOnly bool, sessionID string) ([]Usage, error) {
+	// The primary key's leading column serves the session lookup, so no extra
+	// index is carried for it.
+	rows, err := db.QueryContext(ctx, `
+SELECT `+selectColumns(db, readOnly)+`
+FROM session_model_usage u
+WHERE u.session_id = ?
+ORDER BY (u.input_tokens + u.output_tokens + u.cached_input_tokens + u.cache_write_tokens) DESC,
+         u.model ASC, u.kind ASC`, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("list model usage: %w", err)
+	}
+	defer rows.Close()
+	var out []Usage
+	for rows.Next() {
+		var entry Usage
+		if err := rows.Scan(entry.scanTargets()...); err != nil {
+			return nil, fmt.Errorf("scan model usage: %w", err)
+		}
+		out = append(out, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read model usage: %w", err)
+	}
+	return out, nil
 }
 
 // ChildWebSearches sums the recorded searches of each child of parentID,

@@ -30,6 +30,7 @@ var Registry = []string{
 	"internal/app/serve.serveSessionActivity",
 	"internal/app/serve/compactions.Details",
 	"internal/app/serve/jobs.InspectorJobsPage", "internal/app/serve/jobs.InspectorRunsPage", "internal/app/serve/jobs.InspectorRun",
+	"internal/app/serve/sessioncost.Report",
 	"internal/linkeddevices.Status",
 }
 

@@ -59,6 +59,11 @@ JobsRunStatus
 JobsRunnerType
 JobsTriggerType
 SessionactivityAgentTarget
+SessioncostAPIValue
+SessioncostAgent
+SessioncostCost
+SessioncostReport
+SessioncostSpend
 WirePathNotesCancellation
 WirePathNotesStatus
 WirePreparePathNotesResponse

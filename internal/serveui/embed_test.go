@@ -255,9 +255,11 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/BranchModals.js":      {raw: 9_500, gzip: 3_650},
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
-		// Importing the separate skills/AI and transcript-navigation chunks takes it
-		// to ~1.61/0.87 kB raw/gzip; those imports keep their code out of the host.
-		"dist/chunks/extension-host.js": {raw: 1_700, gzip: 900},
+		// Keep optional APIs in separate chunks; host: 1.70/0.91 kB raw/gzip.
+		"dist/chunks/extension-host.js": {raw: 1_750, gzip: 940},
+		// One cost watch handles shared reads, opt-in agent detail and lifetime
+		// cleanup across listeners: 1.95 kB raw, under 0.96 kB gzipped.
+		"dist/chunks/extension-session-cost.js": {raw: 1_975, gzip: 960},
 		// Bounded prompt navigation (ui.transcript) loads only with the JS host:
 		// measured 5.61/2.02 kB raw/gzip.
 		"dist/chunks/extension-transcript.js": {raw: 5_850, gzip: 2_150},

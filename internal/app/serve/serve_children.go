@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
+	"github.com/term-llm/term-llm/internal/app/serve/sessioncost"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -187,7 +188,9 @@ func (s *serveServer) projectSessionChildren(ctx context.Context, parentID strin
 			StartedAt:         child.CreatedAt.UnixMilli(),
 			ApproximateTimes:  true,
 		}
-		item.CostUSD, item.CostPartial = aggregateCost(child.Model, childUsage(child))
+		usage := childUsage(child)
+		usage.Billing = sessioncost.RowBilling(child.Provider, child.Model, session.ModelUsage{Model: child.Model, Kind: session.ModelUsageMain})
+		item.CostUSD, item.CostPartial = aggregateCost(child.Model, usage)
 		item.CostPartial = item.CostPartial || !searchesKnown
 		terminal := child.Status == session.StatusComplete || child.Status == session.StatusError || child.Status == session.StatusInterrupted
 		item.Label, item.Handle = assignments[child.ID].Label, assignments[child.ID].Handle

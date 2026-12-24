@@ -50,6 +50,8 @@ export class ServerEventCoordinator {
   mode: ServerEventTransport = 'stopped';
   /** Installed by the lazy DB host. An omitted ID means reconcile all watches. */
   extensionDBChanged?: (id?: string, revision?: string, scope?: string) => void;
+  /** Installed while an extension watches cost: usage may have changed. */
+  usageChanged?: () => void;
 
   get signal(): AbortSignal {
     return this.lifetime.signal;
@@ -60,6 +62,7 @@ export class ServerEventCoordinator {
   private running: Promise<void> | null = null;
   private transport: AbortController | null = null;
   private intentionalRestart = false;
+  private switchInstance = '';
   private readonly lifetime = new AbortController();
   private buffered: ServerEvent[] = [];
   private failures = 0;
@@ -123,12 +126,16 @@ export class ServerEventCoordinator {
   updateInterest(sessionId: string, childrenParentId = ''): void {
     const id = sessionId.trim();
     const parentId = childrenParentId.trim();
+    // Selection and cost follow the same chat. Change all channels in one
+    // reconnect, even when the transcript is still hydrating.
     const next = [
       ...(id ? [`session:${id}`, `files:${id}`] : []),
       ...(parentId ? [`children:${parentId}`] : []),
+      ...(id && this.usageChanged ? [`usage:${id}`] : []),
     ];
     if (next.join(',') === this.interestChannels.join(',')) return;
     this.interestChannels = next;
+    this.switchInstance = this.isHealthy() && this.cursor !== null ? this.instanceId : '';
     // The server filters detail events by registered channels. Reconnect from
     // the same cursor so interests change without leaking another session's details.
     if (this.transport && !this.transport.signal.aborted) {
@@ -191,13 +198,16 @@ export class ServerEventCoordinator {
     return this.mode === 'sse' || this.mode === 'poll';
   }
 
-  private setMode(mode: ServerEventTransport): void {
+  private setMode(mode: ServerEventTransport, refreshUsage = true): void {
     const wasHealthy = this.isHealthy();
     this.mode = mode;
     const healthy = this.isHealthy();
     this.services.setEventFeedHealthy(healthy);
     // SSE can reconnect directly after an interest change without going offline.
-    if (healthy && (mode === 'sse' || !wasHealthy)) this.extensionDBChanged?.();
+    if (healthy && (mode === 'sse' || !wasHealthy)) {
+      this.extensionDBChanged?.();
+      if (refreshUsage) this.usageChanged?.();
+    }
     if (wasHealthy && !healthy && !this.services.isDisposed && !this.lifetime.signal.aborted)
       this.host.eventFeedHealthChanged();
   }
@@ -292,6 +302,11 @@ export class ServerEventCoordinator {
 
   private async consumeSSE(): Promise<boolean> {
     const controller = this.newTransport();
+    // A chat switch schedules its own cost read. Even if the handshake is
+    // slow, replay covers any intervening writes on the same server. A real
+    // reconnect or a new server still needs a fresh snapshot.
+    const covered = this.switchInstance;
+    this.switchInstance = '';
     this.services.bumpDiagnostic('serverEventSSEConnections');
     let lastActivity = Date.now();
     let ready = false;
@@ -328,7 +343,7 @@ export class ServerEventCoordinator {
           heartbeat = parsed.heartbeatMs || heartbeat;
           if (message.event === 'ready') {
             ready = true;
-            this.setMode('sse');
+            this.setMode('sse', covered !== parsed.instanceId);
             this.markPrepared();
           }
           continue;
@@ -394,6 +409,7 @@ export class ServerEventCoordinator {
     if (event.sequence <= cursor) return;
     if (this.cursor !== null && event.sequence !== cursor + 1 && !filteredGapAllowed) {
       this.services.bumpDiagnostic('serverEventSequenceGaps');
+      this.usageChanged?.();
       await this.host.authoritativeRecovery('event-gap');
     }
     this.instanceId = event.instanceId;
@@ -409,9 +425,14 @@ export class ServerEventCoordinator {
     switch (event.type) {
       case 'agents.changed':
         return this.host.agentsChanged();
+      case 'session.usage_changed':
+        return this.usageChanged?.();
+      case 'session.deleted':
+        this.usageChanged?.(); // It may have been a counted descendant.
+        this.catalogPending = true;
+        break;
       case 'session.created':
       case 'session.metadata_changed':
-      case 'session.deleted':
       case 'project.created':
       case 'project.updated':
       case 'project.deleted':
@@ -479,6 +500,7 @@ export class ServerEventCoordinator {
           event.extensionScope,
         );
       case 'snapshot.required':
+        this.usageChanged?.();
         this.recoveryPending = true;
         this.recoveryReason = event.reason || event.type;
         break;

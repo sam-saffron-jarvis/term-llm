@@ -188,7 +188,7 @@ func TestBedrockOpenAIRequestAndReply(t *testing.T) {
 	if text != "hi" || reasoningID != "rs_1" || encrypted != "enc_1" {
 		t.Errorf("text = %q, reasoning = %q %q", text, reasoningID, encrypted)
 	}
-	if usage == nil || usage.CachedInputTokens != 4 || usage.CacheWriteTokens != 3 || usage.OutputTokens != 5 {
+	if usage == nil || usage.CachedInputTokens != 4 || usage.CacheWriteTokens != 3 || usage.OutputTokens != 5 || usage.Billing.PriceModel != "amazon-bedrock/"+lunaProfile {
 		t.Errorf("usage = %+v", usage)
 	}
 }
