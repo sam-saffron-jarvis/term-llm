@@ -20,7 +20,7 @@ func (s *serveServer) handleLinkedMCP(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	// GET must not instantiate a runtime or start any configured commands.
-	mgr, setting, err := mcpstart.LoadSessionManager(ctx, s.cfgRef, s.store, id, s.cfg.agentName)
+	mgr, setting, err := mcpstart.LoadSessionManager(ctx, s.currentConfig(), s.store, id, s.cfg.agentName)
 	if err != nil {
 		failed()
 		return

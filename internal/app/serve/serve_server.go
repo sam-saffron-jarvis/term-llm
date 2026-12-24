@@ -51,6 +51,7 @@ type serveServer struct {
 	sessionMgr               *serveSessionManager
 	jobsV2                   *jobsV2Manager
 	cfgRef                   *config.Config
+	liveCfg                  runtime.LiveConfig
 	agentChoices             webagents.Choices
 	providerCreds            llm.ProviderCredentialCache
 	store                    session.Store

@@ -68,6 +68,7 @@ type serveAgentRuntimeOptions struct {
 	jobsServerURL   string
 	jobsServerToken string
 	agentOwner      *runtime.AgentHostOwner
+	liveCfg         *runtime.LiveConfig
 }
 
 func newServeAgentRuntimeFactory(opts serveAgentRuntimeOptions, server func() *serveServer) func(context.Context, serveRuntimeRequest) (*serveRuntime, error) {
@@ -75,8 +76,11 @@ func newServeAgentRuntimeFactory(opts serveAgentRuntimeOptions, server func() *s
 		// runServe creates this factory before the HTTP server. Resolve its
 		// registry at invocation, not construction, or every child inherits nil.
 		requestOpts := opts
-		requestOpts.childRuns = server().ensureChildRuns()
-		requestOpts.agentOwner = server().agentOwner
+		srv := server()
+		requestOpts.childRuns, requestOpts.agentOwner, requestOpts.liveCfg = srv.ensureChildRuns(), srv.agentOwner, &srv.liveCfg
+		if cfg := srv.currentConfig(); cfg != nil {
+			requestOpts.cfg = cfg
+		}
 		return newServeAgentRuntime(ctx, request, requestOpts)
 	}
 }
@@ -118,6 +122,9 @@ func newServeAgentRuntime(ctx context.Context, request serveRuntimeRequest, opts
 		return nil, err
 	}
 	configureServeRuntimeTools(runtime, opts)
+	if runtime.spawnRunner != nil {
+		runtime.spawnRunner.liveCfg.Set(opts.liveCfg)
+	}
 	runtime.Touch()
 	return runtime, nil
 }

@@ -124,9 +124,10 @@ func TestAgentCatalogRejectsNonGet(t *testing.T) {
 
 func TestAgentFilesRequireOwnerWebUI(t *testing.T) {
 	for path, body := range map[string]string{
-		"/chat/admin/agents/files": `{"op":"list","name":"ada"}`,
-		"/chat/admin/skills/files": `{"op":"catalog"}`,
-		"/chat/admin/ai/generate":  `{"model":"fast","instructions":"x","input":"y"}`,
+		"/chat/admin/agents/files":       `{"op":"list","name":"ada"}`,
+		"/chat/admin/agents/preferences": `{"op":"read","name":"developer"}`,
+		"/chat/admin/skills/files":       `{"op":"catalog"}`,
+		"/chat/admin/ai/generate":        `{"model":"fast","instructions":"x","input":"y"}`,
 	} {
 		for _, tc := range []struct {
 			name string

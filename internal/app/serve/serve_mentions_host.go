@@ -117,7 +117,7 @@ func (s *serveServer) augmentMessagesWithMentions(ctx context.Context, runtime *
 	mentionsearch.AugmentMessages(ctx, root, messages)
 }
 
-func (s *serveServer) MentionConfig() *config.Config { return s.cfgRef }
+func (s *serveServer) MentionConfig() *config.Config { return s.currentConfig() }
 
 func (s *serveServer) MentionProviders() []providers.Info { return s.offeredProviders() }
 func (s *serveServer) MentionSearchRoot(ctx context.Context, sessionID, projectID, worktree string, noProject, firstParty bool) (string, error) {

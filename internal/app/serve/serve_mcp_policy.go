@@ -53,7 +53,7 @@ func (s *serveServer) cleanPersistedMCPSelection(ctx context.Context, sess *sess
 }
 
 func (s *serveServer) configuredMCPState(ctx context.Context, sessionID string) (mcpweb.SessionResponse, error) {
-	manager, setting, err := mcpstart.LoadSessionManager(ctx, s.cfgRef, s.store, sessionID, s.cfg.agentName)
+	manager, setting, err := mcpstart.LoadSessionManager(ctx, s.currentConfig(), s.store, sessionID, s.cfg.agentName)
 	if err != nil {
 		return mcpweb.SessionResponse{}, err
 	}

@@ -57,6 +57,7 @@ type SpawnAgentRunner struct {
 	steerAcks         childlifecycle.SteerAcks
 	lifecycle         *tools.SpawnAgentTool
 	runMu             sync.Mutex
+	liveCfg           runtime.LiveConfigRef
 	draining          bool
 	wg                sync.WaitGroup // tracks admitted agent runs so callers can drain before closing the store
 }
@@ -428,6 +429,7 @@ func (r *SpawnAgentRunner) resolveSpawnAgent(name string) (*agents.Agent, error)
 	if !agents.IsSafeLookupName(name) {
 		return nil, fmt.Errorf("invalid agent lookup name %q", name)
 	}
+	_ = r.liveCfg.Sync(r.cfg, r.registry)
 	agent, err := r.registry.Get(name)
 	if err != nil {
 		return nil, fmt.Errorf("load agent '%s': %w", name, err)
@@ -532,7 +534,7 @@ func (r *SpawnAgentRunner) runChildInternal(ctx context.Context, request runpkg.
 	}
 	executionRequest.ModelPolicy = state.Policy
 	applyChildParentModel(&executionRequest, state)
-	runner := &cmdRunner{baseCfg: r.cfg, defaults: cmdRunnerOptions{
+	runner := &cmdRunner{baseCfg: r.liveCfg.Sync(r.cfg, r.registry), defaults: cmdRunnerOptions{
 		ConfigSet: true, Yolo: r.yoloMode, DefaultMaxTurns: tools.DefaultSubagentMaxTurns,
 		ErrWriter: io.Discard, Store: r.store, SessionStore: r.sessionStore, MemoryPaths: r.memoryPaths, ParentApprovalMgr: approvalScope,
 		ChildRunObserver: r.currentChildRunObserver(),

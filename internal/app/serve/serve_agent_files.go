@@ -1,38 +1,24 @@
 package serve
 
 import (
-	json "encoding/json/v2"
 	"errors"
 	"io/fs"
 	"net/http"
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/app/serve/agentcatalog"
+	"github.com/term-llm/term-llm/internal/app/serve/wire"
 )
 
 const maxAgentFilesRequest = 50 << 20
 
-// The web route applies owner authentication. As with extension database
-// calls, require a JSON POST rather than accepting a cross-origin form post.
+// Agent files and preferences share the same owner-only JSON boundary.
 func (s *serveServer) handleAgentFiles(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	if !extensionMutation(w, r) {
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAgentFilesRequest)
-	defer r.Body.Close()
 	var req agentcatalog.FilesRequest
-	if err := json.UnmarshalRead(r.Body, &req, json.RejectUnknownMembers(true)); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "invalid_request", "agent files request is too large")
-		} else {
-			writeOpenAIError(w, http.StatusBadRequest, "invalid_request", err.Error())
-		}
+	if !wire.DecodeOwnerPost(w, r, maxAgentFilesRequest, &req, "agent files") {
 		return
 	}
-
-	result, err := req.Apply(s.cfgRef)
+	result, err := req.Apply(s.currentConfig())
 	if err != nil {
 		writeOpenAIError(w, agentFilesErrorStatus(err), "agent_files", err.Error())
 		return
@@ -40,9 +26,7 @@ func (s *serveServer) handleAgentFiles(w http.ResponseWriter, r *http.Request) {
 	if saved, ok := result.(agents.AgentFilesSaved); ok {
 		s.agentFilesChanged(saved)
 	}
-	// Revisions are keyed by literal filenames, not steering protocol fields.
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.MarshalWrite(w, result)
+	wire.WriteLiteralJSON(w, result)
 }
 
 func agentFilesErrorStatus(err error) int {

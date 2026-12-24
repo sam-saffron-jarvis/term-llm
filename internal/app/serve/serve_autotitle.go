@@ -164,10 +164,10 @@ func (s *serveServer) sessionModelPolicy(sess *session.Session) (modelpolicy.Pol
 	if strings.TrimSpace(sess.Agent) == "" {
 		return sess.ModelPolicy, nil
 	}
-	if s.cfgRef == nil {
+	if s.currentConfig() == nil {
 		return modelpolicy.Policy{}, fmt.Errorf("load session agent %q: configuration is unavailable", sess.Agent)
 	}
-	agent, err := appruntime.LoadPersistedAgent(sess.Agent, s.cfgRef)
+	agent, err := appruntime.LoadPersistedAgent(sess.Agent, s.currentConfig())
 	if err != nil {
 		return modelpolicy.Policy{}, fmt.Errorf("load session agent %q for model policy: %w", sess.Agent, err)
 	}

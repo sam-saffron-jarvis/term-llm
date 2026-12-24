@@ -182,8 +182,8 @@ func (s *serveServer) prepareUIRuntime(ctx context.Context, request serveRuntime
 		}
 	}()
 	if old != nil && !request.fresh {
-		candidate.search = old.search
 		if !agentEdited {
+			candidate.search = old.search
 			candidate.maxTurns = old.maxTurns
 			candidate.forceExternalSearch = old.forceExternalSearch
 		}

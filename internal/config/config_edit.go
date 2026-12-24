@@ -4,24 +4,28 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
+
+// configEditMu serializes in-process read-modify-write operations on config.yaml.
+var configEditMu sync.RWMutex
 
 // editConfigFile applies edit to the YAML tree of config.yaml and writes the
 // result back atomically, preserving comments, key order, and key case. A
 // missing or empty file starts as an empty mapping. When edit reports no
 // change, the file is left untouched.
 func editConfigFile(edit func(root *yaml.Node) (bool, error)) error {
+	configEditMu.Lock()
+	defer configEditMu.Unlock()
 	path, err := GetConfigPath()
 	if err != nil {
 		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create config dir: %w", err)
 	}
 	doc, err := readConfigDocument(path)
 	if err != nil {
@@ -32,6 +36,13 @@ func editConfigFile(edit func(root *yaml.Node) (bool, error)) error {
 		return err
 	}
 
+	return writeConfigDocument(path, doc)
+}
+
+func writeConfigDocument(path string, doc *yaml.Node) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
@@ -55,8 +66,14 @@ func readConfigDocument(path string) (*yaml.Node, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
-	if err := yaml.Unmarshal(data, doc); err != nil {
+	// Unmarshal silently discards subsequent documents. Editing just the
+	// first one would overwrite the rest of the file on save.
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(doc); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse config: expected a single YAML document")
 	}
 	if doc.Kind == 0 {
 		doc.Kind = yaml.DocumentNode

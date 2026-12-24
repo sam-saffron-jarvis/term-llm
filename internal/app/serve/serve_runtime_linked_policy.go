@@ -89,7 +89,7 @@ func (s *serveServer) checkLinkedSessionMCP(ctx context.Context, sessionID strin
 	if linkedRuntimePrincipal(ctx).DeviceID == "" {
 		return nil
 	}
-	mgr, setting, err := mcpstart.LoadSessionManager(ctx, s.cfgRef, s.store, sessionID, s.cfg.agentName)
+	mgr, setting, err := mcpstart.LoadSessionManager(ctx, s.currentConfig(), s.store, sessionID, s.cfg.agentName)
 	if err != nil {
 		return err
 	}

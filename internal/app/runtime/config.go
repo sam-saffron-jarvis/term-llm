@@ -38,7 +38,7 @@ func CloneConfig(src *config.Config) *config.Config {
 	if src.Agents.Preferences != nil {
 		clone.Agents.Preferences = make(map[string]config.AgentPreference, len(src.Agents.Preferences))
 		for name, pref := range src.Agents.Preferences {
-			clone.Agents.Preferences[name] = pref
+			clone.Agents.Preferences[name] = cloneAgentPreference(pref)
 		}
 	}
 	return &clone

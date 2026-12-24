@@ -435,8 +435,8 @@ func (s *serveServer) startServeIsolatedSkill(w http.ResponseWriter, r *http.Req
 	if liveSpawn != nil {
 		remaining = liveSpawn.RemainingDepth()
 		depth = liveSpawn.Depth() + 1
-	} else if s.cfgRef != nil && sess.Agent != "" {
-		if parentAgent, err := appruntime.LoadAgent(sess.Agent, s.cfgRef); err == nil && parentAgent != nil && parentAgent.Spawn.MaxDepth > 0 {
+	} else if s.currentConfig() != nil && sess.Agent != "" {
+		if parentAgent, err := appruntime.LoadAgent(sess.Agent, s.currentConfig()); err == nil && parentAgent != nil && parentAgent.Spawn.MaxDepth > 0 {
 			remaining = parentAgent.Spawn.MaxDepth
 		}
 	}
@@ -482,7 +482,7 @@ func (s *serveServer) serveSkillChildRunner(ctx context.Context, sessionID strin
 	if s.skillChildRunnerFactory != nil {
 		return s.skillChildRunnerFactory(sessionID, runtime)
 	}
-	if s.cfgRef == nil {
+	if s.currentConfig() == nil {
 		return nil, fmt.Errorf("server configuration is unavailable")
 	}
 	var approval *tools.ApprovalManager
@@ -493,10 +493,11 @@ func (s *serveServer) serveSkillChildRunner(ctx context.Context, sessionID strin
 			approval = runtime.toolMgr.ApprovalMgr
 		}
 	}
-	runner, err := NewSpawnAgentRunnerWithStore(s.cfgRef, yolo, approval, s.store, sessionID)
+	runner, err := NewSpawnAgentRunnerWithStore(s.currentConfig(), yolo, approval, s.store, sessionID)
 	if err != nil {
 		return nil, err
 	}
+	runner.liveCfg.Set(&s.liveCfg)
 	runner.SetRuntimeInputs(s.sessionStore, s.memoryPaths)
 	state := ParentModelState{}
 	if runtime != nil {
