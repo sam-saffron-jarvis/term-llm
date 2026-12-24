@@ -17,6 +17,8 @@ import (
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -30,6 +32,52 @@ func postServeAgentPreferences(t *testing.T, srv *serveServer, body string, want
 		t.Fatalf("status=%d body=%s, want %d", rr.Code, rr.Body.String(), wantStatus)
 	}
 	return rr.Body.Bytes()
+}
+
+func TestServeAgentPreferencesSearchOnWarmSession(t *testing.T) {
+	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	srv := newTestServeServer()
+	srv.cfg = serveServerConfig{ui: true, basePath: "/chat"}
+	srv.cfgRef = &config.Config{
+		DefaultProvider: "debug",
+		Providers:       map[string]config.ProviderConfig{"debug": {Model: "default-model"}},
+		Agents:          config.AgentsConfig{UseBuiltin: true},
+	}
+	srv.store = testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	t.Cleanup(srv.closeEventBroker)
+	t.Cleanup(srv.sessionMgr.Close)
+	srv.agentRuntimeFactory = newServeAgentRuntimeFactory(serveAgentRuntimeOptions{
+		flags: serveRuntimeFixtureOptions(), cfg: srv.cfgRef, store: srv.store,
+		approval: runapproval.ResolvedMode{Mode: tools.ModePrompt}, approvalErrWriter: io.Discard,
+	}, func() *serveServer { return srv })
+
+	req := serveRuntimeRequest{SessionID: session.NewID(), Agent: "developer", RefreshInputs: true}
+	binding := serveWorkspaceBinding{RuntimeDir: t.TempDir()}
+	checkSearch := func(want bool) {
+		t.Helper()
+		rt, err := srv.prepareUIRuntime(t.Context(), req, binding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := srv.buildResponsesLLMRequest(responsesCreateRequest{}, rt, req.SessionID, true)
+		if turn.Search != want {
+			t.Fatalf("search on next turn = %v, want %v", turn.Search, want)
+		}
+	}
+	var snapshot config.AgentPreferencesSnapshot
+	post := func(body string) {
+		t.Helper()
+		if err := json.Unmarshal(postServeAgentPreferences(t, srv, body, http.StatusOK), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkSearch(true) // Warm the session with the built-in default.
+	post(`{"op":"read","name":"developer"}`)
+	post(`{"op":"update","name":"developer","patch":{"search":false},"if_match":"` + snapshot.Revision + `"}`)
+	checkSearch(false)
+	post(`{"op":"update","name":"developer","patch":{"search":null},"if_match":"` + snapshot.Revision + `"}`)
+	checkSearch(true)
 }
 
 func TestServeAgentPreferencesAppliesLiveWithoutWeakeningInMemoryPolicy(t *testing.T) {
