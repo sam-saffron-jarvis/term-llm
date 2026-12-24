@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -57,7 +58,9 @@ func TestFableCustomMatchPreservesOtherRecentFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	prior := "# Projects\n\nUnrelated retained fact.\n\n# Credentials\n\nprivate-local-123456\n\n# Preferences\n\nAnother retained fact."
-	prompt := p.promotePrompt(nil, prior)
+	var input recentInput
+	(&recentEditor{Protection: p}).open(recentFile{Content: prior, Exists: true}, recentState{}, &input, time.Now())
+	prompt := input.Evidence
 	if !strings.Contains(prompt, "Unrelated retained fact") || !strings.Contains(prompt, "Another retained fact") || strings.Contains(prompt, "private-local-123456") {
 		t.Fatal("one custom match erased unrelated prior summary")
 	}

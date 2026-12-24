@@ -147,7 +147,7 @@ On first boot, `bootstrap-jobs` waits for the jobs API, creates the defaults, an
 | Job | Schedule | What it does |
 |---|---|---|
 | `mine-sessions` | Every 30 min | Mines session transcripts into memory fragments. |
-| `update-recent` | Every 10 min | Promotes recent fragments into `memory/recent.md`. |
+| `update-recent` | Every 10 min | Updates `memory/recent.md` from sessions. |
 | `system-upgrade` | Daily at 05:00 UTC | Upgrades distro packages (`pacman` on Arch, `dnf` on Fedora). |
 
 Inspect and operate them inside the workspace:

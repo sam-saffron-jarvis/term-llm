@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/term-llm/term-llm/internal/llm"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 )
 
@@ -25,8 +24,8 @@ type ConsolidateOptions struct {
 // Consolidate promotes changed fragments into recent.md and previews decay.
 func Consolidate(opts ConsolidateOptions) error {
 	env := opts.Env
-	if opts.RecentMaxBytes <= 0 {
-		return fmt.Errorf("--recent-max-bytes must be > 0")
+	if _, err := recentBudget("--recent-max-bytes", opts.RecentMaxBytes, 1); err != nil {
+		return err
 	}
 	if opts.HalfLife <= 0 {
 		return fmt.Errorf("--half-life must be > 0")
@@ -56,12 +55,6 @@ func Consolidate(opts ConsolidateOptions) error {
 		cfg.ApplyOverrides("", strings.TrimSpace(opts.Model))
 	}
 
-	provider, err := llm.NewProvider(cfg)
-	if err != nil {
-		return err
-	}
-	engine := env.NewEngine(provider, cfg)
-
 	store, err := env.OpenStore()
 	if err != nil {
 		return err
@@ -78,7 +71,7 @@ func Consolidate(opts ConsolidateOptions) error {
 		fmt.Println("consolidate: dry-run (no writes). Proposed recent.md follows; rerun with --apply to write it.")
 	}
 
-	promoted, err := runMemoryPromoteFlow(ctx, env, cfg, engine, store, memoryPromoteOptions{
+	promoted, err := runMemoryPromoteFlow(ctx, env, cfg, nil, store, memoryPromoteOptions{
 		Agent:          agentName,
 		Since:          opts.Since,
 		RecentMaxBytes: opts.RecentMaxBytes,

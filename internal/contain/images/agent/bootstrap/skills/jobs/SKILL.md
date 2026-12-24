@@ -22,7 +22,7 @@ Default jobs:
 | Job | Schedule | Purpose |
 |---|---|---|
 | `mine-sessions` | every 30 min | Mine session transcripts into memory fragments. |
-| `update-recent` | every 10 min | Promote fragments into `recent.md`. |
+| `update-recent` | every 10 min | Update `recent.md` from new session activity. |
 | `system-upgrade` | Daily 05:00 UTC | Run the distro package upgrade (`pacman -Syu` on Arch, `dnf upgrade` on Fedora). |
 
 ## Inspecting jobs

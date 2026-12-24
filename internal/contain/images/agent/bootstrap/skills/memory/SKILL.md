@@ -6,7 +6,7 @@ description: "Read and update persistent memory. Use when: user says 'remember',
 # Memory System
 
 Memory is stored as **fragments** in a SQLite database, indexed with BM25 + vector embeddings.
-Mining runs frequently and `recent.md` is refreshed from fragments. Garbage collection is manual only; decay is a review signal, not a deletion policy.
+Mining runs frequently and `recent.md` is kept current from sessions and fragments. Garbage collection is manual only; decay is a review signal, not a deletion policy.
 
 ## Lookup — always search first
 
@@ -103,7 +103,7 @@ Apply only when the preview is good:
 term-llm memory consolidate --agent "$AGENT_NAME" --apply
 ```
 
-`memory consolidate` is **current-state consolidation**: it rewrites `recent.md` from changed fragments and prints a non-destructive decay preview. It does not perform full palace cleanup, delete fragments, move fragments, or rewrite stored decay scores.
+`memory consolidate` previews dated edits from changed fragments and decay. `--apply` updates `recent.md`, never fragments or decay scores.
 
 For full palace cleanup, work room-by-room: back up source rows, create/update a canonical fragment, then explicitly delete superseded source fragments only after verifying search still finds the canonical memory.
 
@@ -128,7 +128,7 @@ Recommended cadence:
 ## Memory rules
 
 - **Search before answering** anything about user preferences, history, or projects
-- `recent.md` is loaded at session start and maintained from fragments — do not hand-edit it casually
+- `recent.md` is loaded at session start and maintained automatically. Hand edits are kept: use one `- fact` bullet under an existing section
 - Prefer updating source fragments, then consolidating
 - The session miner handles most things automatically after conversations end
 - Proactively create fragments when content is structured or unlikely to survive miner summarisation
@@ -138,4 +138,4 @@ Recommended cadence:
 | Job | Schedule | Purpose |
 |-----|----------|---------|
 | `mine-sessions` | every 30 min | Extract fragments from transcripts |
-| `update-recent` | every 10 min | Promote fragments into recent.md |
+| `update-recent` | every 10 min | Update recent.md from new session activity |

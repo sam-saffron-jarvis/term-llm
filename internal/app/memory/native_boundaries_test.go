@@ -96,7 +96,7 @@ func TestNativeInsightFieldsRejectBeforeAnyWriteOrCheckpoint(t *testing.T) {
 
 func TestNativeFreshenRejectsBeforeRecentAndOffsets(t *testing.T) {
 	ctx := context.Background()
-	provider := mockprovider.NewMockProvider("native").AddTextResponse("# Bad\n\napi_key: " + nativeSyntheticSecret)
+	provider := mockprovider.NewMockProvider("native").AddToolCall("edits", editRecentToolName, map[string]any{"edits": []any{addRecent("Active work", "api_key: "+nativeSyntheticSecret, 1)}})
 	opts, writer := nativeMineFixture(t, provider)
 	sess := &session.Session{ID: "freshen-fixture", Agent: "assistant", Status: session.StatusComplete, CreatedAt: time.Now().Add(-time.Hour)}
 	if err := writer.Create(ctx, sess); err != nil {
@@ -110,8 +110,8 @@ func TestNativeFreshenRejectsBeforeRecentAndOffsets(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := UpdateRecent(UpdateRecentOptions{Env: opts.Env, File: file, TargetTokens: 50, MaxInputChars: 5000, FragmentChars: 1000})
-	if !errors.Is(err, errMemorySafety) {
-		t.Fatalf("unsafe freshen output accepted: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "secret:") || strings.Contains(err.Error(), nativeSyntheticSecret) {
+		t.Fatalf("unsafe freshen output accepted or leaked: %v", err)
 	}
 	data, _ := os.ReadFile(file)
 	store, err := opts.OpenStore()
@@ -154,8 +154,16 @@ func TestNativeAnchoredRulesApplyBeforeCompositionAndClipping(t *testing.T) {
 	if p.fragment("fragments/notes/test.md", source) == nil || p.check(source) == nil {
 		t.Fatal("field composition bypassed anchored detector")
 	}
-	prompt := p.promotePrompt([]memorydb.Fragment{{Path: "fragments/notes/test.md", Content: source}}, source)
-	if strings.Contains(prompt, "BEGIN_PRIVATE") {
+	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var evidence recentEvidence
+	if err := evidence.addFragments(context.Background(), store, nil, []memorydb.Fragment{{Path: "fragments/notes/test.md", Content: source}}, 1<<20, p); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(evidence.String(), "BEGIN_PRIVATE") || !strings.Contains(evidence.String(), "[redacted]") {
 		t.Fatal("promotion composed raw fields before sanitation")
 	}
 	msg := session.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{Name: "read_file", ToolInfo: source}}}}
@@ -252,13 +260,12 @@ func TestNativeInsightValidatesExactNormalizedFields(t *testing.T) {
 func TestNativeRecentOwnersCheckRawModelTextBeforeTrimming(t *testing.T) {
 	for _, freshen := range []bool{false, true} {
 		t.Run(map[bool]string{false: "promote", true: "update-recent"}[freshen], func(t *testing.T) {
-			response := " # Good\n\nprivate-local-123456 "
-			provider := mockprovider.NewMockProvider("native").AddTextResponse(response)
+			provider := mockprovider.NewMockProvider("native").AddToolCall("edits", editRecentToolName, map[string]any{"edits": []any{addRecent("Active work", " Good private-local-123456 ", 1)}})
 			opts, writer := nativeMineFixture(t, provider)
 			load := opts.LoadConfig
 			opts.LoadConfig = func() (*config.Config, error) {
 				cfg, err := load()
-				cfg.Memory.Secrets.Patterns = []string{`^ # Good\n\nprivate-local-[0-9]+ $`}
+				cfg.Memory.Secrets.Patterns = []string{`^ Good private-local-[0-9]+ $`}
 				return cfg, err
 			}
 			ctx := context.Background()
@@ -298,7 +305,7 @@ func TestNativeRecentOwnersCheckRawModelTextBeforeTrimming(t *testing.T) {
 				}
 				_, err = runMemoryPromoteFlow(ctx, testEnv("", ""), cfg, engine.NewEngine(provider, nil), store, memoryPromoteOptions{Agent: agent, RecentMaxBytes: 200})
 			}
-			if !errors.Is(err, errMemorySafety) {
+			if err == nil || !strings.Contains(err.Error(), "secret:pattern #1") {
 				t.Fatal("raw model text lost detector context before recent validation")
 			}
 			data, _ := os.ReadFile(recent)
@@ -368,52 +375,6 @@ func TestFableImageFailuresRetainBoundaryButDoNotDropLaterRows(t *testing.T) {
 		t.Fatal("row arriving on checkpoint boundary was lost")
 	}
 
-}
-
-func TestFablePromoteCompactsOnceThenPreservesOldFile(t *testing.T) {
-	for _, fits := range []bool{false, true} {
-		t.Run(map[bool]string{false: "still-over", true: "fits"}[fits], func(t *testing.T) {
-			ctx := context.Background()
-			dir := t.TempDir()
-			agent := filepath.Join(dir, "agent")
-			if err := os.MkdirAll(filepath.Join(agent, "memory"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			recent := filepath.Join(agent, "memory", "recent.md")
-			if err := os.WriteFile(recent, []byte("known good"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(dir, "memory.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
-			if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: "fragments/fact.md", Content: "Safe fact"}); err != nil {
-				t.Fatal(err)
-			}
-			compact := strings.Repeat("long ", 100)
-			if fits {
-				compact = "Safe compact summary."
-			}
-			provider := mockprovider.NewMockProvider("compaction").AddTextResponse(strings.Repeat("long ", 100)).AddTextResponse(compact)
-			_, err = runMemoryPromoteFlow(ctx, testEnv("", ""), &config.Config{}, engine.NewEngine(provider, nil), store, memoryPromoteOptions{Agent: agent, RecentMaxBytes: 100})
-			if len(provider.RecordedRequests()) != 2 {
-				t.Fatal("expected exactly one compaction retry")
-			}
-			data, _ := os.ReadFile(recent)
-			meta, _ := store.GetMeta(ctx, memoryPromoteMetaKey(agent))
-			if fits {
-				if err != nil || string(data) != compact || meta == "" {
-					t.Fatal("valid compaction not persisted")
-				}
-			} else if !errors.Is(err, errRecentSize) || string(data) != "known good" || meta != "" {
-				t.Fatal("oversize result mutated old summary or watermark")
-			}
-		})
-	}
 }
 
 func TestFableImageFailureDoesNotPreventEmbeddingPhase(t *testing.T) {

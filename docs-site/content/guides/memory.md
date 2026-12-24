@@ -15,8 +15,6 @@ term-llm has a long-term memory system separate from normal chat sessions.
 - **Sessions** store conversation history so you can resume, inspect, export, or search a chat.
 - **Memory** stores durable fragments and behavioral insights mined from your sessions.
 
-The distinction matters. Most session content is ephemeral. Memory is meant for facts, decisions, preferences, and patterns worth carrying forward.
-
 ## The main commands
 
 ```bash
@@ -66,32 +64,28 @@ sessions untouched if their older evidence must remain available. Widening canno
 recover a prefix already passed by a checkpoint; do not reset checkpoints.
 
 The exclusive upper bound is a **sequence barrier**: its message and every later
-sequence stay unread. Timestamps need not be ordered; later sequences may contain
-older in-window evidence, so an upper-bound stop is not proof that all in-window
-messages behind it were examined. A later invocation without that upper bound can
-resume safely. Missing/zero timestamps fail closed for that session without advancing its batch;
+sequence stay unread. Later sequences may contain older in-window
+evidence, so stopping there does not prove every in-window message was examined.
+A later run without that bound resumes safely. Missing/zero timestamps fail closed for that session without advancing its batch;
 unrelated sessions and later phases continue, with a nonzero final status.
 Existing checkpoints are never rewound. Active-session quiet-period and child
 exclusions still apply.
 
-Message-bounded mode never clips messages to fit the initial prompt budget. It
-ends a batch before a message that would overflow; a single oversized message
-is reported blocked without advancing its checkpoint or stalling other sessions,
-so increase the budget
-rather than silently losing its tail. Empty/role-only/out-of-window batches need
-no model call. Source links identify only actual supplied sequence spans, not the
+Message-bounded mode never clips messages. It ends a batch before one that would
+overflow; a single oversized message is reported blocked, without advancing its
+checkpoint or stalling other sessions, until you increase the budget.
+Empty/role-only/out-of-window batches need no model call. Source links identify only actual supplied sequence spans, not the
 whole traversed checkpoint interval. `--stats` also reports usage on failed
 extractions when the provider supplied it; missing usage is unknown, not zero.
 
 Message bounds apply to session fragment extraction. Image mining is skipped
 without changing its watermark, and combining bounds with `--insights` is rejected.
-A recurring job with message bounds therefore does **not** ingest generated images;
-its completed runs establish conversational coverage only, not image coverage.
+Recurring jobs with message bounds therefore do **not** ingest generated images.
 Embedding and promotion remain separate phases; use `--embed=false --promote never`
-for an extraction-only catchup. Lookup results can still consult existing memory;
-message bounds do not claim to date-filter the memory database itself.
+for an extraction-only catchup. Lookups still consult all
+existing memory, regardless of date.
 
-Mining keeps stable preferences, hard-to-rediscover technical details, decisions and project facts, not filler or transient debugging.
+Mining keeps stable preferences, technical details, decisions and project facts, not transient debugging.
 
 ## Search memory
 
@@ -119,7 +113,7 @@ term-llm memory search "embedding provider" --embed-provider gemini
 
 ### Freshness and decay
 
-Freshness is now an explicit retrieval choice, not a default. `--freshness`/`--recency` apply a non-persistent timestamp multiplier at query time. `--decay` applies the stored decay score for compatibility with older databases. Neither option rewrites memory.
+`--freshness`/`--recency` apply a non-persistent timestamp multiplier at query time. `--decay` applies the stored decay score for compatibility with older databases. Neither option rewrites memory.
 
 Garbage collection is manual and destructive. If you use it, preview first:
 
@@ -152,7 +146,7 @@ Show where a fragment came from:
 term-llm memory fragments sources 42 --json
 ```
 
-Manage fragments manually when you need precise control:
+Manage fragments manually:
 
 ```bash
 term-llm memory fragments add fragments/preferences/search.md --agent assistant --content "Prefer Exa with Brave fallback."
@@ -166,7 +160,7 @@ term-llm memory fragments delete fragments/preferences/search.md --agent assista
 term-llm memory promote --agent assistant
 ```
 
-Promotion condenses recently changed fragments into an agent-level `recent.md` summary. It is a compression step, not a raw dump.
+Promotion applies recently changed fragments to the agent's `recent.md`; `memory update-recent` does the same from new session messages.
 
 Useful flags:
 
@@ -176,12 +170,37 @@ term-llm memory promote --agent assistant --recent-max-bytes 20000
 term-llm memory promote --agent assistant --dry-run
 ```
 
+### How `recent.md` is maintained
+
+```md
+## Current state (2026-12-24 01:45Z)
+
+### Active work
+
+- Ship the importer [2026-12-20]
+```
+
+The model proposes edits to individual items; other lines stay untouched. Dates come from the cited evidence, not the run; for mined facts they are estimates. Items expire after their room's UTC dates, even without new activity:
+
+| Room | Dates shown | Space |
+|---|---|---|
+| Rules and preferences | no limit | 20% |
+| Active work | 7 | 35% |
+| Waiting on others | 21 | 15% |
+| Infrastructure and quirks | 30 | 30% |
+
+- Applying edits enforces a hard cap, 10,000 bytes by default. The oldest items leave the most over-share room; rules go last. Items over 400 bytes are rejected, never clipped.
+- Hand edits win. Undated bullets get today's date; deleted ones stay deleted unless newer evidence restates them. This matches exact text, not paraphrases, and remembers 256 retired items.
+- Mined facts without a readable source can only add items.
+- Unknown layouts are converted once, keeping a private `.bak`.
+- A missing file is rebuilt from recent fragments.
+
 ### Native content protection
 
 Automated memory processing uses native secret heuristics with protective defaults
 and complete **trusted owner control** in `config.yaml`. There is no executable,
-shell hook, plugin, environment override, or model-selected policy. Missing policy
-and empty lists mean all built-ins enabled, no extra rules, and no paths excluded.
+shell hook, plugin, environment override, or model-selected policy. By
+default every built-in is enabled and no paths are excluded.
 
 ```yaml
 memory:
@@ -194,26 +213,23 @@ memory:
 - Disable a noisy heuristic with `disable: [named-credential]` or `[cli-user]`.
 - Extend defaults with `patterns: ['synthetic_private_[A-Z0-9]+']`.
 - Replace defaults with `disable: [all]` plus your patterns.
-- Opt out entirely with `disable: [all]` and no patterns. This is intentional owner
-  control, not a safety bug; detected-secret checks and redaction are then off.
+- Opt out entirely with `disable: [all]` and no patterns. Detected-secret checks and
+  redaction are then off.
 - Exclude selected fragment paths using glob data, including `**` directories.
   No taxonomy room or deployment-specific file name is excluded by default;
   credential-location and handling-rule memories remain legitimate searchable facts.
 
 [Detector names and source-backed patterns](/reference/configuration/#memory-secret-detectors)
-are documented so a noisy rule can be disabled and replaced without patching Go.
+are documented so noisy rules can be replaced.
 Names are stable; unknown detector names/options and invalid patterns/globs fail
 before provider work. Custom expressions use Go/RE2 and must not match the empty
 string. Pattern errors identify the index, never the literal. Pattern config is
 sensitive in config display. There are no arbitrary rule-count or rule-length caps.
-The former `memory.secret_patterns` spelling was unreleased and is replaced—not
-aliased—by `memory.secrets.patterns`.
 
 #### Redaction, retries and checkpoints
 
 Every enabled detector examines the **original complete text**; overlapping spans
-are unioned and replaced once. A match in one section of existing `recent.md` does
-not erase other sections. Complete source text is sanitized before clipping or
+are unioned and replaced once. Complete source text is sanitized before clipping or
 provider calls, including tool metadata, taxonomy, lookup sources, insights and
 embedding input. Search results hydrate complete source text before excerpting:
 redacting an already-clipped FTS snippet can miss a credential split at the edge.
@@ -242,12 +258,10 @@ failure. Its boundary group is replayed inclusively/idempotently, so a late row
 sharing SQLite's timestamp is not lost. Later accepted rows may be replayed while
 an earlier failed row is retried. Excluded and failed rows are reported explicitly.
 
-Promotion and `update-recent` keep atomic replacement and checkpoints intact on
-failure. They require nonempty valid UTF-8 within budget and no detected secret;
-headings, code fences and editorial/refusal wording are not hard security rules.
-One compaction request is allowed for oversized output; a still-oversized result
-returns a size error without truncation or replacement. Native validation does
-not guarantee useful content, factual truth, freshness or faithful LLM retention.
+A failed or malformed response changes neither `recent.md` nor checkpoints. Invalid
+edits are skipped individually and counted. After a crash, the next run
+records checkpoints for an already replaced file without repeating its evidence;
+otherwise it retries. Validation cannot guarantee truth.
 
 #### Diagnostics and limits
 
@@ -274,15 +288,15 @@ term-llm memory consolidate --agent assistant
 term-llm memory consolidate --agent assistant --apply
 ```
 
-`consolidate` previews a `recent.md` rewrite and decay without changes. `--apply` writes only `recent.md`, not fragments or decay scores.
+`consolidate` previews `recent.md` edits and decay without changes. `--apply` writes only `recent.md`, not fragments or decay scores.
 
 ### Cadence
 
-One option: mine every 30 minutes, consolidate daily, and review deep palace cleanup manually or through a weekly dry-run report. For deep cleanup, cluster old fragments, back up sources, write a canonical replacement and explicitly delete superseded fragments after review.
+One option: mine every 30 minutes, consolidate daily, and review deep palace cleanup manually. For deep cleanup, cluster old fragments, back up sources, write a replacement and delete superseded fragments after review.
 
 ## Memory palace template
 
-Fresh agent containers seed `memory/palace.md` alongside `memory/recent.md`. The palace is a tiny, durable map of high-value context that should be visible every session. Keep detailed facts in fragments. Keep `recent.md` for current-state working memory. Keep the palace short enough that every line earns prompt budget.
+Fresh agent containers seed `memory/palace.md` alongside `memory/recent.md`. The palace is a tiny, durable map of context needed every session. Keep detailed facts in fragments and current state in `recent.md`.
 
 Recommended room taxonomy:
 
@@ -313,7 +327,7 @@ Write source rows there before deleting a group of superseded fragments.
 
 ## Behavioral insights
 
-Fragments store facts; insights guide future behavior. For example, “CI deploys the Hugo docs site” is a fact; “Preview docs locally and check mobile layout before opening a PR” is reusable guidance.
+Fragments store facts; insights guide future behavior: “CI deploys the docs site” is a fact; “Preview docs locally before opening a PR” is guidance.
 
 ```bash
 term-llm memory insights list --agent assistant

@@ -25,7 +25,7 @@ var memoryConsolidateCmd = &cobra.Command{
 recent.md summary.
 
 Consolidate is conservative: it defaults to dry-run mode, prints the proposed
-recent.md rewrite, and shows a non-destructive decay preview. It never deletes
+recent.md, and shows a non-destructive decay preview. It never deletes
 fragments and never rewrites stored decay scores. Pass --apply to write the
 updated recent.md file.`,
 	RunE: runMemoryConsolidate,
