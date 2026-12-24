@@ -407,7 +407,7 @@ var specs = []Spec{
 		// to prove Bedrock is set up, so it needs a providers.bedrock block.
 		Name: "bedrock", ModelListing: ModelListingCurated, Type: TypeBedrock, HeaderPolicy: HeaderPolicyHTTP,
 		Defaults:    []DefaultField{{"fast_model", "claude-haiku-4-5"}},
-		Description: "AWS Bedrock (Anthropic Claude models via AWS credentials)",
+		Description: "AWS Bedrock (Claude and OpenAI models via AWS credentials)",
 		Credential:  CredentialAWS,
 	},
 }

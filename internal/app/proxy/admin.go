@@ -589,6 +589,10 @@ func (s *Service) requests(w http.ResponseWriter, r *http.Request, export bool) 
 	}
 	query := r.URL.Query()
 	query.Del("_active")
+	query.Del("_route")
+	if provider := query.Get("provider"); provider != "" {
+		query["_route"] = s.providerRouteNames(provider)
+	}
 	if query.Get("outcome") == "active" || query.Get("outcome") == "unknown" {
 		s.active.Range(func(key, _ any) bool { query.Add("_active", key.(string)); return true })
 	}
@@ -606,6 +610,23 @@ func (s *Service) requests(w http.ResponseWriter, r *http.Request, export bool) 
 		w.Header().Set("Content-Disposition", `attachment; filename="proxy-requests.json"`)
 	}
 	jsonReply(w, 200, map[string]any{"requests": costs.RequestViews(records), "next": next})
+}
+
+// providerRouteNames lists the routes a provider has now, because request
+// history records only the route. An MCP server has no route entry of its own
+// and is recorded under its ID.
+func (s *Service) providerRouteNames(id string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	routes := providerRoutes(s.snap.config)[id]
+	if len(routes) == 0 {
+		return []string{id}
+	}
+	names := make([]string, len(routes))
+	for i, r := range routes {
+		names[i] = r.Name
+	}
+	return names
 }
 
 func (s *Service) requestOutcomes(records []Record) {

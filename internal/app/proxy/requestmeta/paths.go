@@ -60,7 +60,7 @@ func protocolFor(method, path, endpoint string) string {
 		return ""
 	}
 	switch endpoint {
-	case "/responses", "/v1/responses":
+	case "/responses", "/v1/responses", "/openai/v1/responses":
 		return "responses"
 	case "/chat/completions", "/v1/chat/completions":
 		return "chat_completions"

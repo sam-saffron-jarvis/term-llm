@@ -73,6 +73,12 @@ func (t *accountTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	c := a.credentials
 	if a.Kind == "aws-sigv4" {
+		// A project decides where AWS reports the cost, so only the provider's
+		// own setting names one, never the caller. Claude calls don't read this
+		// header, and AWS refuses a project beside an application profile.
+		if project := t.route.headers.Get("OpenAI-Project"); project != "" && strings.HasSuffix(req.URL.EscapedPath(), awsResponsesPath) {
+			req.Header.Set("OpenAI-Project", project)
+		}
 		if err = t.signAWS(req, a); err != nil {
 			return nil, err
 		}
@@ -183,7 +189,7 @@ func accountRequestAllowed(a accountRecord, req *http.Request, r activeRoute) bo
 	case "copilot":
 		rules = []string{"POST /responses", "POST /chat/completions", "GET /models"}
 	case "aws-sigv4":
-		return req.Method == "POST" && validAWSModelPath(p)
+		return req.Method == "POST" && validAWSPath(p)
 	}
 	for _, rule := range rules {
 		method, prefix, _ := strings.Cut(rule, " ")
@@ -192,6 +198,15 @@ func accountRequestAllowed(a accountRecord, req *http.Request, r activeRoute) bo
 		}
 	}
 	return false
+}
+
+// Bedrock's OpenAI-compatible Responses endpoint, which names its model in the
+// body. Only creating a response is allowed: stored responses are shared by the
+// whole AWS account, so reading or deleting them would cross callers.
+const awsResponsesPath = "/openai/v1/responses"
+
+func validAWSPath(p string) bool {
+	return p == awsResponsesPath || validAWSModelPath(p)
 }
 
 // AWS resource ARNs intentionally contain escaped ':' and '/' within the one
@@ -226,7 +241,7 @@ func accountPolicyAllows(a accountRecord, r Route, method, p string) bool {
 	if a.Kind != "aws-sigv4" {
 		return policyAllows(r, method, p)
 	}
-	if method != "POST" || !validAWSModelPath(p) {
+	if method != "POST" || !validAWSPath(p) {
 		return false
 	}
 	if len(r.Allow) == 0 {
@@ -242,7 +257,7 @@ func accountPolicyAllows(a accountRecord, r Route, method, p string) bool {
 func (s *Service) routePolicyAllows(r activeRoute, method, p string) bool {
 	if r.Account != "" {
 		// The account transport handles unavailable accounts. A known Bedrock
-		// account must pass its model-path check even if a route entry matches.
+		// account must pass its own path check even if a route entry matches.
 		if a, err := s.store.account(r.Account); err == nil && a.Kind == "aws-sigv4" {
 			return accountPolicyAllows(a, r.Route, method, p)
 		}

@@ -1075,7 +1075,7 @@ export function mcpProviderDetail(group: ProviderGroup, deps: MCPDetailDeps): HT
         parts.push(currentHeading, list);
         const instructionsBtn = button('Client setup instructions', () => switchTab('config'));
         const requestsBtn = button('View requests', () =>
-          context.navigate('Requests', `route:${currentServer.id}`),
+          context.navigate('Requests', `provider:${currentServer.id}`),
         );
         parts.push(actions(instructionsBtn, requestsBtn));
       } else {

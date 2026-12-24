@@ -27,7 +27,8 @@ func newCatalogMoney(catalog *modelsdev.Client, route providerplan.Route) catalo
 	}
 	return func(in pricing.MoneyInput, observed *usagetap.ObservedUsage) (pricing.Money, bool) {
 		provider := catalogProvider(route, catalog)
-		if provider == "" || in.Model == "" || (provider == "amazon-bedrock" && (observed == nil || observed.Protocol != usagetap.Bedrock)) {
+		bedrock := provider == "amazon-bedrock"
+		if provider == "" || in.Model == "" || (bedrock && (observed == nil || (observed.Protocol != usagetap.Bedrock && observed.Protocol != usagetap.Responses))) {
 			return pricing.Money{}, false
 		}
 		model, fetched, found, comparison := lookupCatalogModel(catalog, route, provider, in.Model)
@@ -39,7 +40,9 @@ func newCatalogMoney(catalog *modelsdev.Client, route providerplan.Route) catalo
 			p, _ := usage.LookupOfflinePricing(provider, in.Model)
 			writeTTL = p.CacheWriteTTL
 		}
-		if !catalogUsageMatchesWithWrites(in, observed, writeTTL != "") || (comparison != "" && !isSingleGrokBuildResponse(observed)) {
+		// Bedrock's OpenAI models have one cache lifetime, so the catalog's write
+		// rate is exact there and needs no TTL.
+		if !catalogUsageMatchesWithWrites(in, observed, bedrock || writeTTL != "") || (comparison != "" && !isSingleGrokBuildResponse(observed)) {
 			return pricing.Money{Billing: in.Billing, Kind: "unpriced", Reason: "Usage cannot be matched to catalog token rates."}, true
 		}
 		// xAI documents the public 4.7 long-context tier as starting at 200K,

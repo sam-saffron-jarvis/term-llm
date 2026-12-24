@@ -452,17 +452,32 @@ export function requestsView(
     ['', 'All clients'],
     ...state.callers.map((c) => [c.id, c.name] as [string, string]),
   ]);
-  const routeNames = [
-    ...new Set([...state.routes.map((r) => r.name), ...(state.mcp ?? []).map((m) => m.id)]),
-  ];
-  const initialRoute =
-    focusKey?.startsWith('route:') && routeNames.includes(focusKey.slice('route:'.length))
-      ? focusKey.slice('route:'.length)
-      : '';
-  const route = select(
-    [['', 'All routes'], ...routeNames.map((name) => [name, name] as [string, string])],
-    initialRoute,
+  const providerRoutes = new Map<string, string[]>([
+    ...state.providers.map(({ id, routes }) => [id, routes] as [string, string[]]),
+    ...(state.mcp ?? []).map(({ id }) => [id, []] as [string, string[]]),
+  ]);
+  const linked = focusKey?.startsWith('provider:') ? focusKey.slice('provider:'.length) : '';
+  const initialProvider = providerRoutes.has(linked) ? linked : '';
+  const provider = select(
+    [
+      ['', 'All providers'],
+      ...[...providerRoutes.keys()].map((id) => [id, id] as [string, string]),
+    ],
+    initialProvider,
   );
+  const route = el('select');
+  const routeField = field('Route', route);
+  // Most providers have a single route, which would only repeat the provider.
+  function updateRoutes() {
+    const routes = providerRoutes.get(provider.value) ?? [];
+    route.replaceChildren(
+      new Option('All routes', ''),
+      ...routes.map((name) => new Option(name, name)),
+    );
+    routeField.hidden = routes.length < 2;
+  }
+  provider.addEventListener('change', updateRoutes);
+  updateRoutes();
   const method = input();
   method.placeholder = 'Any method';
   const path = input();
@@ -474,7 +489,8 @@ export function requestsView(
   const filters = el(
     'form',
     field('Client', caller),
-    field('Route', route),
+    field('Provider', provider),
+    routeField,
     field('Method', method),
     field(
       'Path',
@@ -497,7 +513,7 @@ export function requestsView(
     void load(currentPage, 'refresh');
   });
   refresh.className = 'request-refresh';
-  const filterPanel = disclosure(initialRoute ? 'Filters (1)' : 'Filters', filters);
+  const filterPanel = disclosure(initialProvider ? 'Filters (1)' : 'Filters', filters);
   filterPanel.className = 'request-filters';
   const summary = filterPanel.querySelector('summary')!;
   summary.className = 'request-filter';
@@ -521,7 +537,7 @@ export function requestsView(
     pager.setAttribute('aria-label', name);
   }
   const pageSize = 25;
-  let applied: RequestFilters = initialRoute ? { route: initialRoute } : {};
+  let applied: RequestFilters = initialProvider ? { provider: initialProvider } : {};
   let currentPage = 1;
   let total = 0;
   let shown = 0;
@@ -567,6 +583,7 @@ export function requestsView(
     if (id.value.trim()) return { id: id.value.trim() };
     const values: RequestFilters = {
       caller: caller.value,
+      provider: provider.value,
       route: route.value,
       method: method.value.trim().toUpperCase(),
       path: path.value,
@@ -946,7 +963,10 @@ export function requestsView(
         const appliedCount = Object.keys(applied).length;
         summary.textContent = appliedCount ? `Filters (${appliedCount})` : 'Filters';
       }
-      if (intent === 'clear') filters.reset();
+      if (intent === 'clear') {
+        filters.reset();
+        updateRoutes();
+      }
     }, filters);
     loading = false;
     if (disposed || !view.isConnected) return;

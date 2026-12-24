@@ -141,7 +141,7 @@ func TestBedrockModelMapAliasThinkingMode(t *testing.T) {
 	t.Setenv("AWS_DEFAULT_PROFILE", "")
 	modelMap := map[string]string{
 		"fast":    "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-		"big":     "us.anthropic.claude-opus-4-7-v1",
+		"big":     "us.anthropic.claude-opus-4-7",
 		"profile": "arn:aws:bedrock:us-west-2:1:application-inference-profile/x",
 	}
 	for model, wantAdaptive := range map[string]bool{"fast-thinking": false, "big-thinking": true, "profile-thinking": false, "claude-sonnet-4-6-thinking": true} {

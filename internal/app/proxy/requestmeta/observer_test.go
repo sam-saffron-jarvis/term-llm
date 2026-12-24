@@ -114,6 +114,8 @@ func TestProtocolSelection(t *testing.T) {
 		{"POST", "/model/anthropic.test/invoke", "/model/anthropic.test/invoke", "bedrock"},
 		{"POST", "/model/other/invoke", "/model/other/invoke", "bedrock"},
 		{"POST", "/model/anthropic.test/converse", "/model/anthropic.test/converse", ""},
+		{"POST", "/openai/v1/responses", "/openai/v1/responses", "responses"},
+		{"POST", "/openai/v1/responses/id/cancel", "/openai/v1/responses/id/cancel", ""},
 	}
 	for _, tt := range tests {
 		if got := protocolFor(tt.method, tt.path, tt.endpoint); got != tt.want {

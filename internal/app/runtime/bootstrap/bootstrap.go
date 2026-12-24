@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/debug"
+	"github.com/term-llm/term-llm/internal/llm/providers/bedrock"
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -45,6 +46,8 @@ func RegisterModelLimits(cfg *config.Config) {
 	for name, pc := range cfg.Providers {
 		providerModels := configuredProviderModels(pc)
 
+		// First, so the user's own settings below win.
+		limits, reasoning = appendBedrockAliases(limits, reasoning, name, pc)
 		limits = appendConfiguredModelLimits(limits, cfg, name, pc, providerModels)
 
 		switch strings.ToLower(strings.TrimSpace(pc.Reasoning)) {
@@ -92,6 +95,28 @@ func RegisterModelLimits(cfg *config.Config) {
 	// Always register (even if empty) so a config reload clears stale metadata.
 	llm.RegisterConfigLimits(limits)
 	llm.RegisterConfigReasoningEfforts(reasoning)
+}
+
+// appendBedrockAliases gives model_map aliases of OpenAI models the limits and
+// efforts of the model behind them, which the alias alone doesn't reveal.
+func appendBedrockAliases(limits []llm.ConfigModelLimit, reasoning []llm.ConfigModelReasoningEfforts, provider string, pc config.ProviderConfig) ([]llm.ConfigModelLimit, []llm.ConfigModelReasoningEfforts) {
+	if config.InferProviderType(provider, pc.Type) != config.ProviderTypeBedrock {
+		return limits, reasoning
+	}
+	for alias, id := range pc.ModelMap {
+		if _, ok := bedrock.OpenAIModelName(id); !ok {
+			continue
+		}
+		efforts := llm.ReasoningEffortsForProviderModel("bedrock", id)
+		reasoning = append(reasoning, llm.ConfigModelReasoningEfforts{Provider: provider, Model: alias, Efforts: efforts})
+		limit := llm.ConfigModelLimit{Provider: provider, Model: alias, InputLimit: llm.InputLimitForModel(id), ModelOverride: true}
+		limits = append(limits, limit)
+		for _, effort := range efforts {
+			limit.Model = alias + "-" + effort
+			limits = append(limits, limit)
+		}
+	}
+	return limits, reasoning
 }
 
 // appendConfiguredModelLimits registers model object limits under their exact

@@ -1141,7 +1141,7 @@ An active `wait_agent` counts whatever its sub-agent does. Skipped: questions, a
 
 ### AWS Bedrock
 
-The `bedrock` provider routes Anthropic Claude models through AWS Bedrock. It shares the Anthropic message/tool implementation and decodes the same suffixes as the direct adapter (`-thinking`, `-1m`, and effort levels such as `-high`) before resolving the remaining name through `model_map` and the built-in table. `-thinking` uses adaptive thinking when the resolved model supports it; inference-profile ARNs, whose underlying model is unknown, use a token budget and no effort setting. Model availability, context features, and hosted tools remain subject to AWS support and your account; this is not a guarantee of feature parity with the direct Anthropic service.
+The `bedrock` provider runs Claude and [OpenAI models](#openai-models-on-bedrock) through AWS Bedrock. For Claude it shares the Anthropic message/tool implementation and decodes the same suffixes as the direct adapter (`-thinking`, `-1m`, and effort levels such as `-high`) before resolving the remaining name through `model_map` and the built-in table. `-thinking` uses adaptive thinking when the resolved model supports it; inference-profile ARNs, whose underlying model is unknown, use a token budget and no effort setting. Model availability, context features, and hosted tools remain subject to AWS support and your account; this is not a guarantee of feature parity with the direct Anthropic service.
 
 **Authentication** checks, in order:
 
@@ -1191,6 +1191,34 @@ Raw Bedrock model IDs (`us.anthropic.claude-sonnet-4-6`, `anthropic.claude-sonne
 | `session_token` | Optional session token for temporary credentials. |
 | `model_map` | Map of friendly names to Bedrock model IDs or ARNs. |
 
+#### OpenAI models on Bedrock
+
+OpenAI models use OpenAI's Responses API, with the same AWS region and credentials. Name one by its [AWS inference profile ID](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-openai.html), directly or through `model_map`. Effort suffixes work with both:
+
+```yaml
+providers:
+  bedrock:
+    region: us-west-2
+    model: luna-high
+    model_map:
+      luna: global.openai.gpt-6-luna
+```
+
+- AWS rejects application inference profiles for these models. An ARN also hides which model it runs, so term-llm sends it a Claude request.
+- `openai.gpt-oss-*` models don't support the Responses API on this endpoint.
+- AWS checks `bedrock:InvokeModel` on both the inference profile and your account's default project. See [AWS's Responses API guide](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html).
+- Requests set `store: false`. AWS would otherwise keep them for 30 days.
+- Web search and page reading use term-llm's own tools. Images and PDFs go to the model as they are. Other documents are sent as text where possible, otherwise as a note with the file name.
+
+To report the cost under a [Bedrock project](https://docs.aws.amazon.com/bedrock/latest/userguide/projects.html), add its ID to the provider's `headers`:
+
+```yaml
+    headers:
+      OpenAI-Project: proj_abc123
+```
+
+AWS's own pages disagree on whether this endpoint accepts a project other than the default, so try one request before relying on it.
+
 ## Native search support
 
 Some providers support native web search. Others rely on external search tooling.
@@ -1205,7 +1233,7 @@ The implemented adapters expose these native search routes:
 | `gemini` | Google Search grounding | Known thinking-level models can send an explicitly selected effort with function tools or Google Search. With no effort selected, tool use does not introduce a thinking level. |
 | `venice` | Venice web search | Independent of the external `search.provider`. |
 | `grok-bin` | Companion CLI search/fetch | Not the same as the `grok` subscription OAuth adapter. |
-| `bedrock` | Advertises the shared Anthropic native-tool path | Do not assume AWS accepts every Anthropic hosted tool/beta. Use external search if the endpoint rejects it. |
+| `bedrock` | Claude models advertise the shared Anthropic native-tool path | Do not assume AWS accepts every Anthropic hosted tool/beta. Use external search if the endpoint rejects it. OpenAI models always use external search. |
 
 `grok` subscription OAuth, `claude-bin`, `cursor-bin`, `agy-bin`, `vibe-bin`, `copilot`, `zen`, `opencode-go`, `openrouter`, and local adapters use term-llm's external search tools rather than claiming those native capabilities. Tool support by the selected model is still required.
 
@@ -1234,7 +1262,7 @@ See [Search](/guides/search/) for the full routing model.
 - **free experimentation:** `openrouter:openrouter/free` (API key required; usage limits apply)
 - **OpenAI ecosystem / Codex editing:** `openai`
 - **Claude models:** `anthropic`
-- **Claude models via AWS billing:** `bedrock`
+- **Claude or OpenAI models via AWS billing:** `bedrock`
 - **broad model access:** `openrouter`
 - **local inference:** native `ollama`, LM Studio, or another configured local endpoint
 - **subscription-backed access:** `chatgpt`, `grok`, `copilot`, or `opencode-go`, according to your account

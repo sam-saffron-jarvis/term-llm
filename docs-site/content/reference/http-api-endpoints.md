@@ -106,7 +106,7 @@ certification. Existing provider tests continue to cover protocol features.
 | ChatGPT subscription | `providers.<name>.base_url`, default ChatGPT `/backend-api/codex` | Changed Responses/model routing; identity refresh is separate. Custom catalogs do not share public catalog cache. |
 | Grok subscription | explicit `type: grok`, `providers.<name>.base_url`, default Grok CLI proxy `/v1` | Changed inference/models routing; identity refresh remains separate. Legacy ambiguous config remains rejected. |
 | GitHub Copilot inference | `providers.<name>.base_url` | Changed inference/models override; default still uses the API endpoint obtained from token exchange (including business accounts). Exchange itself is an identity operation. |
-| AWS Bedrock runtime | `providers.<name>.base_url` | Changed runtime override with original regional/China defaults and SigV4/bearer authorization retained; Bedrock factory request regression. AWS credential discovery is separate. |
+| AWS Bedrock runtime (Claude invoke, OpenAI Responses) | `providers.<name>.base_url` | Changed runtime override with original regional/China defaults and SigV4/bearer authorization retained; Bedrock factory request regression. AWS credential discovery is separate. |
 | Ollama | `providers.<name>.base_url`, default local port 11434 | Existing support; normalize trailing slash before `/api/...`. |
 | OpenAI-compatible and vLLM | `providers.<name>.base_url`; legacy full chat `url` retained | Existing API roots; retain model/reasoning controls and provider features. |
 | Model command / setup listing | same selected provider root | Factory/listing paths use native options instead of constructing public-only wrappers. Setup retains configured endpoints. |

@@ -75,14 +75,26 @@ func (t *bedrockTransport) StreamMessages(ctx context.Context, tr anthropic.Tran
 	return anthropic.SSEResponse(anthropic.WithHeaderErrorDiagnostics(resp, tr.ClientHeaders), "bedrock")
 }
 
-func (t *bedrockTransport) invokeURL(model string, beta bool) string {
+func (t *bedrockTransport) host() string {
 	host := "bedrock-runtime." + t.region + ".amazonaws.com"
 	if strings.HasPrefix(t.region, "cn-") {
 		host += ".cn" // AWS China partition
 	}
+	return host
+}
+
+func (t *bedrockTransport) responsesURL() string {
+	root := t.baseURL
+	if root == "" {
+		root = "https://" + t.host()
+	}
+	return root + "/openai/v1/responses"
+}
+
+func (t *bedrockTransport) invokeURL(model string, beta bool) string {
 	u := url.URL{
 		Scheme:  "https",
-		Host:    host,
+		Host:    t.host(),
 		Path:    "/model/" + model + "/invoke-with-response-stream",
 		RawPath: "/model/" + strings.ReplaceAll(url.QueryEscape(model), "+", "%20") + "/invoke-with-response-stream",
 	}

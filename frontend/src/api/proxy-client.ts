@@ -820,6 +820,7 @@ export type RequestFilters = Partial<
     | 'page'
     | 'page_size'
     | 'caller'
+    | 'provider'
     | 'route'
     | 'method'
     | 'path'

@@ -920,6 +920,20 @@ model_map:
   dev-haiku45: arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/def456
 ```
 
+For an **OpenAI model**, enter AWS's inference profile ID as the model ID, for
+example `global.openai.gpt-6-luna`. AWS rejects application inference profiles
+for these models. Clients call them through OpenAI's Responses API, so a route
+with its own `allow` list also needs `POST /openai/v1/responses`. Both the proxy
+and its clients need a version that supports this.
+
+To report their AWS cost under a
+[Bedrock project](https://docs.aws.amazon.com/bedrock/latest/userguide/projects.html),
+add `OpenAI-Project` with the project's ID (`proj_…`) under **Client config →
+Upstream headers**. The proxy sends it only with OpenAI requests, and clients
+can't set or change it. The AWS account needs permission to use that project.
+AWS's own pages disagree on whether this endpoint accepts a project other than
+the default, so try one request before relying on it.
+
 Keep AWS credentials out of client config. To rotate them, use **Connection →
 Replace credentials**. For temporary keys choose **Use credential JSON instead**
 and include `access_key_id`, `secret_access_key`, `session_token` and `expires_at`
@@ -1660,6 +1674,8 @@ Measurement requires `usage: auto` and supported response evidence; arbitrary
 protocols and responses without usage cannot supply exact counts.
 
 In **Requests**, edit the fields under **Filters**, then choose **Apply filters**.
+**Provider** covers all the routes a provider has now; if there are several, a
+**Route** field appears so you can pick one.
 The count beside **Filters** describes the results on screen, not pending edits.
 **Refresh** reloads the current page with the applied filters; **Clear** returns
 to the first page of all requests. Visible Requests page 1 checks for changes

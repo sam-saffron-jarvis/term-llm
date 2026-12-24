@@ -481,12 +481,7 @@ func defaultReasoningEffortsForProviderModel(provider, model string) []string {
 	case "anthropic":
 		return anthropic.ReasoningEfforts(model)
 	case "bedrock":
-		if isClaudeOpusModelName(nameLower) || isClaudeFableModelName(nameLower) {
-			return cloneEfforts(claudeBinOpusEffortVariants)
-		}
-		if isClaudeSonnetModelName(nameLower) {
-			return cloneEfforts(claudeBinSonnetEffortVariants)
-		}
+		return bedrockReasoningEfforts(nameLower)
 	case "grok":
 		if efforts, found := rp.GrokCachedReasoningEfforts(model); found {
 			return efforts

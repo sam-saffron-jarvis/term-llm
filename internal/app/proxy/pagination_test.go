@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
@@ -183,6 +184,48 @@ func TestNumberedRequestFilterTotals(t *testing.T) {
 				t.Fatal("numbered pages must contain exactly the same filtered records as the cursor query")
 			}
 		})
+	}
+}
+
+// History records only the route, so a provider covers each route it has now.
+func TestRequestsFilterByProvider(t *testing.T) {
+	s := testService(t)
+	var routes []Route
+	for _, id := range []string{"jina", "jina-reader"} {
+		preset, ok := routePresetByID(id)
+		if !ok {
+			t.Fatalf("missing preset %s", id)
+		}
+		routes = append(routes, preset.NewRoute("jina", id, ""))
+	}
+	routes = append(routes, Route{Name: "old-name", Provider: "work", LocalPrefix: "/work/", Upstream: "https://work.example.test", Enabled: true})
+	configure(t, s, Config{Routes: routes}, nil)
+	for i, name := range []string{"jina", "jina-reader", "old-name", "hubspot", "jina"} {
+		if err := s.store.start(context.Background(), &Record{ID: strconv.Itoa(i), Route: name, Outcome: "unknown"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cookie, csrf := loginAdmin(t, s)
+	for _, test := range []struct{ query, routes string }{
+		{"provider=jina", "jina,jina-reader,jina"},
+		{"provider=work", "old-name"},
+		{"provider=hubspot", "hubspot"}, // an MCP server is its own route
+		{"provider=jina&route=jina-reader", "jina-reader"},
+		{"provider=work&route=jina", ""},
+		{"provider=missing", ""},
+		{"provider=work&_route=jina", "old-name"}, // internal, so callers can't set it
+		{"_route=jina", "jina,hubspot,old-name,jina-reader,jina"},
+	} {
+		for _, path := range []string{"requests?page=1&", "requests?", "requests/export?"} {
+			rr := adminRequest(s, "GET", path+test.query, nil, cookie, csrf)
+			var names []string
+			for _, r := range proxyResponse[requestPage](t, rr, http.StatusOK).Requests {
+				names = append(names, r.Route)
+			}
+			if got := strings.Join(names, ","); got != test.routes {
+				t.Errorf("%s%s = %q, want %q", path, test.query, got, test.routes)
+			}
+		}
 	}
 }
 

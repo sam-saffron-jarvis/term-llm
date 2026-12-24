@@ -99,6 +99,8 @@ func TestCombinedRequestFilterQueryPlans(t *testing.T) {
 	s := testService(t)
 	for _, tc := range []struct{ query, index string }{
 		{"route=provider&outcome=complete", "requests_route"},
+		{"_route=provider&outcome=complete", "requests_route"},
+		{"_route=provider&_route=other&outcome=complete", "requests_route"},
 		{"caller=client&method=POST", "requests_caller"},
 		{"since=123&until=456&outcome=complete", "requests_time"},
 		{"id=request&method=POST", "sqlite_autoindex_requests_1"},

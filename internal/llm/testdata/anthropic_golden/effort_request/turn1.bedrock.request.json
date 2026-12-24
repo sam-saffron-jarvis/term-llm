@@ -1,6 +1,6 @@
 {
   "method": "POST",
-  "path": "/model/us.anthropic.claude-opus-4-7-v1/invoke-with-response-stream",
+  "path": "/model/us.anthropic.claude-opus-4-7/invoke-with-response-stream",
   "headers": {
     "accept": [
       "application/json"

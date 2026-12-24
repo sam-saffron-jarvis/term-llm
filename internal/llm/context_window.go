@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/llm/providers/bedrock"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 )
@@ -555,8 +556,12 @@ func lookupPrefix(model string, table []limitEntry) int {
 // lookupModelLimit finds model in table. Claude models are looked up by their
 // plain name, so -1m, -thinking and effort suffixes, snapshot dates and Bedrock
 // IDs (us.anthropic.claude-opus-5-5) all share one row. A row with a bare
-// "anthropic." prefix overrides it for Bedrock IDs whose limit differs.
+// "anthropic." prefix overrides it for Bedrock IDs whose limit differs. OpenAI
+// models on Bedrock share OpenAI's rows.
 func lookupModelLimit(model string, table []limitEntry) int {
+	if name, ok := bedrock.OpenAIModelName(model); ok {
+		return lookupPrefix(name, table)
+	}
 	name := anthropic.ModelAlias(trimClaudeSuffixes(model))
 	if !strings.HasPrefix(name, "claude-") {
 		return lookupPrefix(model, table)

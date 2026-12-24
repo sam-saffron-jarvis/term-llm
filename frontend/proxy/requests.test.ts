@@ -47,7 +47,7 @@ function record(seq: number): ProxyRequest {
   };
 }
 let dispose: (() => void) | undefined;
-function setup(total = 2225) {
+function setup(total = 2225, state = snapshot) {
   window.history.replaceState(null, '', '/_proxy/?tab=requests');
   const api = new ProxyClient(vi.fn());
   vi.spyOn(api, 'authStatus').mockResolvedValue({
@@ -60,7 +60,7 @@ function setup(total = 2225) {
     csrf: 'test',
     origin: 'http://localhost',
   });
-  vi.spyOn(api, 'state').mockResolvedValue(snapshot);
+  vi.spyOn(api, 'state').mockResolvedValue(state);
   const requests = vi.spyOn(api, 'requests').mockImplementation(async (filters) => {
     const page = Number(filters.page);
     const offset = (page - 1) * 25;
@@ -126,6 +126,75 @@ it('renders the saved client name and tag even after the client is deleted', asy
     expect(cell).toHaveAttribute('aria-label', 'Client: Deleted client · lab · Route: route');
   });
   expect(requestDetail(request)).toHaveTextContent('Deleted client · lab');
+});
+
+describe('provider filter', () => {
+  const provider = (id: string, ...routes: string[]): ProxyState['providers'][number] => ({
+    id,
+    label: 'Label',
+    family: 'inference',
+    status: 'green',
+    reason: '',
+    routes,
+  });
+  const state: ProxyState = {
+    ...snapshot,
+    providers: [
+      provider('bedrock-work', 'bedrock-work'),
+      provider('openai', 'openai', 'openai-embeddings'),
+    ],
+    mcp: [{ id: 'hubspot' } as NonNullable<ProxyState['mcp']>[number]],
+  };
+  const options = (control: HTMLElement) =>
+    [...(control as HTMLSelectElement).options].map((option) => option.text);
+
+  it('filters by provider and offers a route only when the provider has several', async () => {
+    const { root, requests } = setup(1, state);
+    await ready(root);
+    root.querySelector<HTMLDetailsElement>('.request-filters')!.open = true;
+    const picker = getByLabelText(root, 'Provider');
+    const route = getByLabelText(root, 'Route');
+    const apply = getByRole(root, 'button', { name: 'Apply filters' });
+    expect(options(picker)).toEqual(['All providers', 'bedrock-work', 'openai', 'hubspot']);
+    expect(route).not.toBeVisible();
+
+    fireEvent.change(picker, { target: { value: 'bedrock-work' } });
+    expect(route).not.toBeVisible();
+    fireEvent.click(apply);
+    await ready(root);
+    expect(requests).toHaveBeenLastCalledWith({
+      provider: 'bedrock-work',
+      page: '1',
+      page_size: '25',
+    });
+
+    fireEvent.change(picker, { target: { value: 'openai' } });
+    expect(route).toBeVisible();
+    expect(options(route)).toEqual(['All routes', 'openai', 'openai-embeddings']);
+    fireEvent.change(route, { target: { value: 'openai-embeddings' } });
+    fireEvent.click(apply);
+    await ready(root);
+    expect(requests).toHaveBeenLastCalledWith({
+      provider: 'openai',
+      route: 'openai-embeddings',
+      page: '1',
+      page_size: '25',
+    });
+
+    // A route left over from another provider would match nothing.
+    fireEvent.change(picker, { target: { value: 'hubspot' } });
+    expect(route).not.toBeVisible();
+    fireEvent.click(apply);
+    await ready(root);
+    expect(requests).toHaveBeenLastCalledWith({ provider: 'hubspot', page: '1', page_size: '25' });
+
+    fireEvent.change(picker, { target: { value: 'openai' } });
+    fireEvent.click(getByRole(root, 'button', { name: 'Clear' }));
+    await ready(root);
+    expect(picker).toHaveValue('');
+    expect(route).not.toBeVisible();
+    expect(requests).toHaveBeenLastCalledWith({ page: '1', page_size: '25' });
+  });
 });
 
 describe('first-page polling', () => {

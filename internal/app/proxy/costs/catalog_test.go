@@ -190,6 +190,49 @@ func TestMoneyModelsDevBedrockReturnedModel(t *testing.T) {
 	}
 }
 
+// Bedrock's Responses endpoint repeats the inference profile the caller named,
+// so each profile keeps its own price. Cache writes always bill for 30 minutes
+// there, which is the catalog's write rate.
+func TestMoneyModelsDevBedrockResponses(t *testing.T) {
+	const tiered = `"tiers":[{"input":0.2,"output":0.75,"cache_read":0.02,"cache_write":0.25,"tier":{"type":"context","size":272000}}]`
+	catalog := proxyCatalog(t, `{"amazon-bedrock":{"models":{
+		"global.openai.gpt-6-luna":{"cost":{"input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125,`+tiered+`}},
+		"us.openai.gpt-6-luna":{"cost":{"input":0.11,"output":0.55,"cache_read":0.011,"cache_write":0.1375}}
+	}}}`)
+	route := providerplan.Route{Name: "work", Account: "prod", Upstream: "https://bedrock-runtime.us-west-2.amazonaws.com", Billing: "pay_as_you_go"}
+	for _, tc := range []struct {
+		name, model, tier          string
+		input, cached, write, want int64
+	}{
+		{"global profile", "global.openai.gpt-6-luna", "default", 100_000, 0, 0, 10_500},
+		{"US profile", "us.openai.gpt-6-luna", "default", 100_000, 0, 0, 11_550},
+		{"cache read", "global.openai.gpt-6-luna", "default", 100_000, 60_000, 0, 5_100},
+		{"cache write", "global.openai.gpt-6-luna", "default", 100_000, 60_000, 30_000, 5_850},
+		{"long context", "global.openai.gpt-6-luna", "default", 300_000, 200_000, 50_000, 27_250},
+		{"faster tier has no catalog price", "global.openai.gpt-6-luna", "ultrafast", 100_000, 0, 0, 0},
+		{"unlisted model", "openai.gpt-6-luna", "default", 100_000, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parser := usagetap.New(usagetap.Responses, usagetap.JSON)
+			parser.Feed([]byte(fmt.Sprintf(`{"object":"response","status":"completed","model":%q,"service_tier":%q,"usage":{"input_tokens":%d,"input_tokens_details":{"cached_tokens":%d,"cache_write_tokens":%d},"output_tokens":1000,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":%d}}`,
+				tc.model, tc.tier, tc.input, tc.cached, tc.write, tc.input+1000)))
+			o := usagetap.ObservedUsage{Protocol: usagetap.Responses, Usage: parser.Finish(true)}
+			rec := requesthistory.Record{Outcome: "complete", Status: 200, Path: "/openai/v1/responses", Usage: &o}
+			finalizeWith(&rec, route, catalog)
+			m := rec.Money
+			if tc.want == 0 {
+				if m.Kind != "unpriced" || m.Amount != nil {
+					t.Fatalf("unexpected price %+v", m)
+				}
+				return
+			}
+			if m.Kind != "estimated" || m.Amount == nil || *m.Amount != tc.want || m.Source != "models.dev/amazon-bedrock" || m.Rate == nil || m.Rate.Model != tc.model {
+				t.Fatalf("want %d micros, got %+v (usage %+v)", tc.want, m, o.Usage)
+			}
+		})
+	}
+}
+
 func TestMoneyModelsDevProviderIdentity(t *testing.T) {
 	catalog := proxyCatalog(t, `{"independent":{"api":"https://independent.example/v1","models":{"fixture":{}}},"anthropic":{"models":{}}}`)
 	for _, test := range []struct{ upstream, account, want string }{

@@ -25,21 +25,24 @@ func Where(q url.Values) (string, []any, error) {
 			args = append(args, v)
 		}
 	}
+	// The admin API lists the requested provider's routes here.
+	if routes := q["_route"]; len(routes) > 0 {
+		clause, values := in("route", routes)
+		where = append(where, clause)
+		args = append(args, values...)
+	}
 	selective := len(args) != 0
 	if outcome := q.Get("outcome"); outcome == "active" || outcome == "unknown" {
 		ids := q["_active"]
 		if len(ids) > 0 {
-			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-			clause := "id IN (" + placeholders + ")"
+			clause, values := in("id", ids)
 			if outcome == "unknown" {
 				clause = "NOT (" + clause + ")"
 			} else {
 				selective = true
 			}
 			where = append(where, clause)
-			for _, id := range ids {
-				args = append(args, id)
-			}
+			args = append(args, values...)
 		} else if outcome == "active" {
 			where = append(where, "0=1")
 		}
@@ -78,4 +81,13 @@ func Where(q url.Values) (string, []any, error) {
 		args = append(args, v, v)
 	}
 	return strings.Join(where, " AND "), args, nil
+}
+
+// in matches column against any of values.
+func in(column string, values []string) (string, []any) {
+	args := make([]any, len(values))
+	for i, v := range values {
+		args[i] = v
+	}
+	return column + " IN (" + strings.TrimSuffix(strings.Repeat("?,", len(values)), ",") + ")", args
 }

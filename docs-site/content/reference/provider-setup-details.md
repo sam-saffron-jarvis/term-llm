@@ -358,11 +358,12 @@ term-llm providers --json          # JSON output
 
 ### Option 9: Use AWS Bedrock
 
-[AWS Bedrock](https://aws.amazon.com/bedrock/) provides access to Anthropic Claude models through your AWS account. This is useful for organizations that route AI usage through AWS billing, need VPC/PrivateLink access, or use application inference profiles for rate/cost management.
+[AWS Bedrock](https://aws.amazon.com/bedrock/) provides access to Claude and OpenAI models through your AWS account. This is useful for organizations that route AI usage through AWS billing, need VPC/PrivateLink access, or use application inference profiles for rate/cost management.
 
 ```bash
 term-llm ask --provider bedrock:claude-sonnet-4-6 "explain this code"
 term-llm ask --provider bedrock:claude-opus-4-6-thinking "complex question"
+term-llm ask --provider bedrock:global.openai.gpt-6-luna "quick question"
 ```
 
 **Authentication** uses the AWS credential chain described in [Providers and models](/reference/providers-and-models/#aws-bedrock): explicit config keys, environment variables, shared profile files (static keys or `credential_process`), container credentials, then the EC2 instance profile (IMDSv2). SSO, `aws login`, and assume-role profiles are resolved through AWS CLI v2 (`aws configure export-credentials`). For example:
@@ -426,7 +427,9 @@ The geographic prefix (`us.`, `eu.`, `ap.`) is derived from your configured regi
 
 You can also pass raw Bedrock model IDs directly (e.g., `us.anthropic.claude-sonnet-4-6` or full ARNs). These bypass the translation layer.
 
-**Capabilities:** the adapter shares Anthropic message streaming, tools, images, thinking, and caching logic. AWS model, context, and hosted-tool support still apply; not every direct Anthropic feature is guaranteed on Bedrock. Use `--no-native-search` when the endpoint does not accept the native search/fetch tools. Bedrock decodes `-thinking`, `-1m`, and effort suffixes such as `-high` before resolving the model through `model_map`.
+**OpenAI models** need AWS's inference profile ID, such as `global.openai.gpt-6-luna`, rather than an ARN. [OpenAI models on Bedrock](/reference/providers-and-models/#openai-models-on-bedrock) covers their permissions, limits and cost tracking.
+
+**Claude capabilities:** the adapter shares Anthropic message streaming, tools, images, thinking, and caching logic. AWS model, context, and hosted-tool support still apply; not every direct Anthropic feature is guaranteed on Bedrock. Use `--no-native-search` when the endpoint does not accept the native search/fetch tools. Bedrock decodes `-thinking`, `-1m`, and effort suffixes such as `-high` before resolving the model through `model_map`.
 
 | Config field | Description |
 |---|---|

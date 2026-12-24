@@ -10,14 +10,18 @@ import (
 	"github.com/term-llm/term-llm/internal/awsauth"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 )
 
-// Provider implements Provider using AWS Bedrock with Anthropic Claude models.
-// It delegates all streaming/message logic to an embedded AnthropicProvider,
-// only differing in client creation (AWS credentials instead of API key).
+// Provider implements Provider using AWS Bedrock. Claude requests go through an
+// embedded AnthropicProvider, only differing in client creation (AWS credentials
+// instead of API key). OpenAI models go through the Responses API.
 type Provider struct {
-	inner  *anthropic.AnthropicProvider
-	region string // resolved AWS region for display
+	inner     *anthropic.AnthropicProvider
+	responses *responses.ResponsesClient
+	model     string // configured model name, before resolution
+	resolveID func(string) string
+	region    string // resolved AWS region for display
 }
 
 // bedrockBaseModelMap maps friendly model names to Bedrock model IDs without
@@ -25,7 +29,7 @@ type Provider struct {
 // configured region at provider creation time.
 var bedrockBaseModelMap = map[string]string{
 	// Current generation
-	"claude-opus-4-7":   "anthropic.claude-opus-4-7-v1",
+	"claude-opus-4-7":   "anthropic.claude-opus-4-7",
 	"claude-opus-4-6":   "anthropic.claude-opus-4-6-v1",
 	"claude-sonnet-4-6": "anthropic.claude-sonnet-4-6",
 	"claude-haiku-4-5":  "anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -115,7 +119,7 @@ func resolveBedrockAuth(region, profile, accessKey, secretKey, sessionToken, bea
 	return resolvedRegion, credentials, nil
 }
 
-// New creates a new AWS Bedrock provider for Anthropic Claude models.
+// New creates a new AWS Bedrock provider for Claude and OpenAI models.
 // headers are extra HTTP headers; anthropic-beta values are moved into the
 // request body as Bedrock requires, and the rest are SigV4-signed.
 func New(model, region, profile, accessKey, secretKey, sessionToken string, modelMap, headers map[string]string) (*Provider, error) {
@@ -143,21 +147,34 @@ func NewWithBaseURL(model, region, profile, accessKey, secretKey, sessionToken s
 		}
 		return resolveBedrockModelID(name, modelMap, resolvedRegion)
 	}
-	inner := anthropic.NewTransportProvider(model, extraHeaders, &bedrockTransport{
+	transport := &bedrockTransport{
 		region:      resolvedRegion,
 		baseURL:     strings.TrimRight(baseURL, "/"),
 		credentials: credentials,
 		bearerToken: bearerToken,
 		now:         time.Now,
-	}, resolveID)
+	}
+	responsesClient, err := newResponsesClient(transport, headers)
+	if err != nil {
+		return nil, err
+	}
 
 	return &Provider{
-		inner:  inner,
-		region: resolvedRegion,
+		inner:     anthropic.NewTransportProvider(model, extraHeaders, transport, resolveID),
+		responses: responsesClient,
+		model:     model,
+		resolveID: resolveID,
+		region:    resolvedRegion,
 	}, nil
 }
 
 func (p *Provider) Name() string {
+	if id, effort, ok := p.openAIModel(p.model); ok {
+		if effort != "" {
+			return fmt.Sprintf("Bedrock (%s, effort=%s, %s)", id, effort, p.region)
+		}
+		return fmt.Sprintf("Bedrock (%s, %s)", id, p.region)
+	}
 	d := p.inner.Details()
 	model := d.Model
 	suffix := ""
@@ -181,15 +198,23 @@ func (p *Provider) Credential() string {
 }
 
 func (p *Provider) Capabilities() core.Capabilities {
+	// AWS's hosted search for OpenAI models needs its own permissions and is
+	// billed separately, so they use term-llm's search tools.
+	_, _, openAI := p.openAIModel(p.model)
 	return core.Capabilities{
-		NativeWebSearch:    true,
-		NativeWebFetch:     true,
+		NativeWebSearch:    !openAI,
+		NativeWebFetch:     !openAI,
 		ToolCalls:          true,
 		SupportsToolChoice: true,
 	}
 }
 
 func (p *Provider) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
+	id, effort, openAI := p.openAIModel(core.ChooseModel(req.Model, p.model))
+	req.Messages = withoutForeignReasoning(req.Messages, openAI)
+	if openAI {
+		return p.streamResponses(ctx, req, id, effort)
+	}
 	return p.inner.Stream(ctx, req)
 }
 

@@ -76,7 +76,7 @@ func TestBedrockQualifiedIDsKeepThinkingMode(t *testing.T) {
 		"us.anthropic.claude-haiku-4-5-20251001-v1:0":                   false,
 		"eu.anthropic.claude-sonnet-4-5-20250929-v1:0":                  false,
 		"anthropic.claude-opus-4-5-20251101-v1:0":                       false,
-		"us.anthropic.claude-opus-4-7-v1":                               true,
+		"us.anthropic.claude-opus-4-6-v1":                               true,
 		"global.anthropic.claude-sonnet-4-6":                            true,
 		"arn:aws:bedrock:us-west-2:1:application-inference-profile/abc": false,
 		"claude-sonnet-4-5-20250929-1m":                                 false,

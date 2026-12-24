@@ -196,6 +196,42 @@ func TestRegisterModelLimitsRespectsProviderAndModelIdentity(t *testing.T) {
 	}
 }
 
+// An alias such as luna names its model only through model_map.
+func TestRegisterModelLimitsDescribesBedrockOpenAIAliases(t *testing.T) {
+	t.Cleanup(func() { RegisterModelLimits(&config.Config{}) })
+	RegisterModelLimits(&config.Config{Providers: map[string]config.ProviderConfig{
+		"bedrock-work": {
+			Type: config.ProviderTypeBedrock, Models: []string{"haiku", "luna"},
+			ModelMap: map[string]string{
+				"haiku": "arn:aws:bedrock:us-west-2:1:application-inference-profile/haiku",
+				"luna":  "global.openai.gpt-6-luna",
+				"small": "global.openai.gpt-6-luna",
+			},
+			ModelConfigs: []config.ProviderModelConfig{{ID: "small", ContextWindow: 100_000, ReasoningEfforts: []string{"low"}}},
+		},
+	}})
+	for _, tc := range []struct {
+		model, base, effort string
+		efforts             []string
+		input               int
+	}{
+		{"luna", "luna", "", []string{"none", "low", "medium", "high", "xhigh", "max"}, 922_000},
+		{"luna-high", "luna", "high", []string{"none", "low", "medium", "high", "xhigh", "max"}, 922_000},
+		{"small-low", "small", "low", []string{"low"}, 100_000}, // explicit settings win
+		{"haiku", "haiku", "", nil, 0},
+	} {
+		if base, effort := llm.BaseModelAndEffortForProvider("bedrock-work", tc.model); base != tc.base || effort != tc.effort {
+			t.Errorf("%s: base = %q, effort = %q", tc.model, base, effort)
+		}
+		if got := llm.ReasoningEffortsForProviderModel("bedrock-work", tc.model); !equalStringSlices(got, tc.efforts) {
+			t.Errorf("%s: efforts = %v, want %v", tc.model, got, tc.efforts)
+		}
+		if got := llm.InputLimitForProviderModel("bedrock-work", tc.model); got != tc.input {
+			t.Errorf("%s: input limit = %d, want %d", tc.model, got, tc.input)
+		}
+	}
+}
+
 func equalStringSlices(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

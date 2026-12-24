@@ -869,8 +869,11 @@ describe('Credentials, Clients, Home, and Requests MCP projections', () => {
     expect(navigate).toHaveBeenCalledWith('Routes', 'mcp:meta-srv:connection');
   });
 
-  it('includes MCP servers in Requests route filter and pre-filters by route:<id>', async () => {
-    const server = mcpServer({ id: 'docs' });
+  it('opens Requests filtered to an MCP server from its access tab', async () => {
+    const state = makeState({
+      mcp: [mcpServer({ id: 'docs', approved: ['c_1'] })],
+      callers: [makeCaller()],
+    });
     const api = new ProxyClient(vi.fn());
     const reqSpy = vi.spyOn(api, 'requests').mockResolvedValue({
       requests: [],
@@ -879,13 +882,21 @@ describe('Credentials, Clients, Home, and Requests MCP projections', () => {
       page: 1,
       page_size: 25,
     });
-    const { context } = makeContext();
+    const { context, navigate } = makeContext();
 
-    const view = requestsView(makeState({ mcp: [server] }), api, context, 'route:docs');
+    const root = routesView(state, api, context, 'mcp:docs:access');
+    document.body.append(root);
+    fireEvent.click(getByRole(root, 'button', { name: 'View requests' }));
+    const [tab, focusKey] = navigate.mock.lastCall!;
+    expect(tab).toBe('Requests');
+
+    const view = requestsView(state, api, context, focusKey);
     document.body.append(view.element);
     await waitFor(() =>
-      expect(reqSpy).toHaveBeenCalledWith(expect.objectContaining({ route: 'docs' })),
+      expect(reqSpy).toHaveBeenCalledWith({ provider: 'docs', page: '1', page_size: '25' }),
     );
+    expect(getByLabelText(view.element, 'Provider')).toHaveValue('docs');
+    expect(view.element.querySelector('summary')).toHaveTextContent('Filters (1)');
     view.dispose();
   });
 });

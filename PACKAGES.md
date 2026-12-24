@@ -200,7 +200,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/llm/providers/agyacp` — wraps the unmodified Antigravity harness through ACP, with isolated customization directories and term-llm tools exposed through MCP.
 - `internal/llm/providers/agyacp/agybound` — prepares direct upstream credential-proxy launches for explicitly bound Antigravity ACP profiles.
 - `internal/llm/providers/anthropic` — implements the Anthropic Messages API provider and model catalog.
-- `internal/llm/providers/bedrock` — implements the AWS Bedrock transport for Anthropic Messages.
+- `internal/llm/providers/bedrock` — runs Claude and OpenAI models on AWS Bedrock.
 - `internal/llm/providers/clibin` — implements the CLI-binary providers claude-bin, cursor-bin, grok-bin and vibe-bin.
 - `internal/llm/providers/gemini` — implements the Google Gemini generateContent provider and its wire types.
 - `internal/llm/providers/mcpcontent` — converts structured tool output into ordered MCP content blocks for providers that receive term-llm tool results over MCP.
