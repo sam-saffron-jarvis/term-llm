@@ -2039,8 +2039,11 @@ describe('AppStore compatibility behavior', () => {
     expect(store.mcp.value.error).toContain('while a response is running');
   });
 
-  it('keeps pre-message MCP changes on the draft used by the first send', async () => {
+  it('keeps pre-message MCP changes on the draft used by the first send', async ({
+    onTestFinished,
+  }) => {
     const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
     store.sessions.value = [];
     store.activeSessionId.value = '';
     store.draftActive.value = true;
@@ -3959,8 +3962,11 @@ describe('AppStore compatibility behavior', () => {
     }
   });
 
-  it('recovers an authoritative terminal snapshot after the server advances offline', async () => {
+  it('recovers an authoritative terminal snapshot after the server advances offline', async ({
+    onTestFinished,
+  }) => {
     const store = new AppStore(config);
+    onTestFinished(() => store.dispose());
     const staleAsk = { sessionId: 's1', callId: 'stale-call', questions: [] };
     store.sessions.value = [
       { ...session(), activeRun: true, activeResponseId: 'r1', transcriptRev: 1 },
