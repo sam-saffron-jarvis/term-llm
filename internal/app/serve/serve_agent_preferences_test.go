@@ -18,7 +18,7 @@ import (
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -44,7 +44,7 @@ func TestServeAgentPreferencesSearchOnWarmSession(t *testing.T) {
 		Providers:       map[string]config.ProviderConfig{"debug": {Model: "default-model"}},
 		Agents:          config.AgentsConfig{UseBuiltin: true},
 	}
-	srv.store = testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	srv.store = sessiontest.New(t)
 	t.Cleanup(srv.closeEventBroker)
 	t.Cleanup(srv.sessionMgr.Close)
 	srv.agentRuntimeFactory = newServeAgentRuntimeFactory(serveAgentRuntimeOptions{

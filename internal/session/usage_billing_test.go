@@ -82,7 +82,7 @@ UPDATE schema_version SET version = 85`); err != nil {
 }
 
 func TestModelUsageKeepsBillersApart(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := newTestStore(t)
 	ctx := t.Context()
 	createModelUsageSession(t, store, "chat")
 	billing := []core.UsageBilling{
@@ -110,7 +110,7 @@ func TestModelUsageKeepsBillersApart(t *testing.T) {
 }
 
 func TestUsageTreeFollowsDelegationOnly(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := newTestStore(t)
 	ctx := t.Context()
 	for _, s := range []Session{
 		{ID: "root", Name: "Root", Model: "m"}, {ID: "a", ParentID: "root", Agent: "developer"}, {ID: "b", ParentID: "root", Archived: true},
