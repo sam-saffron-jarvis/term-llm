@@ -161,3 +161,31 @@ func TestControlManualAssignments(t *testing.T) {
 		})
 	}
 }
+
+func TestControlPatchDistinguishesPausedAndFiredOnce(t *testing.T) {
+	m := newJobsV2ManagerWithoutLoops(t)
+	j, err := m.CreateJob(Job{
+		Name: "later", Enabled: true, TriggerType: TriggerOnce,
+		TriggerConfig: json.RawMessage(`{"run_at":"2090-01-01T00:00:00Z"}`),
+		RunnerType:    RunnerProgram, RunnerConfig: json.RawMessage(`{"command":"never-run"}`),
+	})
+	must.NoErr(t, err)
+	paused, err := m.UpdateJob(j.ID, Job{Enabled: false})
+	must.NoErr(t, err)
+	if paused.Enabled || paused.NextRunAt == nil || !paused.NextRunAt.Equal(*j.NextRunAt) {
+		t.Fatal("paused one-off looks completed")
+	}
+	changed, err := m.UpdateJobPatch(j.ID, JobRequest{TriggerConfig: json.RawMessage(`{"run_at":"2091-01-01T00:00:00Z"}`)})
+	must.NoErr(t, err)
+	if changed.Enabled || changed.NextRunAt == nil || changed.NextRunAt.Year() != 2091 {
+		t.Fatal("lost rescheduled one-off")
+	}
+	resumed, err := m.UpdateJob(j.ID, Job{Enabled: true})
+	must.NoErr(t, err)
+	must.NoErr(t, m.scheduleOne(resumed, *resumed.NextRunAt))
+	fired, err := m.UpdateJobPatch(j.ID, JobRequest{TimeoutSeconds: 720})
+	must.NoErr(t, err)
+	if fired.Enabled || fired.NextRunAt != nil {
+		t.Fatal("edit resurrected a fired one-off")
+	}
+}

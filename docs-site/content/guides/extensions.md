@@ -378,7 +378,7 @@ Ordinary, pinned, project and search rows expose `data-session-id` and, when kno
 
 `ui.jobs.list({limit?, offset?})` and `runs({jobId?, limit?, offset?})` return `{items, total}` (default 50, maximum 200). `read(id)` returns a schedule with optional `lastRun` and `nextRunAt`, not runner configuration.
 
-`definition(id)` fetches a sensitive, read-only preview: `program.command` and `args`, or `llm.instructions`, plus working directory, timeout, concurrency, retry and misfire policies. Omits environment, `system_message`, `read_dir`, `write_dir`, `search`, `max_output_tokens` and `model_policy`. Check `redacted` and `truncated`; detection is heuristic. Never save previews as definitions.
+`definition(id)` fetches a sensitive, read-only preview: `program.command` and `args`, or `llm.instructions`, plus working directory, timeout, concurrency, retry and misfire policies. Omits environment, session and notification settings, `system_message`, `read_dir`, `write_dir`, `search`, `max_output_tokens` and `model_policy`. Check `redacted` and `truncated`; detection is heuristic. Never save previews as definitions.
 
 `run(runId)` reads one attempt. Render `response`, `stdout`, `stderr`, `error` as sensitive text (64 KiB each). `outputTruncated`/`outputUnavailable` describe previews; `truncated` describes execution. Refresh only open active attempts. Local `sessionId` supports `ui.sessions.open(sessionId)`.
 

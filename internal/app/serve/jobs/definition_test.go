@@ -39,10 +39,10 @@ func TestDefinitionPreviewCredentials(t *testing.T) {
 		check(flag, "fixture")
 		check(flag + "=fixture")
 	}
-	for _, arg := range []string{"PGPASSWORD=fixture", "-uuser:fixture", "-HAuthorization: Bearer fixture", "-bsid=fixture"} {
+	for _, arg := range []string{"PGPASSWORD=fixture", "DBPASSWORD=fixture", "MYSQL_PWD=fixture", "REDISCLI_AUTH=fixture", "-uuser:fixture", "-HAuthorization: Bearer fixture", "-bsid=fixture"} {
 		check(arg)
 	}
-	d := InspectorDefinition{ID: "job_b", RunnerType: RunnerProgram, Program: &InspectorProgram{Command: `PGPASSWORD=fixture tool -uuser:fixture -H'Authorization: Bearer fixture' -bsid=fixture --credentials 'fixture value' --secret-access-key=fixture --date today`}}
+	d := InspectorDefinition{ID: "job_b", RunnerType: RunnerProgram, Program: &InspectorProgram{Command: `PGPASSWORD=fixture tool '-uuser:fixture' -uuser:fixture -H'Authorization: Bearer fixture' -bsid=fixture --credentials 'fixture value' --secret-access-key=fixture --date today`}}
 	preview, err := d.preview(d.ID)
 	if err != nil || !preview.Redacted || strings.Contains(preview.Program.Command, "fixture") || !strings.Contains(preview.Program.Command, "--date today") {
 		t.Fatal("bad command masking")

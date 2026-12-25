@@ -285,10 +285,12 @@ func applyJobPatch(tx *sql.Tx, before Job, req JobRequest) error {
 	if err := validateJobsV2RunnerConfig(current.RunnerType, current.RunnerConfig); err != nil {
 		return err
 	}
+	// A paused one-off retains its due time. The CLI uses a nil time to
+	// distinguish an already fired one-off from one awaiting resume.
 	next := before.NextRunAt
-	if !current.Enabled {
+	if !current.Enabled && current.TriggerType == TriggerCron {
 		next = nil
-	} else if !before.Enabled || current.TriggerType != before.TriggerType ||
+	} else if (current.Enabled && !before.Enabled) || current.TriggerType != before.TriggerType ||
 		string(current.TriggerConfig) != string(before.TriggerConfig) || current.ScheduleTimezone != before.ScheduleTimezone {
 		next = initialNextRun(current.TriggerType, cfg, current.ScheduleTimezone)
 	}
